@@ -77,7 +77,7 @@ pub const TOOLS: &[Def] = &[
     },
     Def {
         name: "change_app_setting",
-        description: "Change the app's own settings when the user asks (several at once is fine): `theme` (system, light or dark: \"dark mode\"); `slow_on_battery` (on by default: background checks slow down on battery); `new_agents_engine` (claude, codex or opencode: what new agents start on) and `new_agents_model` (a model that engine lists, or \"default\"; for `new_agents_engine`, else for the engine new agents start on now); `menu_bar_icon`; `quick_message` (the shortcut that messages agents from any app); and Settings' switches `compact_toolbar`, `element_breadcrumb`, `terminal_gpu`, `keep_dev_servers_running`, `project_thumbnails`, `spotify_controls`, `commit_message` (your agent writes the commit message when you push), `credit_in_commits` (a Made-With trailer naming the agent), `analytics` (anonymous usage and error reports). Turning analytics, commit_message or credit_in_commits on writes outside this Mac and turning slow_on_battery off spends battery: those are a card unless the user's own message asked. The rest applies at once with a line. Existing agents keep their engine and model (update_agent). Quiet hours are set_quiet_hours; the accent colour is the Chief's own colour (update_agent); one agent's notifications are update_agent `muted`; the projects folder and the quick-message keys are picked on the Mac (open_settings).",
+        description: "Change the app's own settings when the user asks (several at once is fine): `theme` (system, light or dark: \"dark mode\"); `slow_on_battery` (on by default: background checks slow down on battery); `new_agents_engine` (claude, codex or opencode: what new agents start on) and `new_agents_model` (a model that engine lists, or \"default\"; for `new_agents_engine`, else for the engine new agents start on now); `menu_bar_icon`; `quick_message` (the shortcut that messages agents from any app); and Settings' switches `compact_toolbar`, `pinned_projects` (the Pinned group in the Projects sidebar, its pin/unpin menu items and pinned rows in ⌘1…⌘9), `element_breadcrumb`, `terminal_gpu`, `keep_dev_servers_running`, `project_thumbnails`, `spotify_controls`, `commit_message` (your agent writes the commit message when you push), `credit_in_commits` (a Made-With trailer naming the agent), `analytics` (anonymous usage and error reports). Turning analytics, commit_message or credit_in_commits on writes outside this Mac and turning slow_on_battery off spends battery: those are a card unless the user's own message asked. The rest applies at once with a line. Existing agents keep their engine and model (update_agent). Quiet hours are set_quiet_hours; the accent colour is the Chief's own colour (update_agent); one agent's notifications are update_agent `muted`; the projects folder and the quick-message keys are picked on the Mac (open_settings).",
         schema: || {
             json!({
                 "type": "object",
@@ -89,6 +89,7 @@ pub const TOOLS: &[Def] = &[
                     "menu_bar_icon": { "type": "boolean" },
                     "quick_message": { "type": "boolean" },
                     "compact_toolbar": { "type": "boolean" },
+                    "pinned_projects": { "type": "boolean" },
                     "element_breadcrumb": { "type": "boolean" },
                     "terminal_gpu": { "type": "boolean" },
                     "keep_dev_servers_running": { "type": "boolean" },
@@ -818,6 +819,7 @@ pub const SWITCHES: &[(&str, &str, bool)] = &[
     ("menu_bar_icon", "Agents in the menu bar", false),
     ("quick_message", "Quick message", false),
     ("compact_toolbar", "Compact toolbar", false),
+    ("pinned_projects", "Pinned projects", false),
     ("element_breadcrumb", "Element breadcrumb", false),
     ("terminal_gpu", "Terminal GPU acceleration", false),
     (
@@ -866,6 +868,7 @@ fn set_switch(app: &AppHandle, key: &str, on: bool) -> Result<(), String> {
     use crate::commands::settings as app_settings;
     let done = match key {
         "compact_toolbar" => app_settings::set_compact_workspace_toolbar_enabled(on),
+        "pinned_projects" => app_settings::set_pinned_projects_enabled(on),
         "element_breadcrumb" => app_settings::set_element_breadcrumb_enabled(on),
         "terminal_gpu" => app_settings::set_terminal_gpu_enabled(on),
         "keep_dev_servers_running" => app_settings::set_keep_dev_servers_running(app.clone(), on),

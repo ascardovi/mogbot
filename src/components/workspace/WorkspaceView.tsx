@@ -119,6 +119,7 @@ const WorkspaceViewInner = memo(function WorkspaceViewInner({
   onGoHome,
   homeNav,
   onSwitchAccount,
+  showPinnedProjects,
   onUnpinProject,
   onReorderProjects,
   onOpenProjectPicker,
@@ -906,6 +907,7 @@ const WorkspaceViewInner = memo(function WorkspaceViewInner({
               onGoAgents={homeNav?.onGoAgents}
               projects={projectRows}
               onCloseProject={onCloseProject}
+              showPinnedProjects={showPinnedProjects}
               onUnpinProject={onUnpinProject}
               onReorderProjects={onReorderProjects}
               onRenameProject={onRenameProject}

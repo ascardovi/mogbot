@@ -26,6 +26,7 @@ import { openSettingsFor } from '../../hooks/useOpenSettingsFromChat';
 import {
   COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT,
   ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT,
+  PINNED_PROJECTS_ENABLED_CHANGED_EVENT,
   SPOTIFY_WIDGET_ENABLED_CHANGED_EVENT,
   takeSettingsSectionRequest,
   peekSettingsTabOnOpen,
@@ -145,15 +146,22 @@ describe('a switch changed from chat', () => {
     const names = [
       COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT,
       ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT,
+      PINNED_PROJECTS_ENABLED_CHANGED_EVENT,
       SPOTIFY_WIDGET_ENABLED_CHANGED_EVENT,
     ];
     const record = (e: Event) => seen.push([e.type, (e as CustomEvent).detail]);
     names.forEach((n) => window.addEventListener(n, record));
-    followAppSettings({ compact_toolbar: true, element_breadcrumb: false, analytics: false });
+    followAppSettings({
+      compact_toolbar: true,
+      pinned_projects: false,
+      element_breadcrumb: false,
+      analytics: false,
+    });
     followAppSettings(null);
     names.forEach((n) => window.removeEventListener(n, record));
     expect(seen).toEqual([
       [COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT, true],
+      [PINNED_PROJECTS_ENABLED_CHANGED_EVENT, false],
       [ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT, false],
     ]);
   });

@@ -119,6 +119,9 @@ export type ToggleProjectPinHandler = (
 
 type SectionId = 'team' | 'agents' | 'terminals' | 'worktrees' | 'commands';
 type GroupId = 'pinned' | 'projects';
+
+/** The pinned rows when "Pinned projects" is off: one stable empty list. */
+const NO_PINNED_ROWS: PinnedProjectRow[] = [];
 const WORKSPACE_SWITCHER_MENU_GUTTER = 8;
 const WORKSPACE_SWITCHER_MENU_OFFSET = 4;
 
@@ -231,6 +234,9 @@ interface Props {
    *  whose folder was moved or deleted outside the app is still removable
    *  there (issue #366), since the menu doesn't need a live session. */
   onUnpinProject?: (projectPath: string) => void;
+  /** Settings' "Pinned projects" (default on here; the app passes the
+   *  setting). Off: no Pinned group and no pin/unpin item in a row's menu. */
+  showPinnedProjects?: boolean;
   /** Persist a reordered pinned-project list through the feature adapter. */
   onReorderProjects?: (orderedPaths: string[]) => Promise<void> | void;
   /** Rename a project folder and update the owning app state. */
@@ -467,6 +473,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   onSelectProject,
   onCloseProject,
   onUnpinProject,
+  showPinnedProjects = true,
   onReorderProjects,
   onRenameProject,
   onTogglePinProject,
@@ -1075,7 +1082,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
 
   // Pinned projects keep their pin-list order exactly — no pop-to-top on
   // activation, so cells don't shift when the user switches between them.
-  const pinnedRows: PinnedProjectRow[] = projects;
+  const pinnedRows: PinnedProjectRow[] = showPinnedProjects ? projects : NO_PINNED_ROWS;
   const activeProjectOrder = useSyncExternalStore(
     subscribeActiveProjectOrder,
     getActiveProjectOrder,
@@ -1432,6 +1439,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         onOpenRenameProject={onRenameProject ? () => handleOpenRenameProject(row) : undefined}
         onOpenProjectSettings={() => void handleOpenProjectSettings(row)}
         onTogglePin={togglePin}
+        showPinItem={showPinnedProjects}
         onStopDevServer={stopDevServer}
         sortable={sortable}
         sortIndex={sortIndex}
@@ -1791,25 +1799,28 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   const projectGroups = noProjectRows ? (
     <>
       <div className="sidebar-group-empty sidebar-group-empty--all">
-        Projects you pin or open show up here.
+        {showPinnedProjects
+          ? 'Projects you pin or open show up here.'
+          : 'Projects you open show up here.'}
       </div>
       {projectActions}
     </>
   ) : (
     <>
-      {renderProjectGroup(
-        'pinned',
-        pinnedRows.length,
-        pinnedOpen,
-        pinnedGroupEmpty,
-        visiblePinned.map((row) =>
-          renderProjectRow(
-            row,
-            canSortPinned,
-            pinnedRows.findIndex((candidate) => candidate.projectPath === row.projectPath)
+      {showPinnedProjects &&
+        renderProjectGroup(
+          'pinned',
+          pinnedRows.length,
+          pinnedOpen,
+          pinnedGroupEmpty,
+          visiblePinned.map((row) =>
+            renderProjectRow(
+              row,
+              canSortPinned,
+              pinnedRows.findIndex((candidate) => candidate.projectPath === row.projectPath)
+            )
           )
-        )
-      )}
+        )}
 
       {canMoveBetweenProjectGroups ? (
         <DragSortItem
@@ -2380,6 +2391,7 @@ function ProjectGroup({
   onOpenRenameProject,
   onOpenProjectSettings,
   onTogglePin,
+  showPinItem = true,
   onStopDevServer,
   sortable,
   sortIndex,
@@ -2410,6 +2422,9 @@ function ProjectGroup({
   onClose?: () => void;
   /** Toggle the pin state shown in the context menu. */
   onTogglePin?: (shouldPin: boolean) => void;
+  /** "Pinned projects" on: the menu has the pin/unpin item (disabled when
+   *  there's no handler). Off: no item at all. */
+  showPinItem?: boolean;
   /** Stop this row's dev server when one is explicitly tracked. */
   onStopDevServer?: () => void;
   /** Whether this row belongs to the sortable Pinned group. */
@@ -2566,10 +2581,12 @@ function ProjectGroup({
             <CloseIcon size={14} aria-hidden="true" />
             <span>Stop dev server</span>
           </ContextMenuItem>
-          <ContextMenuItem disabled={!onTogglePin} onSelect={() => onTogglePin?.(!isPinned)}>
-            <PinIcon size={14} aria-hidden="true" />
-            <span>{isPinned ? 'Unpin from sidebar' : 'Pin to sidebar'}</span>
-          </ContextMenuItem>
+          {showPinItem && (
+            <ContextMenuItem disabled={!onTogglePin} onSelect={() => onTogglePin?.(!isPinned)}>
+              <PinIcon size={14} aria-hidden="true" />
+              <span>{isPinned ? 'Unpin from sidebar' : 'Pin to sidebar'}</span>
+            </ContextMenuItem>
+          )}
         </ContextMenuContent>
       </ContextMenu>
       {!compact && isExpanded && children && <div className="sidebar-project-body">{children}</div>}

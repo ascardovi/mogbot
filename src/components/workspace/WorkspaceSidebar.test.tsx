@@ -1809,6 +1809,27 @@ describe('WorkspaceSidebar project close button', () => {
     expect(onUnpinProject).toHaveBeenCalledWith(ACTIVE_PATH);
   });
 
+  it('has no Pinned group and no pin item with "Pinned projects" off', async () => {
+    const { container } = render(
+      <WorkspaceSidebar
+        {...activeSidebarProps()}
+        // Even if rows arrive, the setting wins: nothing is shown as pinned.
+        projects={[pinnedRow(OTHER_PATH, 'other-project')]}
+        showPinnedProjects={false}
+      />,
+      { wrapper: Providers }
+    );
+
+    expect(screen.queryByText('Pinned')).not.toBeInTheDocument();
+    expect(screen.queryByText('other-project')).toBeInTheDocument();
+    const rows = container.querySelectorAll<HTMLElement>('.sidebar-project-row');
+    expect(rows.length).toBeGreaterThan(0);
+    fireEvent.contextMenu(rows[0]);
+    expect(await screen.findByRole('menuitem', { name: 'Project settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Pin to sidebar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Unpin from sidebar' })).not.toBeInTheDocument();
+  });
+
   it('offers Pin to sidebar for an unpinned active project', async () => {
     const user = userEvent.setup();
     const onTogglePinProject = vi.fn().mockResolvedValue(undefined);

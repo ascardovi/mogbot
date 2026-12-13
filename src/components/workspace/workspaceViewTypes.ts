@@ -262,6 +262,8 @@ export interface WorkspaceViewProps {
   onSwitchAccount: () => void;
   /** Unpin a project from the sidebar (used for rows without a live session,
    *  including pins whose folder no longer exists — issue #366). */
+  /** Settings' "Pinned projects": off, the sidebar has no Pinned group. */
+  showPinnedProjects?: boolean;
   onUnpinProject?: (projectPath: string) => void;
   /** Persist a reordered pinned-project list through the feature adapter. */
   onReorderProjects?: (orderedPaths: string[]) => Promise<void> | void;

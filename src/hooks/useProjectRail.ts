@@ -11,9 +11,10 @@
  * @module hooks/useProjectRail
  */
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Project } from '../lib/project';
 import { usePinnedProjects, type UsePinnedProjectsReturn } from './usePinnedProjects';
+import { usePinnedProjectsEnabled } from './usePinnedProjectsEnabled';
 import { logger } from '../lib/logger';
 import { asCommandError, formatCommandError } from '../lib/errors';
 import { basename } from '../lib/paths';
@@ -29,8 +30,14 @@ export interface UseProjectRailParams {
 }
 
 export interface UseProjectRailReturn {
-  /** Full pinned-projects state — rows, isLoading, pin/unpin/reorder, etc. */
+  /**
+   * Full pinned-projects state — rows, isLoading, pin/unpin/reorder, etc.
+   * With "Pinned projects" off it has no rows, paths or set (the saved pins
+   * stay on disk), so the sidebar, ⌘1…⌘9 and the palette see no pins.
+   */
   pinnedProjects: UsePinnedProjectsReturn;
+  /** Settings → Projects → "Pinned projects": off hides every pin control. */
+  pinsEnabled: boolean;
   /** Pin or unpin a project, surfacing errors via toast. */
   handleTogglePin: (projectPath: string, shouldPin: boolean) => Promise<boolean>;
   /** Open a pinned project when its rail icon is clicked. */
@@ -43,12 +50,30 @@ export interface UseProjectRailReturn {
   handleAddProject: (projectPath: string) => void;
 }
 
+const NO_ROWS: UsePinnedProjectsReturn['rows'] = [];
+const NO_PATHS: readonly string[] = [];
+const NO_SET: ReadonlySet<string> = new Set();
+
 export function useProjectRail({
   currentProjectPath,
   handleSelectProject,
   showToast,
 }: UseProjectRailParams): UseProjectRailReturn {
-  const pinnedProjects = usePinnedProjects(currentProjectPath);
+  const pinsEnabled = usePinnedProjectsEnabled();
+  const savedPins = usePinnedProjects(currentProjectPath);
+  const pinnedProjects = useMemo<UsePinnedProjectsReturn>(
+    () =>
+      pinsEnabled
+        ? savedPins
+        : {
+            ...savedPins,
+            rows: NO_ROWS,
+            confirmedPaths: NO_PATHS,
+            pinnedSet: NO_SET,
+            hasPins: false,
+          },
+    [pinsEnabled, savedPins]
+  );
 
   const handleTogglePin = useCallback(
     async (projectPath: string, shouldPin: boolean) => {
@@ -113,16 +138,17 @@ export function useProjectRail({
   const handleAddProject = useCallback(
     (projectPath: string) => {
       void (async () => {
-        if (!(await handleTogglePin(projectPath, true))) return;
+        if (pinsEnabled && !(await handleTogglePin(projectPath, true))) return;
         const projectName = basename(projectPath) || 'project';
         void handleSelectProject({ name: projectName, path: projectPath, thumbnail: null });
       })();
     },
-    [handleTogglePin, handleSelectProject]
+    [pinsEnabled, handleTogglePin, handleSelectProject]
   );
 
   return {
     pinnedProjects,
+    pinsEnabled,
     handleTogglePin,
     handleRailClick,
     handleRailUnpin,

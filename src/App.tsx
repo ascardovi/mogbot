@@ -522,6 +522,7 @@ function AppContents({ initialProjectPath }: AppProps) {
 
   const {
     pinnedProjects,
+    pinsEnabled,
     handleTogglePin,
     handleRailClick,
     handleRailUnpin,
@@ -971,9 +972,11 @@ function AppContents({ initialProjectPath }: AppProps) {
       projects: pinnedProjects.rows,
       onSelectProject: handleRailClick,
       onCloseProject: handleCloseProject,
-      onUnpinProject: handleRailUnpin,
+      // "Pinned projects" off: no Pinned group, no pin/unpin anywhere.
+      showPinnedProjects: pinsEnabled,
+      onUnpinProject: pinsEnabled ? handleRailUnpin : undefined,
       onRenameProject: handleRenameProject,
-      onTogglePinProject: handleTogglePin,
+      onTogglePinProject: pinsEnabled ? handleTogglePin : undefined,
       onReorderProjects: handleReorderProjects,
       onSelectProjectTab: handleSelectProjectTab,
       isProjectDevServerRunning: isServerRunning,
@@ -991,6 +994,7 @@ function AppContents({ initialProjectPath }: AppProps) {
       pinnedProjects.rows,
       handleRailClick,
       handleCloseProject,
+      pinsEnabled,
       handleRailUnpin,
       handleRenameProject,
       handleTogglePin,
@@ -1131,7 +1135,9 @@ function AppContents({ initialProjectPath }: AppProps) {
     onLoadingChange: setProjectsLoading,
     cleanupStatus,
     pinnedSet: pinnedProjects.pinnedSet,
-    onTogglePin: (path: string, pinned: boolean) => void handleTogglePin(path, pinned),
+    onTogglePin: pinsEnabled
+      ? (path: string, pinned: boolean) => void handleTogglePin(path, pinned)
+      : undefined,
     onSwitchAccount: openAccountSelect,
     onGoAgents: modeNav.onGoAgents,
   };
@@ -1154,9 +1160,10 @@ function AppContents({ initialProjectPath }: AppProps) {
     projectRows: pinnedProjects.rows,
     onSelectProject: handleRailClick,
     onCloseProject: handleCloseProject,
-    onUnpinProject: handleRailUnpin,
+    showPinnedProjects: pinsEnabled,
+    onUnpinProject: pinsEnabled ? handleRailUnpin : undefined,
     onRenameProject: handleRenameProject,
-    onTogglePinProject: handleTogglePin,
+    onTogglePinProject: pinsEnabled ? handleTogglePin : undefined,
     onReorderProjects: handleReorderProjects,
     onStopDevServer: handleStopDevServer,
     onSelectProjectTab: handleSelectProjectTab,

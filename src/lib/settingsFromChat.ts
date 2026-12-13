@@ -31,6 +31,7 @@ import type { AgentEngine } from './agents';
 import {
   COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT,
   ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT,
+  PINNED_PROJECTS_ENABLED_CHANGED_EVENT,
   SPOTIFY_WIDGET_ENABLED_CHANGED_EVENT,
 } from './settings';
 
@@ -81,6 +82,7 @@ export type AppSettingsChanged = Record<string, boolean>;
 /** The window event each switch's readers already listen for, by key. */
 const FOLLOWED_BY: Record<string, string> = {
   compact_toolbar: COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT,
+  pinned_projects: PINNED_PROJECTS_ENABLED_CHANGED_EVENT,
   element_breadcrumb: ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT,
   spotify_controls: SPOTIFY_WIDGET_ENABLED_CHANGED_EVENT,
 };

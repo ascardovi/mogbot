@@ -14,6 +14,13 @@ export const DASHBOARD_VISIBILITY_CHANGED_EVENT = 'shipstudio:dashboard-visibili
 /** Event fired after the workspace toolbar layout preference is persisted. */
 export const COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT =
   'shipstudio:compact-workspace-toolbar-changed';
+/** Event fired after the "Pinned projects" preference is persisted. */
+export const PINNED_PROJECTS_ENABLED_CHANGED_EVENT = 'shipstudio:pinned-projects-enabled-changed';
+/**
+ * What "Pinned projects" is before the Mac answers (and if it can't): the
+ * same as Rust's `commands::settings::PINNED_PROJECTS_DEFAULT`.
+ */
+export const PINNED_PROJECTS_DEFAULT = false;
 /** Event fired after the element breadcrumb visibility preference is persisted. */
 export const ELEMENT_BREADCRUMB_ENABLED_CHANGED_EVENT =
   'shipstudio:element-breadcrumb-enabled-changed';
@@ -106,6 +113,29 @@ export async function setCompactWorkspaceToolbarEnabled(enabled: boolean): Promi
     await invoke('set_compact_workspace_toolbar_enabled', { enabled });
     window.dispatchEvent(
       new CustomEvent<boolean>(COMPACT_WORKSPACE_TOOLBAR_CHANGED_EVENT, { detail: enabled })
+    );
+  } catch {
+    // Silently fail, matching the other non-critical UI preferences.
+  }
+}
+
+// ============ Pinned projects ============
+
+/** Whether the Projects sidebar has a Pinned group (and pin/unpin, pinned ⌘1…⌘9). */
+export async function getPinnedProjectsEnabled(): Promise<boolean> {
+  try {
+    return await invoke<boolean>('get_pinned_projects_enabled');
+  } catch {
+    return PINNED_PROJECTS_DEFAULT;
+  }
+}
+
+/** Persist "Pinned projects" and tell this window at once. The saved pins are kept. */
+export async function setPinnedProjectsEnabled(enabled: boolean): Promise<void> {
+  try {
+    await invoke('set_pinned_projects_enabled', { enabled });
+    window.dispatchEvent(
+      new CustomEvent<boolean>(PINNED_PROJECTS_ENABLED_CHANGED_EVENT, { detail: enabled })
     );
   } catch {
     // Silently fail, matching the other non-critical UI preferences.

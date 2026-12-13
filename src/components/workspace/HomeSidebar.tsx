@@ -45,6 +45,8 @@ interface HomeSidebarProps {
   projects: PinnedProjectRow[];
   onSelectProject: (projectPath: string) => void;
   onCloseProject: (projectPath: string) => void;
+  /** Settings' "Pinned projects": off, the sidebar has no Pinned group. */
+  showPinnedProjects?: boolean;
   onUnpinProject?: (projectPath: string) => void;
   onReorderProjects?: (orderedPaths: string[]) => Promise<void> | void;
   onRenameProject?: (projectPath: string, newName: string) => Promise<void>;
@@ -74,6 +76,7 @@ export function HomeSidebar({
   projects,
   onSelectProject,
   onCloseProject,
+  showPinnedProjects,
   onUnpinProject,
   onReorderProjects,
   onRenameProject,
@@ -108,6 +111,7 @@ export function HomeSidebar({
       currentProjectName={null}
       onSelectProject={onSelectProject}
       onCloseProject={onCloseProject}
+      showPinnedProjects={showPinnedProjects}
       onUnpinProject={onUnpinProject}
       onReorderProjects={onReorderProjects}
       onRenameProject={onRenameProject}
