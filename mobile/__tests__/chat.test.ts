@@ -207,11 +207,11 @@ describe('contextual actions', () => {
     expect(toggleFor('markUnread')).toBeNull();
   });
 
-  it('offers Copy, Quote and Select text on words, never on cards', () => {
+  it('offers Copy first, then Quote (no replies on this Mac) and Select text last; never on cards', () => {
     expect(messageActions(msg('m', 1, { text: '**Done.** See `a.ts`' })).map((a) => a.id)).toEqual([
       'copy',
-      'copyMarkdown',
       'quote',
+      'copyMarkdown',
       'select',
     ]);
     expect(messageActions(msg('m', 1, { kind: 'user', text: 'hi' })).map((a) => a.id)).toEqual([
@@ -221,6 +221,27 @@ describe('contextual actions', () => {
     ]);
     expect(messageActions(msg('m', 1, { kind: 'approval', text: 'Run it?' }))).toEqual([]);
     expect(messageActions(msg('m', 1, { text: '  ' }))).toEqual([]);
+  });
+
+  it('in the spec’s order on a Mac that takes replies and goes back (message-actions spec)', () => {
+    const titles = (m: Parameters<typeof messageActions>[0]) =>
+      messageActions(m, true, true, true).map((a) => a.title);
+    expect(titles(msg('m', 1, { kind: 'user', text: 'Fix it' }))).toEqual([
+      'Copy',
+      'Reply',
+      'Edit and resend',
+      'Fork from here',
+      'Rewind to here',
+      'Remember this',
+      'Select text',
+    ]);
+    expect(titles(msg('m', 1, { text: 'Done, see `a.ts`' }))).toEqual([
+      'Copy',
+      'Reply',
+      'Copy as Markdown',
+      'Remember this',
+      'Select text',
+    ]);
   });
 
   it('offers Remember this only where the Mac serves memory', () => {
@@ -252,11 +273,14 @@ describe('composer', () => {
     expect(sendMode(waiting, true)).toBe('queue');
   });
 
-  it('keeps the mic while a turn runs: what you say queues, as what you type does', () => {
+  it('shows the mic only in an empty box, and Stop in Send’s place while a turn runs', () => {
     const working = agent({ status: { state: 'working', activity: null, since: 1 } });
     const waiting = agent({ status: { state: 'waiting', activity: null, since: 1 } });
     expect(composerControls(agent())).toEqual(['mic', 'send']);
-    expect(composerControls(working)).toEqual(['mic', 'stop', 'send']);
+    expect(composerControls(agent(), true)).toEqual(['mic', 'send']);
+    expect(composerControls(working)).toEqual(['mic', 'stop']);
+    // Something typed while it works: Send queues it, the mic steps aside.
+    expect(composerControls(working, true)).toEqual(['mic', 'send']);
     // An approval waiting: the card is the control, never Stop; the mic and Send stay.
     expect(composerControls(waiting)).toEqual(['mic', 'send']);
     expect(composerControls({ ...working, pendingApprovals: 1 })).toEqual(['mic', 'send']);
@@ -314,36 +338,26 @@ describe('timeline', () => {
     expect(days[0].kind === 'day' && days[0].label).toMatch(/^Today /);
   });
 
-  it('still says it is working under a draft once a tool runs after the text (#26)', () => {
+  it('a reply lands whole: a draft is never drawn, and the working row stays', () => {
     const list = [msg('a', now - 60_000, { kind: 'user' })];
-    const running = agent({
-      status: {
-        state: 'working',
-        activity: 'Running tests',
-        since: now,
-        work: { startedAt: now, steps: [], fileCount: 0, current: { label: 'Running tests' } },
-      },
-    } as never);
-    const items = chatItems(running, list, [], { id: 'd', text: 'Let me check' }, now);
-    // Newest first: the working row under the draft.
-    expect(items[0]).toMatchObject({ kind: 'working' });
-    expect(items[1]).toMatchObject({ kind: 'draft' });
-    // Still writing (no tool running): the draft alone.
     const writing = agent({ status: { state: 'working', activity: null, since: now } });
-    expect(chatItems(writing, list, [], { id: 'd', text: 'Let me' }, now)[0]).toMatchObject({
-      kind: 'draft',
-    });
+    const items = chatItems(writing, list, [], { id: 'd', text: 'Let me check' }, now);
+    expect(items.some((i) => i.kind === 'draft')).toBe(false);
+    expect(items[0]).toMatchObject({ kind: 'working' });
+    // Once the message is there the working row goes with the state.
+    const done = chatItems(agent(), [...list, msg('d', now)], [], undefined, now);
+    expect(done[0]).toMatchObject({ kind: 'message', key: 'd' });
+    expect(done.some((i) => i.kind === 'working')).toBe(false);
   });
 
-  it('hands the list the same message rows while only the draft or the status changes', () => {
+  it('hands the list the same message rows while only the status changes', () => {
     const list = [msg('a', now - 120_000, { kind: 'user' }), msg('b', now - 60_000)];
-    const first = chatItems(agent(), list, [], { id: 'd', text: 'Dep' }, now);
+    const first = chatItems(agent(), list, [], undefined, now);
     const working = agent({ status: { state: 'working', activity: 'Reading', since: now } });
     const next = chatItems(working, list, [], { id: 'd', text: 'Deploying' }, now + 1_000);
-    // The draft row is new; every message row and time line is the very same object.
-    expect(next[0]).toMatchObject({ kind: 'draft', text: 'Deploying' });
-    expect(next.slice(1)).toHaveLength(first.length - 1);
-    next.slice(1).forEach((item, i) => expect(item).toBe(first[i + 1]));
+    expect(next[0]).toMatchObject({ kind: 'working' });
+    expect(next.slice(1)).toHaveLength(first.length);
+    next.slice(1).forEach((item, i) => expect(item).toBe(first[i]));
     // New messages, or another day: worked out again.
     const more = [...list, msg('c', now)];
     expect(chatItems(agent(), more, [], undefined, now)[0]).toMatchObject({ key: 'c' });
@@ -351,12 +365,6 @@ describe('timeline', () => {
     expect(tomorrow.find((i) => i.key === 'day:a')).toMatchObject({
       label: expect.stringMatching(/^Yesterday /),
     });
-  });
-
-  it('keeps the draft’s key when it becomes its message, so the row never remounts', () => {
-    const items = chatItems(agent(), [msg('r1', 1)], [], { id: 'r1', text: 'Deplo' }, 2);
-    expect(items.filter((i) => i.key === 'r1')).toHaveLength(1);
-    expect(items[0].kind).toBe('draft');
   });
 
   // The Mac answering a send must not change the rows: same key, same time
@@ -550,5 +558,50 @@ describe('driven on the Mac', () => {
 
   it('a request outranks driving in the row, as on the desk', () => {
     expect(subtitle({ ...driven(), pendingApprovals: 1 })).toBe('Needs your OK');
+  });
+});
+
+describe('the working row, waiting on you', () => {
+  const ask = (over: Record<string, unknown> = {}): AgentMessage =>
+    msg('c1', 5, {
+      kind: 'approval',
+      text: '',
+      approval: {
+        requestId: 'r1',
+        title: 'Do these under your name?',
+        detail: '',
+        status: 'pending',
+        plan: {
+          actions: Array.from({ length: 12 }, (_, i) => ({
+            kind: 'send',
+            target: `lead${i}@example.com`,
+            summary: `Email ${i}`,
+          })),
+        },
+        ...over,
+      },
+    } as never);
+
+  it('says what waits, with a Review, in place of a status', () => {
+    const waiting = agent({ status: { state: 'waiting', activity: null, since: 1 } });
+    const items = chatItems(waiting, [ask()], [], undefined, 10);
+    expect(items[0]).toMatchObject({
+      kind: 'working',
+      label: 'Needs your OK on 12 emails',
+      needsOk: true,
+    });
+  });
+
+  it('is not there when nothing waits, or the turn is simply working', () => {
+    const waiting = agent({ status: { state: 'waiting', activity: null, since: 1 } });
+    expect(
+      chatItems(waiting, [ask({ status: 'allowed' })], [], undefined, 10).some(
+        (i) => i.kind === 'working'
+      )
+    ).toBe(false);
+    const working = agent({ status: { state: 'working', activity: 'Reading', since: 1 } });
+    const row = chatItems(working, [ask()], [], undefined, 10)[0];
+    expect(row).toMatchObject({ kind: 'working' });
+    expect((row as { needsOk?: true }).needsOk).toBeUndefined();
   });
 });

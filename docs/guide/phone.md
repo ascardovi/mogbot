@@ -36,7 +36,7 @@ and if it doesn't load says so and keeps trying while it's on screen.
 
 ## Pair your phone
 
-1. **On your computer:** click **Pair your phone** at the bottom of the sidebar (or open
+1. **On your computer:** click the **gear** at the foot of the sidebar and choose **Pair your phone** (or open
    **Settings → Phone**). The app walks you through each step, including turning on phone access
    and, if you're not signed in, Tailscale on both devices. Then it shows a code.
 2. **On your phone:** open the app and tap **Scan the code**. It asks "Pair with *your computer's name*?"
@@ -47,7 +47,7 @@ Your phone checks that it's really talking to your computer before it sends anyt
 from a different computer than the one you paired with, it says it isn't
 yours and stops.
 
-A short drop is silent: the phone reconnects in the background, keeps showing what it had, and holds what you send until your computer answers. Only after about three minutes without a connection does it say so. Then it shows a short checklist of what to look at: the computer awake
+A short drop is silent: the phone reconnects in the background, keeps showing what it had, and holds what you send until your computer answers. Through the relay the conversation itself carries on across the drop: when the connection comes back it picks up the same session, so nothing you or your agent sent is lost or repeated, and you aren't asked to sign in again. Only after about three minutes without a connection does it say so. Then it shows a short checklist of what to look at: the computer awake
 with the app open, Tailscale on with the same account (when you use Tailscale), and the phone
 paired.
 
@@ -88,3 +88,13 @@ Mac** (or computer): until you do, notifications arrive only while the phone app
 
 While you dictate on the phone, its screen stays on, so it can't lock mid-sentence and lose your
 words. It locks as usual once you stop.
+
+## A project's site on the phone
+
+On the Projects tab each project has a **Preview** row. Tap **Show the site** and your computer takes a picture of the site it is running; the picture sits right on the project's card, at Phone or Desktop width, with when it was taken. Tap the circular arrow for a new one, or the picture to open it full size. It needs the site running on your computer; if it isn't, the card says so.
+
+Settings on the phone also lists your **Dictation words**, the names and terms dictation should always get right. They are kept on your computer (Settings → Agents → Dictation there). The phone shows them read-only, with what each was heard as, and lets you remove one; adding stays on the computer.
+
+## Files from your agents
+
+Tap a file an agent sent to open it in the phone's viewer (videos play there). Files of any size open: while a big one downloads, the file shows how much has come ("4.2 MB of 20 MB"). Once a file has opened, it opens again straight away without downloading. Files you send from the phone can still be up to 25 MB each.

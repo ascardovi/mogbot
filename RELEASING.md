@@ -9,8 +9,17 @@ is published there.
 
 The two scripts:
 
-- `scripts/release.sh` bumps the version, checks the release notes exist,
-  commits and tags. Local only.
+- `scripts/release.sh` first runs every check CI runs, accessibility included
+  (`scripts/ci-local.sh release`, about 25 minutes), and stops before tagging if
+  any fails; then it bumps the version, checks the release notes exist, commits
+  and tags. Local only.
+- `scripts/ci-local.sh` is the one list of checks: CI's Frontend job runs
+  `ci-local.sh frontend`, pre-push runs `frontend` and `rust`, and every step
+  runs even after one fails, so one round fixes every failure.
+- `scripts/publish-when-green.sh` waits for CI on HEAD and the installers run
+  for its tag to finish (`gh run watch --exit-status`) and publishes only if both
+  are green. Rerunning the installers' upgrade check after publishing fails: the
+  last release is then this version.
 - `scripts/release-mac.sh` builds, signs, notarizes and staples, makes the
   updater bundle from the stapled app and signs it, writes `latest.json`, makes
   and notarizes the DMG, and verifies all of it. With `--publish` (opt-in) it
@@ -29,23 +38,29 @@ The two scripts:
 #    or let release.sh write it from -n:
 ./scripts/release.sh patch -n "**Faster replies** - What changed, in plain words."
 
-# 2. Build, notarize, staple, sign the update, write latest.json, make the DMG.
+# 2. Push the release commit and tag (the owner's go-ahead), once. If CI goes
+#    red, read every failed job, fix them all in one commit, and don't push
+#    again while a run is going: each push cancels the run before it.
+git push origin <branch> && git push origin v1.0.1
+
+# 3. Build, notarize, staple, sign the update, write latest.json, make the DMG.
 #    Waits on Apple twice (the app, then the DMG), usually a few minutes each.
+#    It refuses until CI on main is green for this commit; --allow-red-ci builds
+#    sooner (a local build, which can't be published until CI is green).
 ./scripts/release-mac.sh
 
-# 3. When it ends with "Ready to publish", publish (needs the owner's go-ahead:
-#    it creates a public GitHub release and every installed copy updates to it).
-./scripts/release-mac.sh --skip-build --publish
-
-# 4. Push the release commit and tag (the owner's go-ahead again).
-git push origin <branch> && git push origin v1.0.1
+# 4. Publish once CI on that exact commit is green (the owner's go-ahead: it
+#    creates a public GitHub release and every installed copy updates to it).
+#    The tag must point at the commit that went green: a fix after tagging
+#    means re-tagging before publishing.
+./scripts/publish-when-green.sh
 ```
 
-`--skip-build` in step 3 reuses step 2's app; an app that is already stapled
+`--skip-build` in step 4 reuses step 3's app; an app that is already stapled
 isn't sent to Apple again (the DMG is remade and notarized again, a few
 minutes).
 
-Steps 2 and 3 stop first unless CI on main is green for the commit being released:
+Steps 3 and 4 stop first unless CI on main is green for the commit being released:
 its own completed run, every job (Windows, Frontend and a11y included). Publishing
 has no override. `--allow-red-ci` only lets a local build go ahead while CI is red
 or still running; that build can't be published until CI on its commit is green.
@@ -98,6 +113,13 @@ another one: the build replaces the `.app` that release is about to staple.
 - `latest.json` has one platform for an Apple Silicon build
   (`darwin-aarch64`); an Intel Mac finds no entry and reports no update. A
   `--universal` build lists both.
+- Windows and Linux entries come from the `build-installers.yml` run
+  (`scripts/latest-json-add-platforms.mjs`). Each installer kind has its own
+  entry (`windows-x86_64-nsis`, `-msi`; `linux-<arch>-appimage`, `-deb`,
+  `-rpm`), because an installed copy asks for its own kind first and refuses
+  another format. The plain `windows-x86_64` / `linux-<arch>` keys stay as the
+  fallback (the `.exe` and the AppImage). `--publish` refuses a release that
+  is missing any of them.
 
 ## The update key
 
@@ -145,6 +167,14 @@ cat ~/.tauri/mogbot-updater.key.pub
   whose signature doesn't verify (`scripts/verify-updater-sig.mjs`, the same
   check the app makes), a bundle that doesn't unpack to the signed (and
   stapled) app, and missing release notes.
+- `pnpm check:security-holds` (run by `release.sh` before tagging, by the
+  installers workflow on a `v*` tag, and by
+  `release-mac.sh --publish`): a security fix held apart from a release is a
+  line in `docs/security/holds.json`, and nothing is tagged or published while
+  one has no `closed_by` commit on the branch. A commit that holds something
+  apart ("hold … apart", "comes back as the next commit", "stays out until",
+  or a `Security-Hold:` trailer) and isn't listed there also stops it. 1.1.3
+  shipped without the Windows DLL fix held that way.
 
 ## Why the bundle is made by the script, not by Tauri
 

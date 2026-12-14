@@ -12,6 +12,8 @@ import { useGlance } from '../lib/glance';
 import { NewAgentDefaults } from '../components/NewAgentDefaults';
 import { IndependenceSetting } from '../components/IndependenceSetting';
 import { MorningBriefSetting } from '../components/MorningBriefSetting';
+import { EndOfDaySetting } from '../components/EndOfDaySetting';
+import { DictationWordsSetting } from '../components/DictationWordsSetting';
 import { QuietHoursSetting } from '../components/QuietHoursSetting';
 import { formatDate } from '../lib/agents';
 import { useAccounts } from '../lib/accounts';
@@ -287,6 +289,10 @@ export default function Settings() {
       <QuietHoursSetting />
 
       <MorningBriefSetting />
+
+      <EndOfDaySetting />
+
+      <DictationWordsSetting />
 
       <Section title="Appearance">
         {APPEARANCE.map((o, i) => {

@@ -53,6 +53,14 @@ export interface ScenarioStep {
   text?: string;
   /** Let this many ms of real time pass (a state that only arrives after a while). */
   wait?: number;
+  /**
+   * Pick this up with the pointer and hold it over `to` (pointerdown, then
+   * moves, no release): a drag photographed mid-way, through the app's own
+   * pointer handlers.
+   */
+  drag?: string;
+  /** Where `drag` holds what it picked up. */
+  to?: string;
 }
 
 export interface Scenario {
@@ -159,6 +167,11 @@ export interface Scenario {
    * with no drawn match fails too. The measured edges go in the report.
    */
   sameColumn?: string[];
+  /**
+   * A real pointer move onto this element just before the screenshot, so its
+   * `:hover` state renders (the `hover` step only fires events, which don't).
+   */
+  pointAt?: string;
   /**
    * A Cmd+K command run once the app has settled, to navigate to the surface
    * this scenario is about. Reuses the same plumbing as `?command=`; a

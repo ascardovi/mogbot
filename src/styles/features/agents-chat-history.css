@@ -34,16 +34,7 @@
   --agents-chat-card-room-top: var(--space-04);
 }
 
-.agent-chat__messages
-  > :is(
-    .agent-chat__row--card,
-    .agent-chat__row--agent:has(
-      .agent-card,
-      .agent-block-metric,
-      .agent-block-compare__option,
-      .agent-block-link
-    )
-  ) {
+.agent-chat__messages > :is(.agent-chat__row--card, .agent-chat__row--agent[data-blocks]) {
   --agents-chat-row-room-end: var(--shadow-card-reach);
 
   padding-inline: var(--shadow-card-reach);
@@ -56,15 +47,7 @@
    scroll range would grow by the difference and lift the chat off the
    composer; the shadow's tail past that is invisible anyway. */
 .agent-chat__messages
-  > :is(
-    .agent-chat__row--card,
-    .agent-chat__row--agent:has(
-      .agent-card,
-      .agent-block-metric,
-      .agent-block-compare__option,
-      .agent-block-link
-    )
-  ):last-child {
+  > :is(.agent-chat__row--card, .agent-chat__row--agent[data-blocks]):last-child {
   --agents-chat-row-room-end: min(var(--shadow-card-reach), var(--spacing-xl));
 }
 
@@ -72,51 +55,31 @@
   padding-top: var(--agents-chat-card-room-top);
 }
 
-.agent-chat__messages > :has(+ .agent-chat__row--card) {
+/* What comes next is `data-next`, set on each line by the chat (AgentChat):
+   a `:has(+ …)` here made every change in a streaming reply restyle the whole
+   visible history. */
+.agent-chat__messages > [data-next='card'] {
   margin-bottom: calc(var(--agents-chat-card-room-top) * -1);
 }
 
 .agent-chat__messages
-  > :is(
-    .agent-chat__row--card,
-    .agent-chat__row--agent:has(
-      .agent-card,
-      .agent-block-metric,
-      .agent-block-compare__option,
-      .agent-block-link
-    )
-  ):has(+ .agent-chat__row--card) {
+  > :is(.agent-chat__row--card, .agent-chat__row--agent[data-blocks])[data-next='card'] {
   margin-bottom: calc((var(--agents-chat-row-room-end) + var(--agents-chat-card-room-top)) * -1);
 }
 
 /* A reply whose box already reaches down over its actions
    (agents-chat.css) gives both rooms back. */
 .agent-chat__messages
-  > .agent-chat__row--agent:not(.agent-chat__row--card):has(> .agent-message__actions):has(
-    + .agent-chat__row--card
-  ) {
+  > .agent-chat__row--agent:not(.agent-chat__row--card)[data-actions][data-next='card'] {
   margin-bottom: calc((var(--button-height-compact) + var(--agents-chat-card-room-top)) * -1);
 }
 
-/* The working line follows a reply closely, with no gap of its own, so a
-   reply's Copy, pin and time (hung in the room below it) sat on top of the
-   working line's key and words. Before the working line the reply keeps that
-   room instead of giving it back. */
-.agent-chat__messages
-  > .agent-chat__row--agent:not(.agent-chat__row--card):has(> .agent-message__actions):has(
-    + .agent-chat__row--working
-  ),
-.agent-chat__messages
-  > :is(
-    .agent-chat__row--card,
-    .agent-chat__row--agent:has(
-      .agent-card,
-      .agent-block-metric,
-      .agent-block-compare__option,
-      .agent-block-link
-    )
-  ):has(+ .agent-chat__row--working) {
-  margin-bottom: 0;
+/* The working line sits 10px under whatever is above it, a bubble or a card
+   (`--agents-working-gap`, agents-work.css): the reply gives its Copy room back as
+   it does for any following row, and the row draws above the reply's hover actions. */
+.agent-chat__messages > .agent-chat__row--working {
+  position: relative;
+  z-index: 1;
 }
 
 /* A reply's Copy, pin and time hang in the room under it, a control's
@@ -125,14 +88,18 @@
    sat on that line's first words, the card's top edge or the chips. What
    follows a reply that has them starts clear of them, by the same small gap
    in each case (the reply gives its room back, so this is the whole gap). */
+/* (the attribute is repeated to keep the specificity of the sibling rule this replaced) */
 .agent-chat__messages
-  > .agent-chat__row--agent:not(.agent-chat__row--card):has(> .agent-message__actions)
-  + :is(.agent-chat__row--agent:not(.agent-chat__row--working), .agent-chat__starters) {
+  > :is(
+    .agent-chat__row--agent:not(.agent-chat__row--working),
+    .agent-chat__starters
+  )[data-gap~='after-actions'][data-gap~='after-actions'][data-gap~='after-actions'] {
   margin-top: calc(var(--button-height-compact) + var(--spacing-xs));
 }
 
 /* The same under a failure card, whose Copy and time hang just under the
    card (agents-control.css). */
-.agent-chat__messages > .agent-chat__row--card[data-failed]:has(> .agent-message__actions) + * {
+.agent-chat__messages
+  > [data-gap~='after-failed'][data-gap~='after-failed'][data-gap~='after-failed'] {
   margin-top: calc(var(--button-height-compact) + var(--spacing-xs) + var(--spacing-2xs));
 }

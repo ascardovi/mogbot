@@ -15,6 +15,8 @@
  * @module components/agents/RoomChat
  */
 
+import { useNextLine } from './useNextLine';
+import { useMessageGaps } from './messageGaps';
 import {
   memo,
   type ClipboardEvent as ReactClipboardEvent,
@@ -101,7 +103,12 @@ import {
   type Addressed,
   type Room,
 } from '../../lib/agentRooms';
-import { loadOlderRoomMessages, upsertMessage, useAgentsSelector } from '../../lib/agentsStore';
+import {
+  loadOlderRoomMessages,
+  upsertMessage,
+  useAgentsList,
+  useAgentsSelector,
+} from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft, useComposerDraft } from '../../lib/composerDraft';
@@ -134,7 +141,7 @@ interface RoomChatProps extends RoomActions {
 
 export function RoomChat({
   room,
-  agentsById,
+  agentsById: listed,
   onOpenAgent,
   compact,
   onEditRoom,
@@ -144,17 +151,21 @@ export function RoomChat({
   // Neutral: a room has no one agent's colour. Each member's lines carry theirs.
   const accentScope = useAccentScope('white');
   const theme = useResolvedTheme();
+  // Each member as it is now: the Agents view's list leaves out a turn's
+  // progress, and the room says what its members are doing.
+  const live = useAgentsList();
+  const agentsById = useMemo(() => {
+    const now = new Map(listed);
+    for (const a of live) if (now.has(a.id)) now.set(a.id, a);
+    return now;
+  }, [listed, live]);
   const key = roomKey(room.id);
   const messages = useAgentsSelector((s) => s.messages[key]);
   const hasOlder = useAgentsSelector((s) => s.older[key] ?? false);
   const members = useMemo(() => roomMembers(room, agentsById), [room, agentsById]);
   const { working, waiting } = roomActivity(room, members);
   const workingKey = working.map((a) => a.id).join(' ');
-  // Replies streaming in this room: each working member's draft.
-  const drafts = useAgentsSelector(
-    (s) => working.map((a) => s.drafts[a.id]).filter(Boolean),
-    (a, b) => a.length === b.length && a.every((d, i) => d === b[i])
-  );
+  // A reply lands whole here too: drafts are never drawn, the working line stays.
   const { showToast } = useOptionalToast();
   // The draft lives outside this component (`composerDraft`): typing
   // re-renders the composer below, never the room.
@@ -247,11 +258,8 @@ export function RoomChat({
       if (p.failed) failed.add(p.key);
       else if (p.files) sending.set(p.key, p.files);
     }
-    const streaming = drafts
-      .filter((d) => d.text.trim() && !list.some((m) => m.id === d.id))
-      .map((d) => ({ ...d, room: room.id }));
-    return { shown: [...list, ...local, ...streaming], aliases, failed, sending };
-  }, [messages, pending, drafts, room.id]);
+    return { shown: [...list, ...local], aliases, failed, sending };
+  }, [messages, pending, room.id]);
 
   // Room lines never fold here: this is the room.
   const items = useMemo(() => buildChatItems(shown.map(({ room: _room, ...m }) => m)), [shown]);
@@ -288,6 +296,8 @@ export function RoomChat({
   const indicator = usePresence(working.length > 0 || waiting.length > 0);
   const jump = usePresence(!atBottom);
   const { follow, isGliding } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
+  useNextLine(messagesRef);
+  useMessageGaps(messagesRef);
   const lastId = shown[shown.length - 1]?.id ?? '';
   const lastIdRef = useRef(lastId);
   useLayoutEffect(() => {
@@ -480,7 +490,6 @@ export function RoomChat({
           m={m}
           speaker={speaker}
           arrived={arrived}
-          streaming={drafts.some((d) => d.id === m.id)}
           onAnswer={onAnswer(m.agentId)}
           onOpenAgent={onOpenAgent}
           liveCopy={liveCopyCards.has(m.id)}
@@ -977,7 +986,6 @@ const MemberRow = memo(function MemberRow({
   m,
   speaker,
   arrived,
-  streaming,
   onAnswer,
   onOpenAgent,
   liveCopy,
@@ -990,7 +998,6 @@ const MemberRow = memo(function MemberRow({
   /** The room's members: an @ of one of them in this reply is tinted its colour. */
   members: Agent[];
   arrived: boolean;
-  streaming: boolean;
   /** The newest card for the member's open copy: it offers Keep / Discard. */
   liveCopy: boolean;
   /** The newest version of its result: drawn in full, with its actions. */
@@ -1028,7 +1035,7 @@ const MemberRow = memo(function MemberRow({
       }
       return (
         <TintedMentions text={m.text} members={members} author={speaker.id}>
-          <AgentBubble message={m} agent={speaker} arrived={arrived} streaming={streaming} />
+          <AgentBubble message={m} agent={speaker} arrived={arrived} />
         </TintedMentions>
       );
     case 'approval':

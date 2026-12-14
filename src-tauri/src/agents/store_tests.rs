@@ -167,6 +167,7 @@ fn pages_back_through_the_log() {
                 fresh: false,
                 result: None,
                 revises: None,
+                reply_to: None,
                 takeover: false,
                 room: None,
                 decide: Vec::new(),
@@ -238,6 +239,10 @@ fn pages_read_from_the_end_carry_their_answers() {
                     login: None,
                     set_aside: None,
                     expiry: None,
+                    answered_from: None,
+                    always_note: None,
+                    risk_note: None,
+                    always_refused: false,
                     from_outside: None,
                     front: None,
                     settings: None,
@@ -250,6 +255,7 @@ fn pages_read_from_the_end_carry_their_answers() {
                     skill: None,
                     slack_reply: None,
                     risk: None,
+                    send_from: None,
                 });
             }
             append_message(&line).unwrap();
@@ -462,6 +468,10 @@ fn approvals_resolve_once_and_stale_ones_expire() {
                 login: None,
                 set_aside: None,
                 expiry: None,
+                answered_from: None,
+                always_note: None,
+                risk_note: None,
+                always_refused: false,
                 from_outside: None,
                 front: None,
                 settings: None,
@@ -474,6 +484,7 @@ fn approvals_resolve_once_and_stale_ones_expire() {
                 skill: None,
                 slack_reply: None,
                 risk: None,
+                send_from: None,
             }),
             attachments: Vec::new(),
             check_in: None,
@@ -487,6 +498,7 @@ fn approvals_resolve_once_and_stale_ones_expire() {
             fresh: false,
             result: None,
             revises: None,
+            reply_to: None,
             takeover: false,
             room: None,
             decide: Vec::new(),
@@ -547,6 +559,7 @@ fn note(agent_id: &str, text: &str) -> AgentMessage {
         fresh: false,
         result: None,
         revises: None,
+        reply_to: None,
         takeover: false,
         room: None,
         decide: Vec::new(),
@@ -605,6 +618,10 @@ fn answering_a_card_appends_and_never_rewrites_the_log() {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -617,6 +634,7 @@ fn answering_a_card_appends_and_never_rewrites_the_log() {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         append_message(&card).unwrap();
         let raw = std::fs::read(log_path(&a.id).unwrap()).unwrap();
@@ -1205,6 +1223,16 @@ fn a_repeat_read_is_served_from_the_cache_until_the_file_changes() {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("Travel"));
         std::fs::write(&path, text.replace("Travel", "Travle")).unwrap();
+        // Off Unix the stamp has no inode, and a same-length rewrite inside one
+        // tick of the file clock keeps the mtime (Windows CI, 1.1.0). A real
+        // edit lands later than that, so say so explicitly.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
         let names: Vec<String> = list().unwrap().into_iter().map(|a| a.name).collect();
         assert_eq!(names, ["Finance", "Travle"]);
     });
@@ -1341,4 +1369,17 @@ fn the_newest_page_reaches_back_to_a_card_still_waiting() {
         .unwrap();
         assert_eq!(oldest_open_card(&a.id, None), None);
     });
+}
+
+#[test]
+fn paused_is_kept_only_when_true() {
+    let mut a = crate::companion::testkit::stored_agent();
+    a.paused = false;
+    assert!(serde_json::to_value(&a).unwrap().get("paused").is_none());
+    a.paused = true;
+    assert_eq!(serde_json::to_value(&a).unwrap()["paused"], true);
+    // An agent from before it reads as not paused.
+    let mut v = serde_json::to_value(&a).unwrap();
+    v.as_object_mut().unwrap().remove("paused");
+    assert!(!serde_json::from_value::<Agent>(v).unwrap().paused);
 }

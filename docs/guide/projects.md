@@ -35,6 +35,11 @@ agent or a terminal in the sidebar switches between them.
 - **Sessions:** Claude Code, Codex or OpenCode working in the project, in tabs or side by side.
   Sessions stay running when you switch between projects. A new session opens on the engine and model your
   agents run on (Settings → Agents); changing them there changes them here too.
+- **Find in a terminal:** ⌘F (or ⌘K → "Find in terminal") opens a small find bar at the top right
+  of the terminal. Type to find as you go: every match is marked, with how many there are ("3 of
+  12"). Enter and ⇧Enter (or the arrows) go to the next and previous, and Esc closes it and puts
+  you back in the terminal. It searches everything the terminal still keeps, not just what's on
+  screen.
 - **Live preview:** your site as it runs, with device sizes, zoom and full screen. **Every
   breakpoint** shows every device size at once, each page in full. When the dev server returns an
   error, the preview shows it with **Copy error** and **Send to agent**. Send to agent asks first,
@@ -63,10 +68,10 @@ are side by side.
 
 ## Agents and a project side by side
 
-The split button beside **Agents | Projects** (or ⌘K → "Show Agents and Projects side by side")
-puts your agents and their chats on the left and the open project on the right, in one window.
+⌘K → "Show Agents and Projects side by side" puts your agents and their chats on the left and the open project on the right, in one window.
 The project half shows its terminals only: no preview or code, which come back when you click the
-button again. Drag the line between the halves to resize them (double-click puts it back to half
+split button that appears at the top of the Agents sidebar, beside the sidebar toggle and the
+bell, while it's on (or run the command again). Drag the line between the halves to resize them (double-click puts it back to half
 and half). The window remembers both.
 
 ## Visual editing
@@ -106,15 +111,22 @@ Good to know:
   changes nothing leaves no copy behind.
 - If your project has moved to a different branch, Keep tells you and offers to keep into the
   current one instead. If the changes overlap with yours, it stops and says so rather than
-  overwriting anything.
+  overwriting anything. Files your folder already has exactly as the agent made them (the same
+  file copied in, the same edit) don't stop it.
 - Files that look like secrets (like `.env` files) and very large files are never included, and
   the card lists what was left out.
 - The copy runs the same dev server you already allowed for the project, so picking an agent in a
   project never asks you to start it again. If the copy changes what its dev server would run, it
   asks, like any change.
+- Picking an agent in a project, or coming back to the project from Agents, starts its dev server
+  if it isn't running, so the preview beside the chat is live.
 - Any number of agents can each have their own copy of a project. A copy needs at least 2 GB free on your computer.
-- To have an agent work straight in your folder instead, turn on **Work directly in the project**
-  in its editor.
+- To have an agent work straight in your folder instead, tell it in its chat ("work in the real
+  folder"), or turn on **Work directly in the project** in its editor. Asked in your own message,
+  it switches with no card. If it has a copy open, what it did there goes into your folder, as
+  Keep would bring it, and the copy goes. If that can't be done (the changes overlap with yours,
+  or your folder moved to another branch), the chat says why and the copy's card still has Keep
+  and Discard.
 - On the phone you can Keep or Discard. Preview and pull requests are on the computer.
 - When a task in a project asks something (a menu like Claude Code's folder trust or Bypass
   Permissions warning), the phone offers every answer, not only the one already highlighted.

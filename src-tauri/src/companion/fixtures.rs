@@ -514,6 +514,44 @@ async fn generate() -> String {
         .await,
     );
     out += &entry(
+        "agentsTasks",
+        "Result<'agents.tasks'>",
+        call("agents.tasks", json!({ "agentId": "ops" })).await,
+    );
+    out += &entry(
+        "agentsEndOfDay",
+        "Result<'agents.endOfDay'>",
+        call("agents.endOfDay", json!({})).await,
+    );
+    out += &entry(
+        "agentsSetEndOfDay",
+        "Result<'agents.setEndOfDay'>",
+        call("agents.setEndOfDay", json!({ "on": true, "at": 1080 })).await,
+    );
+    out += &entry(
+        "agentsMissions",
+        "Result<'agents.missions'>",
+        call("agents.missions", json!({})).await,
+    );
+    out += &entry(
+        "agentsMissionsAct",
+        "Result<'agents.missions.act'>",
+        call(
+            "agents.missions.act",
+            json!({ "id": "m1", "action": "pause" }),
+        )
+        .await,
+    );
+    out += &entry(
+        "agentsMissionsSetup",
+        "Result<'agents.missions.setup'>",
+        call(
+            "agents.missions.setup",
+            json!({ "action": "save", "draft": { "goal": "Get 20 leads" } }),
+        )
+        .await,
+    );
+    out += &entry(
         "agentsSetImportChoice",
         "Result<'agents.setImportChoice'>",
         call("agents.setImportChoice", json!({ "choice": "declined" })).await,
@@ -854,20 +892,6 @@ async fn generate() -> String {
         "agentsSigninDone",
         "Result<'agents.signinDone'>",
         call("agents.signinDone", json!({ "sessionId": "signin_0123" })).await,
-    );
-    out += &entry(
-        "agentsStepInBegin",
-        "Result<'agents.stepInBegin'>",
-        call(
-            "agents.stepInBegin",
-            json!({ "agentId": AGENT, "requestId": "q_step" }),
-        )
-        .await,
-    );
-    out += &entry(
-        "agentsStepInDone",
-        "Result<'agents.signinDone'>",
-        call("agents.signinDone", json!({ "sessionId": "stepin_0123" })).await,
     );
     out += &entry(
         "agentsLoginSaveKey",

@@ -745,6 +745,7 @@ mod tests {
             fresh: false,
             result: None,
             revises: None,
+            reply_to: None,
             takeover: false,
             room: None,
             decide: Vec::new(),
@@ -774,6 +775,10 @@ mod tests {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -786,6 +791,7 @@ mod tests {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         store::append_message(&card).unwrap();
         (request_id, request)

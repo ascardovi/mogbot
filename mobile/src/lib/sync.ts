@@ -19,6 +19,7 @@ import type {
   MacStatus,
   ProjectSummary,
   Result,
+  ReplyRef,
   ResultRef,
   RoomView,
 } from '@shipstudio/companion-protocol';
@@ -76,6 +77,8 @@ export interface PendingSend {
   mentions?: string[];
   /** "Ask for changes": the result it revises (its id goes with the send). */
   revises?: ResultRef;
+  /** Reply: the message it answers (its id goes with the send; the pill shows from this). */
+  replyTo?: ReplyRef;
   /**
    * Send now: interrupt the turn in progress once the Mac has it. Kept while
    * it waits in the outbox, so a Send now tapped offline (or unheard) still
@@ -185,6 +188,149 @@ export function applyEvent(s: SyncState, event: CompanionEvent, cursor?: Cursor)
   return cursor ? { ...next, cursor } : next;
 }
 
+/** An event as the socket hands it over. */
+export interface Arrived {
+  event: CompanionEvent;
+  cursor?: Cursor;
+}
+
+/**
+ * [`applyEvent`] for many at once, with the same result as one after another:
+ * what the phone missed, or what arrived within a beat (`eventBatch.ts`).
+ * Messages go in together, each chat merged once and the sequence table copied
+ * once: line by line that copied every chat and the whole table per line.
+ * They move no other part of the state, so the events between them are
+ * applied as they come; a draft, a snapshot or a catch-up is what a message
+ * must not be carried past, and settles them first.
+ */
+export function applyEvents(s: SyncState, arrived: readonly Arrived[]): SyncState {
+  if (arrived.length === 1) return applyEvent(s, arrived[0].event, arrived[0].cursor);
+  let out = s;
+  let lines: Arrived[] = [];
+  let cursor: Cursor | undefined;
+  const settle = () => {
+    if (lines.length) out = applyLines(out, lines);
+    lines = [];
+    if (cursor) out = { ...out, cursor };
+    cursor = undefined;
+  };
+  for (const one of arrived) {
+    switch (one.event.type) {
+      case 'agents.message':
+        lines.push(one);
+        cursor = one.cursor ?? cursor;
+        break;
+      case 'agents.status':
+      case 'agents.registry':
+      case 'rooms.changed':
+      case 'system.status':
+      case 'projects.changed':
+      case 'projects.removed':
+        out = reduce(out, one.event, one.cursor);
+        cursor = one.cursor ?? cursor;
+        break;
+      default:
+        settle();
+        out = applyEvent(out, one.event, one.cursor);
+    }
+  }
+  settle();
+  return out;
+}
+
+/** The cursor kept while an event after it couldn't be applied (null: none was held yet). */
+export interface HeldCursor {
+  cursor: Cursor | null;
+}
+
+/** An event couldn't be applied. True: the cursor may pass it (it failed before). */
+export type OnBadEvent = (error: unknown, one: Arrived) => boolean;
+
+/**
+ * [`applyEvents`], whatever the events hold. One that can't be applied is
+ * skipped and the others apply (the batch is halved until it's alone). Unless
+ * `failed` lets it be passed, the cursor stays at the last event before it,
+ * so the next reconnect replays from there (replayed events never double);
+ * a snapshot brings the whole. Pass `held` back in with the next batch.
+ */
+export function applySafely(
+  s: SyncState,
+  arrived: readonly Arrived[],
+  held: HeldCursor | null,
+  failed: OnBadEvent
+): { state: SyncState; held: HeldCursor | null } {
+  try {
+    const state = applyEvents(s, arrived);
+    if (!held) return { state, held };
+    if (arrived.some((one) => one.event.type === 'sync.snapshot')) return { state, held: null };
+    return { state: { ...state, cursor: held.cursor }, held };
+  } catch (e) {
+    if (arrived.length > 1) {
+      const half = arrived.length >> 1;
+      const first = applySafely(s, arrived.slice(0, half), held, failed);
+      return applySafely(first.state, arrived.slice(half), first.held, failed);
+    }
+    const [one] = arrived;
+    const pass = failed(e, one);
+    if (pass && one.cursor && one.event.type !== 'sync.snapshot') {
+      return { state: { ...s, cursor: held ? held.cursor : one.cursor }, held };
+    }
+    // A draft or an alert moves no cursor; the Mac never replays it.
+    const counts = !!one.cursor || one.event.type === 'sync.snapshot';
+    return { state: s, held: held ?? (counts ? { cursor: s.cursor } : null) };
+  }
+}
+
+/** The chats a message shows in, to be read again: their page has the line an event couldn't bring. */
+export function unloadChats(s: SyncState, m: AgentMessage): SyncState {
+  const keys = chatKeysOf(m).filter((key) => s.chats[key]?.loaded);
+  if (!keys.length) return s;
+  const chats = { ...s.chats };
+  for (const key of keys) chats[key] = { ...chats[key], loaded: false };
+  return { ...s, chats };
+}
+
+/** The `agents.message` events of a batch (`reduce`'s rules, over all of them). */
+function applyLines(s: SyncState, lines: readonly Arrived[]): SyncState {
+  const seqs = { ...s.seqs };
+  const drafts = { ...s.drafts };
+  let pending = s.pending;
+  /** The newest copy of each line, per chat it shows in. */
+  const perChat = new Map<string, Map<string, AgentMessage>>();
+  for (const { event, cursor } of lines) {
+    if (event.type !== 'agents.message') continue;
+    const m = asMessage(event.message);
+    if (!m) continue;
+    const written = seqs[m.id];
+    if (
+      cursor &&
+      s.cursor?.epoch === cursor.epoch &&
+      written != null &&
+      written !== Number.MAX_SAFE_INTEGER &&
+      written > cursor.seq
+    ) {
+      continue;
+    }
+    seqs[m.id] = cursor?.seq ?? Number.MAX_SAFE_INTEGER;
+    for (const key of chatKeysOf(m)) {
+      let chat = perChat.get(key);
+      if (!chat) perChat.set(key, (chat = new Map<string, AgentMessage>()));
+      // A later copy of a line replaces the earlier one where it now belongs.
+      chat.delete(m.id);
+      chat.set(m.id, m);
+    }
+    if (m.agentId && drafts[m.agentId]?.id === m.id) delete drafts[m.agentId];
+    pending = settlePending(pending, m);
+  }
+  if (perChat.size === 0) return s;
+  const chats = { ...s.chats };
+  for (const [key, held] of perChat) {
+    const chat = chats[key] ?? emptyChat();
+    chats[key] = { ...chat, messages: upsertAll(chat.messages, [...held.values()]) };
+  }
+  return { ...s, chats, seqs, drafts, pending };
+}
+
 function reduce(s: SyncState, event: CompanionEvent, cursor?: Cursor): SyncState {
   switch (event.type) {
     case 'agents.message': {
@@ -237,7 +383,7 @@ function reduce(s: SyncState, event: CompanionEvent, cursor?: Cursor): SyncState
     }
     case 'rooms.changed': {
       const rooms = asRooms(event.rooms);
-      return rooms ? { ...s, rooms } : s;
+      return rooms ? { ...s, rooms: shareStructure(s.rooms, rooms) } : s;
     }
     case 'system.status':
       return { ...s, mac: event.status };

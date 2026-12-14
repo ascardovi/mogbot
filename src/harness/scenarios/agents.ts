@@ -1356,7 +1356,7 @@ const streamMessages = () => {
  * A plain scan like the backend's: every word, any case, newest first, with
  * the snippet cut around the first match.
  */
-const searchFor = (args: Record<string, unknown>) => {
+export const searchFor = (args: Record<string, unknown>) => {
   const words = String(args.query).toLowerCase().split(/\s+/).filter(Boolean);
   const names: Record<string, [string, string]> = {
     chief: ['Chief of Staff', 'white'],
@@ -1633,6 +1633,8 @@ const CONVERSATIONS = {
   agents_conversation_rename: () => several('acme', now),
   agents_conversation_rewind: () => several('acme', now),
   agents_conversation_fork: () => several('acme', now),
+  // No point known before these messages: no "Also undo the code" option.
+  agents_conversation_code_offer: () => null,
 };
 
 /**
@@ -1680,6 +1682,20 @@ const withLaunch = (
 const GO_BACK = {
   ...CONVERSATIONS,
   agents_overview: acmeWith({ status: status('idle'), conversations: { loaded: 'c-launch' } }),
+};
+/**
+ * Going back in the code too (`agents/rewind_code.rs`): Acme works in its
+ * own copy of acme-site, and the Mac knows where the copy stood before the
+ * message, with two saved changes since.
+ */
+const GO_BACK_CODE = {
+  ...GO_BACK,
+  agents_overview: acmeWith({
+    status: status('idle'),
+    project: '/Users/sam/ShipStudio/acme-site',
+    conversations: { loaded: 'c-launch' },
+  }),
+  agents_conversation_code_offer: () => ({ project: 'acme-site', commits: 2, unsaved: false }),
 };
 /**
  * Issue #10: a long message of yours fills the column, so its "…" sits at the
@@ -2203,7 +2219,7 @@ const crowdedHeader = (id: string, width?: number): Scenario => ({
     'Acme Site’s header: at the leading edge its key and name, then quiet chips: the folder “acme-marketing” and the conversation “Plan the November launch email” (the account chip doesn’t fit the conversation’s column; Usage says it). No role sentence (it is the name’s tooltip). At the trailing edge one family of ghost buttons, 4px apart, the same height: the usage gauge “Usage”, the clock “1 routine”, the sliders “Model”, then …. The key starts over the messages’ left edge and … ends over the composer’s right edge. Narrow, the words go (icons stay), then the project chip. Nothing truncates at 1280px.',
   ...(width ? { viewport: { width, height: 800 } } : {}),
   openSelector: AGENTS_TAB,
-  requires: '.agent-conversations__title',
+  requires: '.agent-chat__name-button',
   // Below 750px there's no sidebar: Acme is picked from the header's switcher.
   steps:
     width && width < 750
@@ -2237,7 +2253,7 @@ const chatColumn = (
   looksRightWhen: `The header’s key and name start exactly above the messages’ left edge and the composer’s; its last control (…) ends exactly above the composer’s right edge. The band’s hairline still runs the whole width.${opts.collapsed ? ' The collapsed nav row floats clear of the name.' : ''}${opts.bars ? ' The bar above the composer has the same two edges.' : ''}`,
   viewport: { width, height: 800 },
   openSelector: AGENTS_TAB,
-  requires: opts.bars ? '.agent-bars:not([data-empty])' : '.agent-conversations__title',
+  requires: opts.bars ? '.agent-bars:not([data-empty])' : '.agent-chat__name-button',
   steps: [
     ...(opts.collapsed ? [{ click: '.workspace-sidebar-toggle' }] : []),
     { click: opts.bars ? '[data-agent-id="chief"]' : '[data-agent-id="acme"]' },
@@ -2351,7 +2367,7 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-slack-reply',
     title: 'Agents — an ask from Slack, and its reply waiting for your OK',
     looksRightWhen:
-      'The Chief’s chat: your bubble “draft the launch note…” with a small muted “From Slack · #launch” under it; the Chief’s reply; then a draft card “Reply in Slack?” showing “In #launch” and the reply word for word in a quiet panel, with Discard, Edit and a neutral Send (never accent); last, a quiet centred line “Sam asked in Slack (your DM with Sam): …”, not a bubble of yours.',
+      'The Chief’s chat: your bubble “draft the launch note…” with a small muted “From Slack · #launch” under it; the Chief’s reply; then a draft card “Reply in #launch · Slack” with the reply word for word in a recessed block, and Discard, Edit and a neutral Send (never accent); last, a quiet centred line “Sam asked in Slack (your DM with Sam): …”, not a bubble of yours.',
     requires: '.agent-chat__row--user',
     openSelector: AGENTS_TAB,
     steps: [{ click: '[data-agent-id="chief"]' }],
@@ -2359,42 +2375,6 @@ export const agentsScenarios: Scenario[] = [
       agents_overview: overview(),
       agents_messages: (args: Record<string, unknown>) =>
         args.agentId === 'chief' ? SLACK_CHAT : messagesFor(args),
-    },
-  },
-  {
-    id: 'agents-email-draft',
-    title: 'Agents — an email draft: edit, CC, discard, send, or draft it in Gmail',
-    looksRightWhen:
-      'The Chief’s chat ends in a draft card “Send this email?”: To, CC and Subject rows, the body in a quiet panel, “These exact words go out under your name.”, and Discard, Draft in Gmail, Edit and a neutral Send.',
-    requires: '.agent-draft',
-    openSelector: AGENTS_TAB,
-    steps: [{ click: '[data-agent-id="chief"]' }],
-    commands: {
-      agents_overview: overview(),
-      agents_messages: (args: Record<string, unknown>) =>
-        args.agentId === 'chief'
-          ? [
-              msg('user', 'Reply to Aurelie about the beta, cc Sam.', 6),
-              msg('approval', '', 3, {
-                approval: {
-                  requestId: 'mail1',
-                  title: 'Do these under your name?',
-                  detail: '',
-                  status: 'pending',
-                  plan: {
-                    actions: [
-                      {
-                        kind: 'send',
-                        target: 'aurelie@example.com',
-                        summary: 'Email Aurelie about the beta',
-                        text: 'Subject: Beta squad\nCC: sam@example.com\n\nHi Aurelie,\n\nAgents are the team, projects are where the work lives. An agent can be tied to a project and works in its own copy, so your folder stays yours.\n\nJulian',
-                      },
-                    ],
-                  },
-                },
-              }),
-            ]
-          : messagesFor(args),
     },
   },
   {
@@ -2467,7 +2447,7 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-mascot-fullscreen',
     title: 'Agents — full screen: the mascot in the traffic lights’ place',
     looksRightWhen:
-      'The window is in full screen, so there are no traffic lights. The top row of the sidebar shows the app’s mark as a small grey mascot, centred in the room the lights would take, its two eye slots looking right toward the bell (an agent needs you), with the sidebar toggle and the bell where they always are. Nothing overlaps; the row is otherwise unchanged.',
+      'The window is in full screen, so there are no traffic lights. The top row of the sidebar shows a small flat cream keycap with the app’s mark in dark ink on it, in a 30px box like the row’s buttons, right before the sidebar toggle; its two cream eye slots look right toward the bell and a small amber dot sits on the key’s top-right corner (an agent needs you), with the sidebar toggle and the bell where they always are. Nothing overlaps; the row is otherwise unchanged.',
     command: 'agents.open',
     requires: '.sidebar-mascot',
     commands: {
@@ -2713,14 +2693,19 @@ export const agentsScenarios: Scenario[] = [
   },
   {
     id: 'agents-model-menu',
-    title: 'Agents — model menu, with what routines run on',
+    title: 'Agents — Model, from the header’s ⋯ menu',
     looksRightWhen:
-      'Finance’s header has a quiet “Model ⌄” button left of the … menu. Open, it starts with a quiet “Model · the AI it thinks with, on Claude Code” line, then Default (checked), Smartest (Opus), Balanced (Sonnet), Fastest (Haiku) with the engine’s names small; Finance has a routine, so a divider, “Routines · the model for its scheduled work”, then Automatic (checked) with “Fastest” small beside it, Same as its chats with what its chats run on, and the three models. The menu never runs past the window: it stops above the bottom edge and scrolls inside.',
-    requires: '.agent-model-menu__heading',
+      'Finance’s header has one plain ⋯ at its right edge (no Model button). Its menu has a Model row with the engine at the right (Claude Code); choosing it opens Finance’s editor on the “How it runs” card, where the model, effort and routine model are set.',
+    requires: '.agent-editor',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '[data-agent-id="finance"]' }, { click: '.agent-chat__model button' }],
+    steps: [
+      { click: '[data-agent-id="finance"]' },
+      { click: '.agent-chat__more' },
+      { click: '.agent-menu [role="menuitem"]:nth-child(4)' },
+    ],
     commands: {
       agents_overview: overview(),
+      agents_instructions: 'Keep the books tidy and tell me before anything goes out.',
       agents_messages: messagesFor,
     },
   },
@@ -3074,6 +3059,40 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-edit-routine-cap',
+    title: 'Agents — a routines cap, reached, on the Usage tab',
+    looksRightWhen:
+      'On the Chief’s Usage tab, under the Usage card, a “Routines cap” card: “Pause its routines after” with a quiet “2M tokens” menu at its right, then This week · “Reached: 2.1M of 2M tokens this week. Its routines don’t start. They start again on <a weekday> if nothing more runs.” Under the card, one muted footnote saying it is in tokens as the engine reports them, that your own messages, Run now and one-time reminders still run, and that it lifts as older days leave the week. No percent and no dollar figure anywhere in the card.',
+    openSelector: AGENTS_TAB,
+    requires: '[aria-labelledby="settings-group-agent-routine-cap"]',
+    clipSelector: '.agent-sheet',
+    steps: [
+      { click: '.agent-chat__menu [aria-label^="Actions for"]' },
+      { click: '[role="menuitem"]', text: 'Edit agent' },
+      { click: '.agent-sheet__tabs [data-tab-value="usage"]' },
+    ],
+    commands: {
+      agents_overview: overview(
+        TEAM.map((a) =>
+          a.id === 'chief' ? { ...a, routineCap: { tokens: 2_000_000, reachedAt: 1 } } : a
+        )
+      ),
+      agents_messages: messagesFor,
+      agents_instructions: 'Keep the team moving.',
+      agents_usage: {
+        week: totals(31, 2_100_000, 19.4, 58),
+        allTime: totals(161, 5_930_000, 47.2, 274),
+        routines: [{ id: 'ci2', week: totals(24, 1_700_000, 15.1, 40) }],
+        routineCap: {
+          tokens: 2_000_000,
+          used: 2_100_000,
+          reached: true,
+          liftsOn: new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10),
+        },
+      },
+    },
+  },
+  {
     id: 'agents-memory',
     title: 'Agents — what an agent remembers, in the editor',
     looksRightWhen:
@@ -3156,19 +3175,6 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
-    id: 'agents-model-menu',
-    title: 'Agents — the model menu in the chat header',
-    looksRightWhen:
-      'The header has a quiet “Model ⌄” button left of the … menu, which holds actions only. Open, the menu starts with “Model · the AI it thinks with, on Claude Code” and Default (checked), Smartest, Balanced, Fastest, each with the engine’s own name small beside it; no item ringed or highlighted.',
-    openSelector: AGENTS_TAB,
-    requires: '.agent-model-menu__heading',
-    steps: [{ click: '.agent-chat__model button' }],
-    commands: {
-      agents_overview: overview(),
-      agents_messages: messagesFor,
-    },
-  },
-  {
     id: 'agents-engine-picker',
     title: 'Agents — moving an agent to Codex in the editor',
     looksRightWhen:
@@ -3197,7 +3203,7 @@ export const agentsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '.agent-sheet__menu[aria-label^="Runs on"]',
     clipSelector: '.agent-editor',
-    steps: [{ click: '.agents-list__new' }],
+    steps: [{ click: '.agents-list__new' }, { click: '.new-agent__more' }],
     commands: {
       agents_overview: {
         ...overview(),
@@ -3214,7 +3220,11 @@ export const agentsScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     requires: '.agent-sheet [aria-labelledby="settings-group-agent-runs-on"]',
     clipSelector: '.agent-editor',
-    steps: [{ click: '.agents-list__new' }, { click: '.agent-editor__fill-in' }],
+    steps: [
+      { click: '.agents-list__new' },
+      { click: '.new-agent__more' },
+      { click: '.agent-editor__fill-in' },
+    ],
     commands: {
       agents_overview: {
         ...overview(),
@@ -3293,11 +3303,11 @@ export const agentsScenarios: Scenario[] = [
   },
   {
     id: 'agents-new',
-    title: 'Agents — creating an agent',
+    title: 'Agents — New agent, the simple first screen',
     looksRightWhen:
-      'Describe first, and only that: “Describe the agent you want” over a tall box whose placeholder is short and muted (“For example: …”), so the box reads as empty; Draft it (the neutral strong button, disabled until there are a few words) and its one-line hint. Under it one quiet line: “Or fill it in yourself, start from Research, Inbox or Weekly Review, or ask your Chief of Staff.” No name field, form, Advanced or Create yet; the footer has Cancel only.',
+      'A 560px dialog: “New agent” and a × in the header; a big live key preview centred; a 40px name field (“Name your agent”, centred text); the colour row left-aligned (14 dots, one selected with a ring); a Faces | Icons switch with Faces selected and the 34 faces drawn on the chosen colour, a name under each; the caps label “What should it do? (optional)” over a 68px box. Footer: More options… at the left, Cancel (outline) and Create (strong, neutral, disabled until there is a name). Rectangular buttons, no pills.',
     command: 'agents.new',
-    requires: '.agent-describe',
+    requires: '.new-agent',
     commands: {},
   },
   {
@@ -3306,7 +3316,11 @@ export const agentsScenarios: Scenario[] = [
     looksRightWhen:
       'After “fill it in yourself”: Start from (Blank pressed), Name, the brief, then Advanced open under it: Runs on, Model (Default / Opus / Sonnet / Haiku), Works in, Apps, scrolled so Apps sits whole above the footer, not cut in half by it. (Colour is with the shape and face, behind the avatar beside Name.)',
     // Steps run before a scenario's command, so the dialog is opened by its button.
-    steps: [{ click: '.agents-list__new' }, { click: '.agent-editor__fill-in' }],
+    steps: [
+      { click: '.agents-list__new' },
+      { click: '.new-agent__more' },
+      { click: '.agent-editor__fill-in' },
+    ],
     requires: '.agent-sheet__menu',
     commands: {},
   },
@@ -3748,11 +3762,11 @@ export const agentsScenarios: Scenario[] = [
   },
   {
     id: 'agents-streaming',
-    title: 'Agents — a reply streaming in',
+    title: 'Agents — a reply being written lands whole',
     looksRightWhen:
-      'The first reply is complete; below it the second is still being written: plain agent bubble, same width and type as the rest, a soft dot breathing at the end of its last line, no typing dots under it. The header still says Working and the composer offers Stop. With ?freeze=off it plays live: words arrive every 40ms, the bubble grows without re-animating, and “Editing PricingCards.tsx” shows between the two blocks.',
+      'The first reply is complete (one bubble, all its text). The second reply is still being written and is NOT on screen: no half-written bubble, no growing text, no dot at its end. The working line under the first reply says what it is doing; the header still says Working and the composer offers Stop. With ?freeze=off the second reply appears all at once when it is done, the working line going as it lands.',
     command: 'agents.open',
-    requires: '.agent-bubble[data-streaming]',
+    requires: '.agent-working__line',
     mockEvents: true,
     commands: {
       agents_overview: overview(
@@ -3762,6 +3776,28 @@ export const agentsScenarios: Scenario[] = [
         args.agentId === 'chief' ? streamMessages() : messagesFor(args),
     },
   },
+  ...[
+    { id: 'agents-working-streaming', width: 1440, height: 900 },
+    { id: 'agents-working-streaming-390', width: 390, height: 844 },
+  ].map(
+    ({ id, width, height }): Scenario => ({
+      id,
+      title: `Agents — working: its reply is being written${width < 600 ? ' (390px)' : ''}`,
+      looksRightWhen:
+        'The second reply is being written and is not drawn: after the first reply, ONE working row (the agent’s key and what it is doing) stays until the reply lands whole. The row sits 10px under the bubble.',
+      command: 'agents.open',
+      requires: '.agent-working__line',
+      mockEvents: true,
+      viewport: { width, height },
+      commands: {
+        agents_overview: overview(
+          TEAM.map((a) => (a.id === 'chief' ? { ...a, status: status('working') } : a))
+        ),
+        agents_messages: (args: Record<string, unknown>) =>
+          args.agentId === 'chief' ? streamMessages() : messagesFor(args),
+      },
+    })
+  ),
   {
     id: 'agents-queue-hint',
     title: 'Agents — typing while it works: the queue hint',
@@ -4035,6 +4071,29 @@ export const agentsScenarios: Scenario[] = [
       agents_interrupt: true,
     },
   },
+  ...[
+    { id: 'agents-chat', title: 'desk, 1440 wide', viewport: { width: 1440, height: 900 } },
+    { id: 'agents-chat-narrow', title: '390 wide', viewport: { width: 390, height: 844 } },
+  ].map(
+    ({ id, title, viewport }): Scenario => ({
+      id,
+      title: `Agents — the chat’s bubbles, ${title}`,
+      looksRightWhen:
+        'Grok Bot’s bubbles: yours are strong and inverted (near-white with dark ink on dark, near-black with white ink on light), the agent’s a quiet 7% tint of the reading text; both an 18px corner with a 6px one toward the speaker (yours bottom-right, the agent’s bottom-left); the agent’s hugs its words up to 78% of the column. Neutral, never an agent colour.',
+      openSelector: AGENTS_TAB,
+      requires: '.agent-bubble--agent',
+      // Narrow, the list is behind the switcher: the Chief's chat opens by itself.
+      steps: viewport.width < 600 ? [] : [{ click: '[data-agent-id="acme"]' }],
+      viewport,
+      commands: {
+        agents_overview: acmeWith({ status: status('working', 'Editing PricingTable.tsx') }),
+        agents_messages: (args: Record<string, unknown>) =>
+          args.agentId === 'acme' || (viewport.width < 600 && args.agentId === 'chief')
+            ? QUEUED_CHAT
+            : messagesFor(args),
+      },
+    })
+  ),
   {
     id: 'agents-message-handed',
     title: 'Agents — messages you send while it works go into its turn',
@@ -4051,12 +4110,59 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-composer-idle-empty',
+    title: 'Agents — the empty composer',
+    looksRightWhen:
+      'The Chief is idle, nothing typed. One row: the paperclip, “Message Chief of Staff”, the mic and the send arrow. Send is the neutral ink (near-black in light, near-white in dark), never the agent’s colour, at 30% because there is nothing to send. No model chip in the box, so the placeholder never wraps at 390px wide.',
+    command: 'agents.open',
+    requires: '.agent-composer__input',
+    mockEvents: true,
+    clipSelector: '.agent-chat__footer',
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_messages: messagesFor,
+    },
+  },
+  {
+    id: 'agents-composer-typed',
+    title: 'Agents — the composer with words typed',
+    looksRightWhen:
+      'The Chief is idle and “And the 404 page.” is typed. The mic is gone; the send arrow is lit in the neutral ink, never the agent’s colour.',
+    command: 'agents.open',
+    requires: '.agent-composer__input',
+    mockEvents: true,
+    steps: [{ fill: '.agent-composer__input', value: 'And the 404 page.' }],
+    clipSelector: '.agent-chat__footer',
+    commands: {
+      agents_overview: overview(TEAM),
+      agents_messages: messagesFor,
+    },
+  },
+  {
+    id: 'agents-composer-working-empty',
+    title: 'Agents — the composer while it works',
+    looksRightWhen:
+      'The Chief is working and nothing is typed. The mic and a Stop square sit where Send would be (no Send arrow). Clicking Stop stops the turn.',
+    command: 'agents.open',
+    requires: '.agent-composer__stop',
+    mockEvents: true,
+    clipSelector: '.agent-chat__footer',
+    commands: {
+      agents_overview: overview(
+        TEAM.map((a) => (a.id === 'chief' ? { ...a, status: status('working') } : a))
+      ),
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? streamMessages() : messagesFor(args),
+    },
+  },
+  {
     id: 'agents-composer-idle-typed',
     title: 'Agents — typing while the agent is idle',
     looksRightWhen:
-      'Acme Site is idle. The composer holds “And the 404 page.” on its one row with the send arrow lit; no caption under or above the box, since ↵ simply sends.',
+      'Acme Site is idle. The composer holds “And the 404 page.” on its one row with the send arrow lit (neutral ink) and no mic; no caption under or above the box, since ↵ simply sends.',
     openSelector: AGENTS_TAB,
     requires: '.agent-composer__input',
+    clipSelector: '.agent-chat__footer',
     steps: [
       { click: '[data-agent-id="acme"]' },
       { fill: '.agent-composer__input', value: 'And the 404 page.' },
@@ -4066,6 +4172,62 @@ export const agentsScenarios: Scenario[] = [
       agents_messages: messagesFor,
     },
   },
+  // Julian's composer "C" (18 Nov): one row empty or short; wrapped, the words
+  // on top and the tools under them.
+  ...(
+    [
+      [
+        'empty',
+        '',
+        'one 44px row: + on the left, “Message Acme Site”, mic and a muted Send on the right; no model chip',
+      ],
+      [
+        'short',
+        'Looks good, ship it',
+        'one row: +, “Looks good, ship it”, then Send lit in your bubble’s colour, no mic; no model chip',
+      ],
+      [
+        'wrapped',
+        'Can you check the nav again on the phone width, it still does not stick to the top when you scroll down and the logo looks squished',
+        'the words on two lines across the box’s whole width; under them + on the left, Send on the right',
+      ],
+    ] as const
+  ).map(([state, text, look]) => ({
+    id: `agents-composer-c-${state}`,
+    title: `Agents — the message box, ${state}`,
+    looksRightWhen: `Acme Site is idle. The message box: ${look}. The + is a bare icon (no circle); Send has no 3D lip.`,
+    openSelector: AGENTS_TAB,
+    requires: '.agent-composer__input',
+    clipSelector: '.agent-chat__footer',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      ...(text ? [{ fill: '.agent-composer__input', value: text }] : []),
+    ],
+    commands: {
+      agents_overview: acmeWith({ status: status('idle') }),
+      agents_messages: messagesFor,
+    },
+  })),
+  // The same box for a dark agent colour (red), Send in its bubble colour.
+  ...(['empty', 'short'] as const).map((state) => ({
+    id: `agents-composer-c-${state}-red`,
+    title: `Agents — the message box, ${state}, a red agent`,
+    looksRightWhen:
+      'Acme Site in red. Send wears the red of your bubble with its ink, on the New agent button’s chrome (1px border, soft shadow); empty, the same button at the disabled opacity.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-composer__input',
+    clipSelector: '.agent-chat__footer',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      ...(state === 'short'
+        ? [{ fill: '.agent-composer__input', value: 'Looks good, ship it' }]
+        : []),
+    ],
+    commands: {
+      agents_overview: acmeWith({ status: status('idle'), color: 'red', colorway: 'brick' }),
+      agents_messages: messagesFor,
+    },
+  })),
   {
     id: 'agents-fresh-suggested',
     title: 'Agents — a nearly full conversation suggests starting fresh',
@@ -4099,10 +4261,26 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-conversations',
     title: 'Agents — several conversations with one agent, the switcher open',
     looksRightWhen:
-      'Acme Site’s chat. Beside its name in the header, a quiet button with a speech-bubble icon, “Plan the November launch email” (cut with … if it must); the amber dot is a small badge on the speech-bubble icon (another conversation waits), never after the title. Open under it, a menu: a search field, “New conversation” with a plus, a divider, the small heading “Recent”, then four rows newest first: the launch email on the selected fill in ordinary text colour (never accent), a check, “4m ago”, “Chase the two overdue invoices” with a “Needs your OK” status pill, “Set up the weekly metrics report” (“3d ago”), “Draft the job post for a designer” (“6d ago”); then a divider and “Rename this conversation…” with a pencil. The chat shows only the launch conversation’s lines.',
+      'Acme Site’s chat with the quiet header’s ⌄ panel open (344px, under the name button, left edges aligned): who it is (key, name, description, “Runs on Claude Code”), Now, then Conversations: the launch email ticked on the selected fill, up to three more with their time, and “+ New conversation”; Edit agent · Instructions and memory at the foot.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-header-panel',
+    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-chat__name-button' }],
+    commands: CONVERSATIONS,
+  },
+  {
+    id: 'agents-conversations-compact',
+    title: 'Agents — a narrow window: the quiet name row, conversations from ⋯',
+    looksRightWhen:
+      'A 700px window with no sidebar. The header is the mode toggle, then the agent switcher as the quiet name row (Acme Site’s 24px key, its name — never its description — and its dot), then ⋯; no separate conversation button. ⋯ → Conversations has opened the conversation list (search, New conversation, Recent, Rename) inside the window.',
+    viewport: { width: 700, height: 800 },
     openSelector: AGENTS_TAB,
     requires: '.agent-conversations__menu',
-    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-conversations__trigger' }],
+    steps: [
+      { click: '.agent-chat__switcher .agent-chat__title' },
+      { click: '[role="menuitem"]', text: 'Acme Site' },
+      { click: '.agent-chat__more' },
+      { click: '[role="menuitem"]', text: 'Conversations' },
+    ],
     commands: CONVERSATIONS,
   },
   {
@@ -4112,8 +4290,8 @@ export const agentsScenarios: Scenario[] = [
       'A 900px window. The conversation menu is open under its button and wholly inside the window: about 320px wide, its right edge in line with the button’s (or held 8px in from the window’s edge), the search field and every row whole, nothing clipped at the right.',
     viewport: { width: 900, height: 800 },
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__menu',
-    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-conversations__trigger' }],
+    requires: '.agent-header-panel',
+    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-chat__name-button' }],
     commands: CONVERSATIONS,
   },
   {
@@ -4123,8 +4301,8 @@ export const agentsScenarios: Scenario[] = [
       'A 900px window. The header’s button is only the speech-bubble icon and chevron, beside Usage. Its menu is open and wholly inside the window, its right edge in line with the button’s: the search field, New conversation, “Recent”, then one row “I kind of like B with a hint of A” (sentence case, not the raw first message) on the selected fill in ordinary text colour with a check, then Rename this conversation….',
     viewport: { width: 900, height: 800 },
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__menu',
-    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-conversations__trigger' }],
+    requires: '.agent-header-panel',
+    steps: [{ click: '[data-agent-id="acme"]' }, { click: '.agent-chat__name-button' }],
     commands: {
       agents_overview: acmeWith(ACME_FULL),
       agents_messages: messagesFor,
@@ -4146,7 +4324,7 @@ export const agentsScenarios: Scenario[] = [
     looksRightWhen:
       'Acme Site’s chat, its header: the badge and name, then a quiet “Plan the November launch email” button whose speech-bubble icon wears a small amber badge (another conversation waits on you; nothing after the title), then the usual schedule and model controls on the right. The chat holds only the launch email conversation: your ask and its outline reply. Nothing from the invoices or the first conversation.',
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__title',
+    requires: '.agent-chat__name-button',
     steps: [{ click: '[data-agent-id="acme"]' }],
     commands: CONVERSATIONS,
   },
@@ -4189,11 +4367,16 @@ export const agentsScenarios: Scenario[] = [
     title: 'Agents — searching an agent’s conversations',
     looksRightWhen:
       'The conversation menu is open with “invoice” typed in its search field. One row is left: “Chase the two overdue invoices” with a “Needs your OK” status pill. New conversation and Rename stay.',
+    // The search and rename live in the compact (narrow) switcher; the wide
+    // header's ⌄ panel lists the latest few (spec-header-dropdown.md).
+    viewport: { width: 700, height: 800 },
     openSelector: AGENTS_TAB,
     requires: '.agent-conversations__menu',
     steps: [
-      { click: '[data-agent-id="acme"]' },
-      { click: '.agent-conversations__trigger' },
+      { click: '.agent-chat__switcher .agent-chat__title' },
+      { click: '[role="menuitem"]', text: 'Acme Site' },
+      { click: '.agent-chat__more' },
+      { click: '[role="menuitem"]', text: 'Conversations' },
       { fill: '.ss-dropdown__search-input', value: 'invoice' },
     ],
     commands: CONVERSATIONS,
@@ -4203,11 +4386,16 @@ export const agentsScenarios: Scenario[] = [
     title: 'Agents — renaming a conversation',
     looksRightWhen:
       'A small dialog “Rename conversation”: clear space under its header rule, then a text field holding “Plan the November launch email” (selected), under it “Leave it empty to name it by its first message again.”, then Cancel and Rename on the right.',
+    // The search and rename live in the compact (narrow) switcher; the wide
+    // header's ⌄ panel lists the latest few (spec-header-dropdown.md).
+    viewport: { width: 700, height: 800 },
     openSelector: AGENTS_TAB,
     requires: '.agent-conversations__rename-form',
     steps: [
-      { click: '[data-agent-id="acme"]' },
-      { click: '.agent-conversations__trigger' },
+      { click: '.agent-chat__switcher .agent-chat__title' },
+      { click: '[role="menuitem"]', text: 'Acme Site' },
+      { click: '.agent-chat__more' },
+      { click: '[role="menuitem"]', text: 'Conversations' },
       { click: '[role="menuitem"]', text: 'Rename this conversation' },
     ],
     commands: CONVERSATIONS,
@@ -4282,6 +4470,49 @@ export const agentsScenarios: Scenario[] = [
     commands: GO_BACK,
   },
   {
+    id: 'agents-go-back-confirm-code',
+    title: 'Agents — Rewind to here?, with the code option for a copy',
+    looksRightWhen:
+      'The “Rewind to here?” dialog for Acme Site, bound to acme-site. The body still says files aren’t undone and “Its copy of acme-site keeps its changes too: use Discard on its changes card to drop them.” Under it, an unticked checkbox “Also undo the code changes since then” and, muted beneath, “Its copy of acme-site goes back to how it was before this message (2 saved changes). What’s undone is kept in git, not deleted. Anything it sent isn’t undone.” Then Cancel and a neutral Rewind; nothing in accent.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-go-back__code',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      { click: '.agent-chat__row--user [aria-label="Go back to here"]' },
+      { click: '[role="menuitem"]', text: 'Rewind to here' },
+    ],
+    commands: GO_BACK_CODE,
+  },
+  {
+    id: 'agents-go-back-confirm-code-picked',
+    title: 'Agents — Rewind to here?, also undoing the code',
+    looksRightWhen:
+      'As the code option scenario, with “Also undo the code changes since then” ticked. The body now ends after “…folded, not deleted.”: it no longer says files aren’t undone or that the copy keeps its changes, since the line under the checkbox says what happens to the code. Cancel and a neutral Rewind.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-go-back__code input:checked',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      { click: '.agent-chat__row--user [aria-label="Go back to here"]' },
+      { click: '[role="menuitem"]', text: 'Rewind to here' },
+      { click: '.agent-go-back__code' },
+    ],
+    commands: GO_BACK_CODE,
+  },
+  {
+    id: 'agents-go-back-editing-code',
+    title: 'Agents — editing a sent message, with the code option for a copy',
+    looksRightWhen:
+      'Over the composer, the “Editing your message…” bar, and under it an unticked checkbox “Also undo the code changes since then” with its muted line “Its copy of acme-site goes back to how it was before this message (2 saved changes)…”. The composer holds the message’s words.',
+    openSelector: AGENTS_TAB,
+    requires: '.agent-go-back__editing .agent-go-back__code',
+    steps: [
+      { click: '[data-agent-id="acme"]' },
+      { click: '.agent-chat__row--user [aria-label="Go back to here"]' },
+      { click: '[role="menuitem"]', text: 'Edit and resend' },
+    ],
+    commands: GO_BACK_CODE,
+  },
+  {
     id: 'agents-go-back-editing',
     title: 'Agents — editing a sent message before resending it',
     looksRightWhen:
@@ -4321,7 +4552,7 @@ export const agentsScenarios: Scenario[] = [
     looksRightWhen:
       'Acme Site’s chat, the header’s conversation button reading “Fork of Plan the November launch email”. The chat holds the launch email’s history (your ask and the outline), then the quiet line “Forked from “Plan the November launch email” before …. That one is unchanged. Files it changed and anything it sent since aren’t undone.”',
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__title',
+    requires: '.agent-chat__name-button',
     steps: [{ click: '[data-agent-id="acme"]' }],
     commands: FORK,
   },
@@ -4331,7 +4562,7 @@ export const agentsScenarios: Scenario[] = [
     looksRightWhen:
       'Acme Site’s chat, now on its first conversation: the header’s conversation button reads “Set up the weekly metrics report” (no longer the launch email). The chat holds the pricing-cards conversation, scrolled so “Read both. The guidelines want 24px gutters on mobile…” sits mid-pane, ringed briefly. Nothing from the launch email conversation is in it.',
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__title',
+    requires: '.agent-chat__name-button',
     steps: [
       { click: '[data-agent-id="acme"]' },
       { fill: '.agents-top-search input', value: 'gutters' },
@@ -4370,9 +4601,9 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-conversations-one',
     title: 'Agents — an agent with only its first conversation',
     looksRightWhen:
-      'Acme Site’s chat as ever. Beside its name, only a small speech-bubble icon with a chevron (no title: there is nothing to tell apart yet). Everything else in the header and chat unchanged.',
+      'Acme Site’s chat with the quiet header: key, name and ⌄ as one button; with only its first conversation there is nothing more to tell apart. Clicking it lists that one conversation and New conversation.',
     openSelector: AGENTS_TAB,
-    requires: '.agent-conversations__trigger',
+    requires: '.agent-chat__name-button',
     steps: [{ click: '[data-agent-id="acme"]' }],
     commands: {
       agents_overview: acmeWith(ACME_FULL),
@@ -4594,6 +4825,30 @@ export const agentsScenarios: Scenario[] = [
     project: WORKSPACE_PROJECT,
     requires: '.compact-topbar',
     commands: { ...workspaceCommands, agents_overview: overview() },
+  },
+  {
+    id: 'mode-toggle-compact-workspace-tabs',
+    title: 'Compact window, project with three tabs, the pointer on the second',
+    looksRightWhen:
+      'The compact tab bar holds three tabs (Claude Code, Reviewer, Docs), the first selected, then the +. The pointer rests on Reviewer: its pill takes the hover fill and its × shows over the pill’s right end. Nothing else moves; the bar is the same height as with one tab.',
+    viewport: { width: 700, height: 800 },
+    project: WORKSPACE_PROJECT,
+    requires: '.compact-tab-close',
+    pointAt: '.compact-tab:nth-child(2)',
+    commands: {
+      ...workspaceCommands,
+      agents_overview: overview(),
+      // The saved tabs start new sessions: nothing to resume.
+      claude_session_exists: false,
+      get_terminal_state: {
+        tabs: [
+          { agent_id: 'claude-code', session_id: 'harness-tab-1' },
+          { agent_id: 'claude-code', session_id: 'harness-tab-2', custom_title: 'Reviewer' },
+          { agent_id: 'claude-code', session_id: 'harness-tab-3', custom_title: 'Docs' },
+        ],
+        active_tab_index: 0,
+      },
+    },
   },
   secretScenario(
     'pending',

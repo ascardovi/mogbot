@@ -537,11 +537,26 @@ export const agentsRoomsScenarios: Scenario[] = [
       'What’s in flight, Needs you: Acme Site’s one-line row says “in Pricing launch” after its name and “· Push to GitHub”, open with its Allow / Deny card for “Push to GitHub” under it (compact, answerable here). Done recently credits room replies “in Pricing launch”; clicking one opens the room, not Acme’s own chat.',
     requires: '.agents-team .agent-approval',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '.agents-inflight button' }],
+    // The bell opens Catch up now; What's in flight is its own ⌘K command.
+    command: 'agents.team',
     commands: {
       ...roomCommands([...THREAD, APPROVAL], APPROVAL_TEAM()),
       // Acme's own recent lines (the overview's fixture) don't hold the card:
       // it comes from the room's thread.
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'acme' ? ACME_OWN : messagesFor(args),
+    },
+  },
+  {
+    id: 'agents-catchup-room-approval',
+    title: 'Rooms — Catch up counts a card asked for in a room',
+    looksRightWhen:
+      'Catch up (the bell) opens on its page: the queue’s “Needs you · 1” row, Acme Site’s “Push to GitHub” open on the right with Allow and Deny, the same request What’s in flight shows “in Pricing launch”; never “nothing waiting” while the bell says 1.',
+    requires: '.agents-catchup__card',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '.agents-inflight button' }],
+    commands: {
+      ...roomCommands([...THREAD, APPROVAL], APPROVAL_TEAM()),
       agents_messages: (args: Record<string, unknown>) =>
         args.agentId === 'acme' ? ACME_OWN : messagesFor(args),
     },

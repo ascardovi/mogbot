@@ -321,6 +321,10 @@ pub(crate) fn card(
         login: None,
         set_aside: None,
         expiry: None,
+        answered_from: None,
+        always_note: None,
+        risk_note: None,
+        always_refused: false,
         from_outside: None,
         front: None,
         settings: None,
@@ -333,6 +337,7 @@ pub(crate) fn card(
         skill: None,
         slack_reply: None,
         risk: None,
+        send_from: None,
     }
 }
 

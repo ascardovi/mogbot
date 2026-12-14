@@ -34,6 +34,14 @@ export interface Palette {
   meterTrack: string;
   /** Your own messages. Dark lifts them to the selected grey; light keeps them a quiet step off white, as iMessage's grey is. */
   surfaceBubble: string;
+  /**
+   * Your bubble, as Grok Bot's: the inverse (near-white on dark, near-black on
+   * light) with its own ink, the desk's `--surface-inverse` / `--text-on-inverse`.
+   */
+  surfaceBubbleUser: string;
+  textOnBubbleUser: string;
+  /** The agent's bubble: 7% of the reading text over the page, the desk's `color-mix(text-primary 7%, transparent)`. */
+  surfaceBubbleAgent: string;
   /** The strongest text: titles, names, what must be read first. White in dark, near-black in light. */
   textStrong: string;
   /** What people read: message bodies, a step stronger than the chrome. */
@@ -152,6 +160,9 @@ const dark: Palette = {
   surfaceSelected: '#3a3835',
   meterTrack: 'rgba(255, 255, 255, 0.15)',
   surfaceBubble: '#3a3835',
+  surfaceBubbleUser: '#f4f2ee',
+  textOnBubbleUser: '#151413',
+  surfaceBubbleAgent: 'rgba(214, 210, 202, 0.04)',
   textStrong: '#ffffff',
   // A reply is read in near-white with a warm cast: a whole reply in the
   // chrome's grey read dim next to Grok's and iMessage's bodies.
@@ -231,6 +242,9 @@ const light: Palette = {
   surfaceSelected: '#e3dfd8',
   meterTrack: 'rgba(0, 0, 0, 0.1)',
   surfaceBubble: '#f1efeb',
+  surfaceBubbleUser: '#1c1c1c',
+  textOnBubbleUser: '#ffffff',
+  surfaceBubbleAgent: 'rgba(28, 28, 28, 0.06)',
   // The desk's ink (--color-ink-900, -800, -700, -600, -525).
   textStrong: '#1c1c1c',
   textBody: '#2c2a27',
@@ -500,8 +514,12 @@ export const radius = {
   tag: 6,
   inner: 10,
   control: 12,
+  /** The pill above a sent reply. */
+  chip: 14,
   card: 16,
   sheet: 24,
+  /** Catch up's entry card (spec-catchup-entry A). */
+  hero: 32,
   pill: 999,
 } as const;
 
@@ -557,11 +575,27 @@ export const levelSlider = { track: 4, tick: 8, thumb: 24, row: 44 } as const;
  * `line` and `corner` are the user bubble's (components/chat.tsx), which
  * keeps iMessage's 20pt line and 18pt corner; the field has its own.
  */
+/** The draft card's recessed block (`DraftCard`): the desk's `--draft-*` tokens. */
+export const draft = {
+  /** The draft card's label column (To, CC, Subject). */
+  labelWidth: 72,
+  /** Above and below each row, and the words: the desk's 11px. */
+  rowPad: 11,
+  /** Where the words start to scroll. */
+  bodyMax: 320,
+} as const;
+
 export const composer = {
   /** The bubble's 16pt text on a 20pt line. */
   line: 20,
   /** The bubble's corner. */
   corner: 18,
+  /** The small corner toward the speaker (yours bottom-right, the agent's bottom-left). */
+  tail: 6,
+  /** A reply's bubble: 7 above and below, 12 either side, never wider than 560. */
+  replyPadV: 7,
+  replyPadH: 12,
+  replyMax: 560,
   /** The field's 17pt text (`type.field`) on a 22pt line. */
   fieldLine: 22,
   /** Above and below the text, so one line is 48. */
@@ -610,7 +644,13 @@ export const composer = {
  * newest end, so at the bottom the fade sits on empty space, never on the
  * last message.
  */
-export const chatFade = { height: 28, bands: 14 } as const;
+export const chatFade = {
+  height: 28,
+  bands: 14,
+  /** The header's edge: capped at 12pt, in the page colour only, so it never smears grey over a filled bubble. */
+  top: 12,
+  topBands: 6,
+} as const;
 
 /**
  * The dictation waveform (`components/Waveform.tsx`), in the dictation card's
@@ -640,6 +680,47 @@ export const heroMark = 56;
  * big key with its sublegend and pips (the agent sheet).
  */
 export const keySize = { xs: 16, sm: 20, md: 30, lg: 44, xl: 112 } as const;
+
+/** The key on a Catch up card and its queue rows (spec-catchup-dir2: 32 pt, a step over `md`). */
+export const catchKeySize = 32;
+/** Reply to a message: the swipe's circle, the line in the box, the pill above a sent reply. */
+export const reply = {
+  circle: 34,
+  circleInset: 14,
+  /** The line in the box: one outlined line, 32 tall, a 26 × at the right. */
+  lineHeight: 32,
+  closeSize: 26,
+  /** The pill above a bubble, 4 off it. */
+  pillPadV: 3,
+  pillPadH: 12,
+  pillGap: 4,
+  /** The flash on the original, in ms. */
+  flashMs: 600,
+} as const;
+
+/** Catch up's measures (Fidelity QA's spec): flat buttons, labels, rows, the all-clear page. */
+export const catchUp = {
+  button: 48,
+  buttonText: 15,
+  title: 17,
+  countGap: 10,
+  eyebrow: 11,
+  rowTitle: 13.5,
+  rowAge: 12,
+  clearRing: 48,
+  clearTitle: 20,
+  clearBody: 14,
+  clearGap: 18,
+  /** The entry's hero card (spec-catchup-entry A): its padding and type. */
+  heroPad: 20,
+  heroTitle: 26,
+  heroSub: 15,
+  heroKey: 34,
+  heroKeyGap: 6,
+  heroBar: 4,
+  /** Offline, what can't be answered yet is dimmed to this. */
+  staleDim: 0.55,
+} as const;
 
 /** A key's three shades (face, skirt, depth) and its legend's ink. */
 export interface KeyColors {
@@ -760,12 +841,16 @@ export function saturate(hex: string, keep: number): string {
  */
 export const baseType = {
   caption: 12,
+  /** A system line's label (a cross-agent row's "From X"). */
+  label: 13,
   small: 14,
   body: 16,
   /** The message field's words: iOS's own body size, a step up from a message's. */
   field: 17,
   subhead: 16,
   read: 17,
+  /** An agent's bubble and yours: the reading size (iMessage's 17), on `READ_LINE`. */
+  bubble: 17,
   /** A reply's top heading: a step over `title`, so a `#` reads over a `##`. */
   heading: 20,
   title: 18,

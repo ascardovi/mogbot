@@ -237,8 +237,8 @@
 }
 
 .agent-chat__messages > .agent-chat__row--connector,
-.agent-chat__row--connector + .agent-chat__row--agent,
-.agent-chat__row--agent + .agent-chat__row--connector {
+.agent-chat__row--agent[data-gap~='c-a'],
+.agent-chat__row--connector[data-gap~='a-c'] {
   margin-top: var(--spacing-lg);
 }
 
@@ -320,50 +320,90 @@
   color: var(--text-secondary);
 }
 
-/* A draft to send as you (AgentDraftCard): who it goes to, then the exact
-   words as a quiet panel; Edit swaps them for a field in the same place. */
-.agent-draft__head {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--spacing-2xs) var(--spacing-md);
-  margin: 0;
-  font-size: var(--font-size-body-sm);
+/* A draft to send as you (AgentDraftCard): To, CC, Subject and the words in
+   one recessed block: a label column, a hairline between rows, the same inner
+   padding on every row and on the words, the words scrolling past 320px. */
+.agent-draft__block {
+  /* 8px of card gap + 6 = 14px from the title to the first field. */
+  margin-top: var(--spacing-tight);
+  border-radius: var(--radius-lg);
+  background: var(--surface-recessed);
+  border: var(--border-width-default) solid var(--border-subtle);
+  overflow: hidden;
 }
 
-.agent-draft__head dt {
+.agent-draft__row {
+  display: grid;
+  grid-template-columns: var(--draft-label-width) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--spacing-sm);
+  padding: var(--draft-row-pad) var(--spacing-lg);
+  border-bottom: var(--border-width-default) solid var(--border-subtle);
+  font-size: var(--font-size-subhead-lg);
+  min-height: var(--size-control-large);
+}
+
+.agent-draft__label {
+  font-size: var(--font-size-body-sm);
   color: var(--text-muted);
 }
 
-.agent-draft__head dd {
-  margin: 0;
+.agent-draft__value {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--text-primary);
 }
 
-.agent-draft__body {
-  margin-top: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
+.agent-draft__add {
+  justify-self: end;
+}
+
+.agent-draft__text {
+  padding: var(--draft-row-pad) var(--spacing-lg);
+  max-height: var(--draft-body-max);
+  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border-radius: var(--radius-lg);
-  background: var(--surface-recessed);
-  border: var(--border-width-default) solid var(--border-subtle);
   font-size: var(--font-size-subhead-lg);
   line-height: var(--line-height-reading);
   color: var(--text-primary);
 }
 
 .agent-draft__edit {
-  margin-top: var(--spacing-sm);
   width: 100%;
   resize: vertical;
   font-size: var(--font-size-subhead-lg);
   line-height: var(--line-height-reading);
 }
 
-/* Catch up on the desk (AgentsCatchUp): one decision in the middle, what is
-   coming beside it. Neutral throughout: the agent's colour lives in its key. */
+.agent-draft__failed {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin: 0;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-error);
+}
+
+.agent-draft__text[data-scrolls] {
+  /* More below: the last line fades out over 24px instead of being cut mid-line. */
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(100% - 24px),
+    transparent
+  ); /* css-ok: a mask's opacity ramp, not a colour */
+}
+
+.agent-draft__from {
+  /* 8px of card gap + 6 = 14px from the words' block. */
+  margin: var(--spacing-tight) 0 0;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
+}
+
+/* Catch up on the desk (AgentsCatchUp), direction 2: the queue on the left,
+   the open card on the right. Neutral throughout: the agent's colour lives in
+   its key, Allow is the inverse surface, focus is a neutral ring. */
 .agents-catchup {
   display: flex;
   flex-direction: column;
@@ -372,11 +412,14 @@
 }
 
 .agents-catchup__head {
+  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--spacing-md);
-  padding: var(--spacing-md) var(--spacing-xl);
-  border-bottom: var(--border-width-default) solid var(--border-subtle);
+  /* A pane header like the chat's: the same height, no bottom line. */
+  height: var(--agents-header-height);
+  padding: 0 var(--spacing-xl);
 }
 
 .agents-catchup__title {
@@ -386,45 +429,247 @@
 }
 
 .agents-catchup__left {
-  font-size: var(--font-size-body-sm);
+  font-size: var(--catchup-meta-size);
   color: var(--text-muted);
 }
 
-.agents-catchup__bar {
+.agents-catchup__grow {
   flex: 1;
-  height: var(--spacing-2xs);
-  border-radius: var(--radius-pill);
-  background: var(--border-subtle);
-  overflow: hidden;
 }
 
-.agents-catchup__bar > span {
-  display: block;
-  height: 100%;
-  background: var(--text-secondary);
-  transition: width var(--transition-interaction);
+/* On the entry, the header sits on the centred column's edges: the title
+   over the card's left edge, Close over its right, at every width. */
+.agents-catchup__head {
+  padding-inline: var(--agents-page-inset);
+}
+
+/* A hairline under it, the pane's full width, edge to edge (only the title
+   and the buttons keep to the column). */
+.agents-catchup__head::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--border-width-default);
+  background: var(--border-default);
+  content: '';
+}
+
+.agents-catchup__head .agents-catchup__title {
+  font-size: var(--font-size-h4);
+}
+
+/* Close's words, not its quiet hover box, end on the card's right edge. */
+.agents-catchup__head > .button:last-child {
+  /* The head buttons' padding (10px, the spec's) and their border. */
+  margin-right: calc(-1 * (var(--catchup-head-button-pad) + var(--border-width-default)));
+}
+
+/* The count is a button only where the queue is hidden (a narrow window). */
+.agents-catchup__left-button {
+  display: none;
+  align-items: center;
+  gap: var(--spacing-xs);
+  height: 30px; /* css-ok: the spec's 30px, as the ghost buttons beside it */
+  padding: 0 var(--catchup-head-button-pad);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.agents-catchup__left-button:hover {
+  background: var(--surface-control-hover);
+}
+
+.agents-catchup__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dropdown);
+  background: var(--overlay-30);
+}
+
+.agents-catchup__popover {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: var(--spacing-md);
+  z-index: calc(var(--z-dropdown) + 1);
+  width: min(var(--size-catchup-queue), calc(100% - var(--spacing-xl)));
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--spacing-lg) var(--spacing-md);
+  border-radius: var(--radius-lg);
+  border: var(--border-width-default) solid var(--border-default);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-md);
 }
 
 .agents-catchup__body {
+  display: grid;
   flex: 1;
   min-height: 0;
+  /* The queue and the card on the header's column, like the entry. */
+  padding-inline: var(--agents-page-inset);
+  grid-template-columns: var(--size-catchup-queue) minmax(var(--size-catchup-pane-min), 1fr);
+}
+
+.agents-catchup__queue {
+  min-height: 0;
   overflow: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
-  gap: var(--spacing-xl);
-  padding: var(--spacing-xl);
-  align-items: start;
+  padding: var(--spacing-xl) var(--spacing-md) var(--spacing-lg) 0;
+  padding-top: 20px; /* css-ok: the spec's 20px, between md and xl */
+  border-right: var(--border-width-default) solid var(--border-subtle);
+}
+
+.agents-catchup__group + .agents-catchup__group {
+  margin-top: 18px; /* css-ok: the spec's 18px between groups */
+}
+
+.agents-catchup__group > h3 {
+  margin: 0 0 var(--spacing-sm) var(--spacing-sm);
+  font-size: var(--font-size-body-md);
+  font-weight: var(--font-weight-label);
+  color: var(--text-muted);
+}
+
+.agents-catchup__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  width: 100%;
+  height: var(--size-agents-list-row);
+  padding: 0 var(--spacing-sm);
+  border: var(--border-width-default) solid transparent;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+}
+
+.agents-catchup__row + .agents-catchup__row {
+  margin-top: var(--spacing-2xs);
+}
+
+button.agents-catchup__row {
+  cursor: pointer;
+}
+
+/* Hover is always a step below selected, in both themes: selected is the
+   selected surface with a strong border (Designer's dark-theme token rule). */
+button.agents-catchup__row:hover:not(.is-selected) {
+  background: var(--surface-control-hover);
+}
+
+.agents-catchup__row.is-selected {
+  background: var(--surface-selected);
+  border-color: var(--border-strong);
+}
+
+/* An answered row lands in Done with a 150ms fade (none under reduced motion). */
+.agents-catchup__row.is-muted {
+  animation: agents-motion-fade-in 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agents-catchup__row.is-muted {
+    animation: none;
+  }
+}
+.agents-catchup__row:focus-visible,
+.agents-catchup__sum-row:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+
+.agents-catchup__row.is-muted .agents-catchup__row-title {
+  color: var(--text-secondary);
+}
+
+.agents-catchup__row-text {
+  display: flex;
+  gap: var(--spacing-2xs);
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.agents-catchup__row-title {
+  overflow: hidden;
+  font-size: var(--catchup-row-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-catchup__row-sub {
+  overflow: hidden;
+  font-size: var(--font-size-12);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-catchup__row-right {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  font-size: var(--font-size-12);
+  color: var(--text-muted);
+}
+
+/* The clock tile: the summary's key, and the empty rows'. */
+.agents-catchup__tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--catchup-tile);
+  height: var(--catchup-tile);
+  margin: 0 var(--spacing-2xs);
+  border-radius: var(--radius-8);
+  border: var(--border-width-default) solid var(--border-strong);
+  background: var(--surface-control);
+  color: var(--text-secondary);
+}
+
+.agents-catchup__pane {
+  display: flex;
+  min-height: 0;
+  overflow: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  /* Top-aligned: the card starts on the same line as the queue's first label
+     (the queue's own 20px top), so nothing floats in the middle of the pane. */
+  justify-content: flex-start;
+  padding: 20px 24px 88px;
+}
+
+/* All clear keeps its centre, whatever the pane's top alignment. */
+.agents-catchup__pane > .agents-catchup__clear {
+  margin: auto;
+  align-self: center;
+}
+
+/* While you were away: one quiet line at the bottom of the queue, the row's
+   height and no fill. */
+.agents-catchup__whileaway {
+  margin-top: var(--spacing-md);
+  border-top: var(--border-width-default) solid var(--border-subtle);
+  padding-top: var(--spacing-sm);
 }
 
 .agents-catchup__card {
-  justify-self: center;
-  width: min(100%, 620px);
+  position: relative;
+  width: min(100%, var(--size-catchup-card));
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
   padding: var(--spacing-xl);
-  border-radius: var(--radius-lg);
-  background: var(--surface-panel);
+  border-radius: var(--catchup-card-radius);
+  background: var(--surface-control);
   border: var(--border-width-default) solid var(--border-subtle);
   outline: none;
 }
@@ -432,36 +677,62 @@
 .agents-catchup__who {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
-  font-size: var(--font-size-body-sm);
+  gap: var(--spacing-md);
+  font-size: var(--font-size-12);
   color: var(--text-muted);
 }
 
 .agents-catchup__name {
   color: var(--text-primary);
+  font-size: var(--font-size-14);
   font-weight: var(--font-weight-heading);
 }
 
-.agents-catchup__tag {
+.agents-catchup__ago {
   margin-left: auto;
-  padding: 0 var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  border: var(--border-width-default) solid var(--border-subtle);
+  font-size: var(--catchup-meta-size);
+}
+
+.agents-catchup__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: 20px 0 6px; /* css-ok: the spec's 20px under the key, 6px over the title */
+  font-size: var(--font-size-body-md);
+  font-weight: var(--font-weight-label);
+  color: var(--text-muted);
+}
+
+.agents-catchup__dot {
+  flex: none;
+  width: var(--catchup-dot);
+  height: var(--catchup-dot);
+  border-radius: var(--radius-full);
+  background: var(--accent-warning);
 }
 
 .agents-catchup__ask {
   margin: 0;
-  font-size: var(--font-size-h3);
-  line-height: var(--line-height-compact);
+  font-size: var(--catchup-title-size);
+  font-weight: var(--font-weight-heading);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .agents-catchup__why {
-  margin: 0;
+  margin: 10px 0 0; /* css-ok: the spec's 10px under the title */
+  font-size: var(--font-size-14);
   color: var(--text-secondary);
-  line-height: var(--line-height-reading);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -470,6 +741,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
+  margin-top: var(--spacing-lg);
   padding: var(--spacing-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -481,139 +753,378 @@
 }
 
 .agents-catchup__words-label {
-  font-size: var(--font-size-body-sm);
+  font-size: var(--font-size-12);
   color: var(--text-muted);
 }
 
-.agents-catchup__more pre {
-  margin: var(--spacing-sm) 0 0;
+/* Details hangs below the card instead of growing it, so the card (and its
+   actions) stay where they are while it is open. */
+.agents-catchup__detail {
+  position: absolute;
+  top: calc(100% + var(--spacing-md));
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: var(--spacing-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 240px;
   overflow: auto;
-  font-size: var(--font-size-body-sm);
+  border-radius: var(--radius-lg);
+  border: var(--border-width-default) solid var(--border-subtle);
+  background: var(--surface-recessed);
+  font-size: var(--font-size-12);
   color: var(--text-secondary);
 }
 
 .agents-catchup__actions {
   display: flex;
-  gap: var(--spacing-sm);
-  margin-top: var(--spacing-xs);
+  gap: 10px; /* css-ok: the spec's 10px between actions */
+  margin-top: var(--spacing-xl);
+}
+
+/* Allow and Deny, equal halves (designs/approval-card-fix). */
+.agents-catchup__actions:has([data-allow]) {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.agents-catchup__actions > .button {
+  height: var(--size-catchup-action);
+  border-radius: var(--radius-card);
+  font-size: var(--catchup-row-size);
+}
+
+.agents-catchup__head .button,
+.agents-catchup__quiet .button {
+  height: 30px; /* css-ok: the spec's 30px ghost button */
+  padding: 0 var(--catchup-head-button-pad);
+  border-radius: var(--radius-8);
+  font-size: var(--font-size-13);
+}
+
+.agents-catchup__quiet .button {
+  height: 32px; /* css-ok: the spec's 32px ghost buttons under the card's actions */
+}
+
+/* Flat: solid fill, no bevel, no inner ring (the spec). */
+.agents-catchup .button {
+  box-shadow: none;
+}
+
+/* The outline answer keeps its outline without the bevel. */
+.agents-catchup .button--secondary {
+  border: var(--border-width-default) solid var(--border-strong);
+  background: var(--surface-control);
+  color: var(--text-primary);
+}
+
+/* The keys here are the spec's: 32px in the queue and the summary, 28px on the card. */
+.agents-catchup__queue .agent-key,
+.agents-catchup__popover .agent-key {
+  --agent-key-s: var(--catchup-key-row);
+}
+
+.agents-catchup__who .agent-key,
+.agents-catchup__sum-row .agent-key {
+  --agent-key-s: var(--catchup-key-card);
 }
 
 .agents-catchup__quiet {
   display: flex;
-  justify-content: center;
-  gap: var(--spacing-xl);
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
 }
 
+.agents-catchup .button kbd,
 .agents-catchup kbd {
   margin-left: var(--spacing-xs);
   font: inherit;
-  font-size: var(--font-size-body-sm);
-  opacity: 0.6;
+  font-size: var(--font-size-11);
+  padding: 0 var(--spacing-tight);
+  border-radius: var(--radius-6);
+  border: var(--border-width-default) solid var(--border-strong);
+  background: var(--surface-control);
+  /* The chip carries its own fill, so its letter is the primary text colour on
+     it: at least 4.5:1 on every button, strong or not (axe). */
+  color: var(--text-primary);
 }
 
-.agents-catchup__next {
+.agents-catchup__summary .agents-catchup__who {
+  padding-bottom: var(--spacing-xs);
+}
+
+.agents-catchup__sum-rows {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--spacing-xs);
+}
+
+.agents-catchup__sum-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  height: var(--size-agents-list-row);
+  padding: 0;
+  border: 0;
+  border-top: var(--border-width-default) solid var(--border-subtle);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agents-catchup__sum-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--catchup-row-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-catchup__clear {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: var(--text-muted);
+  outline: none;
+}
+
+.agents-catchup__ring {
+  display: grid;
+  place-items: center;
+  width: var(--catchup-ring);
+  height: var(--catchup-ring);
+  margin-bottom: 18px; /* css-ok: the spec's 18px under the ring */
+  border-radius: var(--radius-full);
+  border: var(--border-width-default) solid var(--border-strong);
+  background: var(--surface-control);
+  color: var(--text-secondary);
+}
+
+.agents-catchup__clear h3 {
+  margin: 0 0 var(--spacing-tight);
+  font-size: 20px; /* css-ok: the spec's 20/600 */
+  font-weight: var(--font-weight-heading);
+  color: var(--text-primary);
+}
+
+.agents-catchup__clear p {
+  margin: 0 0 20px; /* css-ok: the spec's 20px over the button */
+  font-size: var(--font-size-14);
+}
+
+/* A narrow window: the queue hides, the count opens it in a popover and the
+   card fills the pane at 100% minus 32px. */
+@media (max-width: 880px) {
+  .agents-catchup__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agents-catchup__queue,
+  .agents-catchup__head > span.agents-catchup__left {
+    display: none;
+  }
+  .agents-catchup__left-button,
+  .agents-catchup__popover {
+    display: flex;
+  }
+  .agents-catchup__popover {
+    flex-direction: column;
+  }
+  .agents-catchup__pane {
+    padding: var(--spacing-lg) var(--spacing-lg) 56px;
+  }
+}
+
+/* Catch up, pinned under the search panel: an agents-list__row (its height,
+   padding, hairline, hover and selected), with a neutral tile in the key's
+   place. Only the tile is its own. */
+.agents-catchup-row {
+  flex: 0 0 auto;
+}
+
+.agents-catchup-row__tile {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--agent-key-size-md);
+  height: var(--agent-key-size-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-control);
+  color: var(--text-secondary);
+}
+
+.agents-catchup-row.is-current .agents-catchup-row__tile {
+  background: var(--surface-inverse);
+  color: var(--surface-app);
+}
+
+/* Keyboard hints (A / D / O / L) mean nothing on a touch screen or in a narrow
+   window with no keyboard: they are not drawn there. */
+@media (pointer: coarse), (max-width: 480px) {
+  .agent-chat__row--card[data-keys]:focus-within .agent-approval__key.agent-approval__key,
+  .agent-approval__key,
+  .agents-catchup kbd {
+    display: none;
+  }
+}
+
+/* ----------------------------------------------------- the entry (option A) */
+
+/* One centred 960 column (a full page's width): the hero card, then the
+   quiet list. Neutral throughout: the agents' colours live in their keys,
+   the button is the inverse surface. */
+.agents-catchup__entry {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--spacing-xl) var(--agents-page-inset) var(--spacing-2xl);
+}
+
+/* Direction A: one card, stacked and left-aligned: the count, who from, the
+   bar (mid-run only), the keys, then the one button and, stale, its line. */
+.agents-catchup__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--spacing-xl);
+  background: var(--surface-panel);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--catchup-card-radius);
+}
+
+.agents-catchup__hero-title {
+  margin: 0;
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-heading);
+  letter-spacing: var(--tracking-title);
+  color: var(--text-primary);
+}
+
+.agents-catchup__hero-sub {
+  max-width: 100%;
+  margin: var(--spacing-xs) 0 0;
+  overflow: hidden;
+  font-size: var(--font-size-body-lg);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agents-catchup__hero-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-tight);
+  margin-top: var(--spacing-md);
+}
+
+/* Mid-run: how far through, one bar the card's width (the meter's tokens). */
+
+/* Neutral strong, never the accent; it hugs its words. */
+.agents-catchup .agents-catchup__start {
+  flex: none;
+  height: var(--size-control-large);
+  margin-top: var(--spacing-lg);
+  padding-inline: var(--spacing-lg);
+  border-radius: var(--radius-card);
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-heading);
+}
+
+/* Couldn't refresh: from when what's shown is, under the button that's off. */
+.agents-catchup__stale {
+  margin: var(--spacing-sm) 0 0;
+  font-size: var(--font-size-body-md);
+  color: var(--text-secondary);
+}
+
+/* "Or pick one": grouped rows on one panel, hairlines between them. */
+.agents-catchup__entry-list {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
 }
 
-.agents-catchup__next h3 {
+.agents-catchup__entry-list h3 {
   margin: 0;
-  font-size: var(--font-size-body-sm);
-  font-weight: var(--font-weight-label);
-  color: var(--text-muted);
-}
-
-.agents-catchup__next-row,
-.agents-catchup__happened {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-xs) 0;
-  text-align: left;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-}
-
-.agents-catchup__happened {
-  cursor: pointer;
-  border-radius: var(--radius-lg);
-}
-
-.agents-catchup__next-title,
-.agents-catchup__next-sub {
-  display: block;
-  min-width: 0;
-}
-
-.agents-catchup__next-title {
-  color: var(--text-primary);
-}
-
-.agents-catchup__next-sub {
-  font-size: var(--font-size-body-sm);
-  color: var(--text-muted);
-}
-
-.agents-catchup__then {
-  margin: var(--spacing-sm) 0 0;
-  padding: var(--spacing-md);
-  border-radius: var(--radius-lg);
-  background: var(--surface-control);
-  color: var(--text-secondary);
-  font-size: var(--font-size-body-sm);
-}
-
-@media (max-width: 860px) {
-  .agents-catchup__body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* The sidebar's first row: Catch up and how many wait. */
-.agents-catchup-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: calc(100% - var(--spacing-md));
-  margin: var(--spacing-xs) var(--spacing-xs) var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: var(--surface-control);
-  color: var(--text-primary);
-  font: inherit;
-  font-weight: var(--font-weight-heading);
-  cursor: pointer;
-}
-
-.agents-catchup-row.is-active {
-  background: var(--surface-inverse);
-  color: var(--surface-app);
-}
-
-.agents-catchup-row__count {
-  min-width: var(--spacing-xl);
-  padding: 0 var(--spacing-sm);
-  border-radius: var(--radius-pill);
-  background: var(--surface-inverse);
-  color: var(--surface-app);
-  text-align: center;
-  font-size: var(--font-size-body-sm);
-}
-
-.agents-catchup-row.is-active .agents-catchup-row__count {
-  background: var(--surface-app);
-  color: var(--text-primary);
-}
-
-.agents-catchup-row__clear {
-  font-size: var(--font-size-body-sm);
+  font-size: var(--font-size-body-md);
   font-weight: var(--font-weight-body);
-  color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+.agents-catchup__entry-rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-panel);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.agents-catchup__entry-rows .agents-catchup__row {
+  height: auto;
+  min-height: var(--size-agents-list-row);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border: none;
+  border-radius: 0;
+}
+
+.agents-catchup__entry-rows .agents-catchup__row + .agents-catchup__row {
+  box-shadow: inset 0 var(--border-width-default) 0 var(--border-subtle);
+}
+
+.agents-catchup__entry-rows .agents-catchup__row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--text-secondary);
+}
+
+/* Stale, the rows can't be opened (the card's line says why); drawn as they
+   are, as in Direction A, with no pointer. */
+.agents-catchup__entry[data-stale] .agents-catchup__entry-rows .agents-catchup__row {
+  cursor: default;
+}
+
+/* Nothing waiting: one calm line, never an empty card. */
+.agents-catchup__caught-up {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-xs);
+}
+
+.agents-catchup__caught-up > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  font-size: var(--font-size-subhead);
+  color: var(--text-secondary);
+}
+
+.agents-catchup__caught-up strong {
+  font-size: var(--font-size-subhead-lg);
+  font-weight: var(--font-weight-heading);
+  color: var(--text-primary);
+}
+
+.agents-catchup__caught-up-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control-medium);
+  height: var(--size-control-medium);
+  color: var(--text-secondary);
+  border: var(--border-width-default) solid var(--border-strong);
+  border-radius: var(--radius-pill);
 }

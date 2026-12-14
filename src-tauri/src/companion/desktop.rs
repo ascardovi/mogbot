@@ -317,6 +317,7 @@ impl Backend for DesktopBackend {
                 extras.revises,
                 extras.conversation,
                 extras.written_at,
+                extras.reply_to,
             )
             .await?,
         )
@@ -408,11 +409,13 @@ impl Backend for DesktopBackend {
         message_id: &str,
     ) -> Result<Value, CommandError> {
         json(
+            // The phone doesn't offer undoing the code: its copy keeps it.
             cmd::agents_conversation_rewind(
                 self.app.clone(),
                 agent_id.to_string(),
                 id.to_string(),
                 message_id.to_string(),
+                None,
             )
             .await?,
         )
@@ -469,7 +472,7 @@ impl Backend for DesktopBackend {
     }
 
     async fn answer_approval(&self, a: ApprovalAnswer) -> Result<(), CommandError> {
-        cmd::agents_answer_approval(
+        cmd::answer_approval_from(
             self.app.clone(),
             a.agent_id,
             a.request_id,
@@ -477,6 +480,11 @@ impl Backend for DesktopBackend {
             a.always,
             a.note,
             a.choice,
+            if a.lock_screen {
+                crate::agents::answer_gate::Source::PhoneLockScreen
+            } else {
+                crate::agents::answer_gate::Source::Phone
+            },
         )
         .await
     }
@@ -656,6 +664,7 @@ impl Backend for DesktopBackend {
             engine: toggles.engine,
             model: toggles.model,
             routine_model: None,
+            routine_cap: None,
             effort: toggles.effort,
             project: None,
             work_directly: None,
@@ -809,6 +818,93 @@ impl Backend for DesktopBackend {
         always: bool,
     ) -> Result<Value, CommandError> {
         json(cmd::agents_set_morning_brief(self.app.clone(), on, at, always, None).await?)
+    }
+
+    async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError> {
+        let agent = crate::agents::store::get(agent_id)?;
+        let load = tokio::task::spawn_blocking(move || {
+            crate::agents::tasks::load_of(&agent, crate::agents::store::now_ms())
+        })
+        .await
+        .map_err(crate::agents::err_other)?;
+        json(load)
+    }
+
+    async fn agent_pause(&self, agent_id: &str, paused: bool) -> Result<Value, CommandError> {
+        json(cmd::agents_agent_pause(self.app.clone(), agent_id.to_string(), paused).await?)
+    }
+
+    async fn task_add(&self, agent_id: &str, title: &str) -> Result<Value, CommandError> {
+        json(cmd::agents_task_add(self.app.clone(), agent_id.to_string(), title.to_string()).await?)
+    }
+
+    async fn task_move(
+        &self,
+        agent_id: &str,
+        task_id: &str,
+        up: bool,
+    ) -> Result<Value, CommandError> {
+        json(
+            cmd::agents_task_move(
+                self.app.clone(),
+                agent_id.to_string(),
+                task_id.to_string(),
+                up,
+            )
+            .await?,
+        )
+    }
+
+    async fn task_drop(
+        &self,
+        agent_id: &str,
+        task_id: &str,
+        reason: Option<&str>,
+    ) -> Result<Value, CommandError> {
+        json(
+            cmd::agents_task_drop(
+                self.app.clone(),
+                agent_id.to_string(),
+                task_id.to_string(),
+                reason.map(str::to_string),
+            )
+            .await?,
+        )
+    }
+
+    async fn end_of_day(&self) -> Result<Value, CommandError> {
+        json(cmd::agents_end_of_day().await?)
+    }
+
+    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
+        json(cmd::agents_set_end_of_day(self.app.clone(), on, at).await?)
+    }
+
+    async fn missions(&self) -> Result<Value, CommandError> {
+        json(cmd::agents_missions().await?)
+    }
+
+    async fn mission_act(
+        &self,
+        id: &str,
+        action: &str,
+        engine: Option<&str>,
+        points: Option<f64>,
+    ) -> Result<Value, CommandError> {
+        let said = cmd::agents_mission_act(
+            self.app.clone(),
+            id.to_string(),
+            action.to_string(),
+            engine.map(str::to_string),
+            points,
+        )
+        .await?;
+        Ok(serde_json::json!({ "said": said }))
+    }
+
+    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError> {
+        let said = cmd::agents_mission_setup(self.app.clone(), action.to_string(), draft).await?;
+        Ok(serde_json::json!({ "said": said }))
     }
 
     async fn import_status(&self) -> Result<Value, CommandError> {
@@ -1207,6 +1303,15 @@ impl Backend for DesktopBackend {
         .await
     }
 
+    async fn check_paths(&self, agent_id: &str, paths: Vec<String>) -> Result<Value, CommandError> {
+        let checks = cmd::check_paths_for(agent_id.to_string(), paths).await?;
+        let shown: Vec<_> = checks
+            .into_iter()
+            .map(|c| crate::agents::files::PathCheck { full: None, ..c })
+            .collect();
+        json(shown)
+    }
+
     async fn shareable_path(
         &self,
         agent_id: &str,
@@ -1477,6 +1582,25 @@ impl Backend for DesktopBackend {
 
     fn audit(&self, actor: &str, tool: &str, detail: String, ok: bool) {
         crate::remote_access::companion_audit(actor, tool, detail, ok);
+    }
+
+    async fn dictation_words(&self) -> super::dictation::WordsView {
+        let store = tokio::task::spawn_blocking(crate::voice::words::load)
+            .await
+            .unwrap_or_default();
+        super::dictation::words_view(&store)
+    }
+
+    async fn dictation_remove_word(
+        &self,
+        word: &str,
+    ) -> Result<super::dictation::WordsView, CommandError> {
+        let word = word.to_string();
+        let store = tokio::task::spawn_blocking(move || crate::voice::words::remove(&word))
+            .await
+            .map_err(|e| CommandError::from(e.to_string()))?
+            .map_err(|e| CommandError::from(format!("Couldn't save your words: {e}")))?;
+        Ok(super::dictation::words_view(&store))
     }
 
     async fn transcribe(

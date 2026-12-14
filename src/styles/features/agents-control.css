@@ -56,9 +56,8 @@
   font-size: inherit;
 }
 
-.agent-chat__row--user:has(.agent-chat__queued) .agent-bubble--user {
-  opacity: 0.75;
-}
+/* A queued message stays at full strength: your bubble is the agent's colour, and any
+   fade put its ink under 4.5:1. The "Queued" line under it says it hasn't gone yet. */
 
 /* "Fill in the end, then send" and "Esc again to stop Acme Site". */
 .agent-composer__hint {
@@ -629,7 +628,9 @@
   font-family: inherit;
   font-size: var(--font-size-caption);
   line-height: var(--line-height-compact);
-  color: var(--text-muted);
+  /* The key's own ink (4.5:1 on the strong button in both themes), not muted. */
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 
 .agent-chat__row--card[data-keys]:focus-within .agent-approval__key {

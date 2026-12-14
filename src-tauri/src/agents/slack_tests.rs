@@ -16,12 +16,14 @@ const LAUNCH: &str = "C0LAUNCH";
 const SELF_DM: &str = "D0SELF";
 const SAM_DM: &str = "D0SAM";
 
+type Calls = Vec<(String, Vec<(String, String)>)>;
+
 #[derive(Default)]
 struct Fake {
     history: Mutex<HashMap<String, Vec<Value>>>,
     replies: Mutex<HashMap<(String, String), Vec<Value>>>,
     fail: Mutex<HashMap<String, ApiError>>,
-    calls: Mutex<Vec<(String, Vec<(String, String)>)>>,
+    calls: Mutex<Calls>,
     next_ts: Mutex<u64>,
     /// Display names other than Sam's and Robin's, by user id.
     display: Mutex<HashMap<String, String>>,
@@ -799,6 +801,7 @@ fn the_card_shows_the_exact_words_and_where_they_go() {
         place: "#launch".into(),
         text: "Done: 3 of 4 items. Sam owns the last.".into(),
         account: Some("T0NW:U0ROBIN".into()),
+        account_name: None,
     };
     let card = reply_card(&r);
     assert_eq!(card.title, "Reply in Slack?");
@@ -1339,6 +1342,7 @@ fn an_edited_reply_posts_the_edit_and_a_blank_or_unchanged_one_posts_the_origina
         place: "#beta".into(),
         text: "Agents are the team.".into(),
         account: None,
+        account_name: None,
     };
     let (e, was) = with_edit(
         r.clone(),

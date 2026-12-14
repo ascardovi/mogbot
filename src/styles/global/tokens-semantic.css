@@ -181,6 +181,30 @@
   --motion-celebrate-delay: var(--duration-slow);
   --motion-stagger: var(--duration-fast);
   --motion-reduced: var(--duration-reduced);
+  /* The motion system's roles (docs/MOTION.md, "Rules by kind"). Specs and
+     builds name these, never a duration or curve. */
+  --motion-hover: var(--duration-micro) var(--ease-standard);
+  --motion-change: var(--duration-quick) var(--ease-standard);
+  --motion-press: var(--duration-press) var(--ease-press);
+  --motion-release: var(--duration-spring-snappy) var(--spring-snappy);
+  --motion-arrive: var(--duration-arrive) var(--ease-arrive);
+  --motion-exit: var(--duration-exit-quick) var(--ease-exit);
+  --motion-exit-screen: var(--duration-exit-screen) var(--ease-exit);
+  --motion-move: var(--duration-spring-standard) var(--spring-standard);
+  --motion-pop: var(--duration-spring-celebrate) var(--spring-celebrate);
+  /* Loops, one cycle each (with `infinite`): a pulse asks for attention, a
+     breath says "working". Opacity or transform only; Reduce Motion stops them. */
+  --motion-pulse: var(--duration-pulse) var(--ease-loop);
+  --motion-breathe: var(--duration-breathe) var(--ease-loop);
+  /* How far and from what size (docs/MOTION.md, "Distances"), and the two
+     lengths a component sometimes needs on their own. */
+  --motion-travel-popover: var(--motion-popover-y);
+  --motion-travel-rise: var(--motion-rise-y);
+  --motion-scale-popover: var(--motion-popover-scale);
+  --motion-scale-modal: var(--motion-modal-scale);
+  --motion-scale-press: var(--motion-press-scale);
+  --motion-duration-arrive: var(--duration-arrive);
+  --motion-duration-exit: var(--duration-exit-quick);
 
   --shadow-button:
     0 var(--stroke-1) var(--space-02) var(--color-black-o75),
@@ -220,6 +244,9 @@
   --radius-sm: var(--radius-4);
   --radius-lg: var(--radius-12);
   --radius-pill: var(--radius-999);
+  /* A message bubble (Grok Bot's 18) and its small corner toward the speaker. */
+  --radius-bubble: var(--radius-18);
+  --radius-bubble-tail: var(--radius-6);
 
   --mask-opaque: var(--color-black);
 

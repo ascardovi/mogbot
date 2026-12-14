@@ -67,7 +67,6 @@ pub const METHODS: &[&str] = &[
     "agents.signinDone",
     "agents.signinStop",
     "agents.signinFallback",
-    "agents.stepInBegin",
     "agents.focus",
     "agents.markUnread",
     "agents.startFresh",
@@ -108,12 +107,23 @@ pub const METHODS: &[&str] = &[
     "agents.setQuietHours",
     "agents.morningBrief",
     "agents.setMorningBrief",
+    "agents.tasks",
+    "agents.pause",
+    "agents.taskAdd",
+    "agents.taskMove",
+    "agents.taskDrop",
+    "agents.endOfDay",
+    "agents.setEndOfDay",
+    "agents.missions",
+    "agents.missions.act",
+    "agents.missions.setup",
     "agents.changeDiff",
     "agents.keepCopy",
     "agents.discardCopy",
     "agents.watchLive",
     "agents.files",
     "agents.fetchPath",
+    "agents.checkPaths",
     "agents.search",
     "agents.schedule.preview",
     "agents.schedule.create",
@@ -151,6 +161,8 @@ pub const METHODS: &[&str] = &[
     "agents.teamSetup.later",
     "agents.teamSetup.check",
     "dictation.transcribe",
+    "dictation.words",
+    "dictation.removeWord",
 ];
 
 /// `READ_ONLY_METHODS` in methods.ts (the served subset): not audited.
@@ -178,6 +190,9 @@ pub const READ_ONLY_METHODS: &[&str] = &[
     "agents.usagePlan",
     "agents.quietHours",
     "agents.morningBrief",
+    "agents.tasks",
+    "agents.endOfDay",
+    "agents.missions",
     "agents.import.status",
     "agents.import.exportPrompt",
     "agents.import.exportPreview",
@@ -192,6 +207,7 @@ pub const READ_ONLY_METHODS: &[&str] = &[
     "rooms.messages",
     "projects.list",
     "sessions.read",
+    "dictation.words",
 ];
 
 /// Signing in on the Mac from the phone (`agents/phone_signin.rs`): never
@@ -199,7 +215,6 @@ pub const READ_ONLY_METHODS: &[&str] = &[
 /// typed is a password); the session writes its own line, the domain and
 /// how it ended.
 pub const SELF_AUDITED_METHODS: &[&str] = &[
-    "agents.stepInBegin",
     "agents.signinBegin",
     "agents.signinFrame",
     "agents.signinInput",
@@ -235,6 +250,8 @@ pub struct SendExtras {
     pub conversation: Option<String>,
     /// When the user wrote it (ms); `None` from an older phone.
     pub written_at: Option<i64>,
+    /// The message this one replies to (its id): the Mac fills the quote from its own log.
+    pub reply_to: Option<String>,
 }
 
 /// What `rooms.send` carries besides the room and the text.
@@ -615,6 +632,8 @@ pub struct ApprovalAnswer {
     pub note: Option<String>,
     /// On a session's question: the option picked, by index.
     pub choice: Option<usize>,
+    /// Allow or Deny tapped on a notification (the phone's lock screen).
+    pub lock_screen: bool,
 }
 
 /// A memory entry is a line worth keeping, not a document.
@@ -818,6 +837,49 @@ pub trait Backend: Send + Sync + 'static {
         at: u32,
         always: bool,
     ) -> Result<Value, CommandError>;
+    /// One agent's own task list (`agents::tasks::load_of`): its open asks
+    /// (Doing, Next, Waiting, Stuck), the last few closed, what it is doing
+    /// now and whether it is overloaded. Read-only.
+    async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError>;
+    /// `agents_agent_pause`: pause or resume one agent (its ⋯ menu). Answers
+    /// `{ paused, routines, stopped }`.
+    async fn agent_pause(&self, agent_id: &str, paused: bool) -> Result<Value, CommandError>;
+    /// `agents_task_add`: the user's own new line in Next. Answers the task.
+    async fn task_add(&self, agent_id: &str, title: &str) -> Result<Value, CommandError>;
+    /// `agents_task_move`: a line a place up or down in its group. Answers
+    /// whether it moved (false at the end).
+    async fn task_move(
+        &self,
+        agent_id: &str,
+        task_id: &str,
+        up: bool,
+    ) -> Result<Value, CommandError>;
+    /// `agents_task_drop`: close a line with a reason; it stays for the day.
+    async fn task_drop(
+        &self,
+        agent_id: &str,
+        task_id: &str,
+        reason: Option<&str>,
+    ) -> Result<Value, CommandError>;
+    /// `agents_end_of_day`: the end-of-day check-in, on or off and its time
+    /// (minutes after midnight).
+    async fn end_of_day(&self) -> Result<Value, CommandError>;
+    /// `agents_set_end_of_day`: on or off and its time. Answers as `end_of_day`.
+    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError>;
+    /// `agents_missions`: every mission's record (`agents::missions`).
+    async fn missions(&self) -> Result<Value, CommandError>;
+    /// `agents_mission_act`: the user's own call on a mission from the phone
+    /// (pause, resume, stop, add more, accept). Answers `{ said }`.
+    async fn mission_act(
+        &self,
+        id: &str,
+        action: &str,
+        engine: Option<&str>,
+        points: Option<f64>,
+    ) -> Result<Value, CommandError>;
+    /// `agents_mission_setup`: the set-up screen's own calls (save a draft,
+    /// start it, discard it). Answers `{ said }`.
+    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError>;
     /// An import from another assistant, as the phone follows it: whether
     /// this Mac's Remote access is on and has been reached, whether an import
     /// may begin, the one going on, and the message to send. Never the link:
@@ -998,6 +1060,10 @@ pub trait Backend: Send + Sync + 'static {
     async fn discard_copy(&self, agent_id: &str, copy_id: &str) -> Result<(), CommandError>;
     /// `agents_files`: everything shared in one conversation, newest first.
     async fn files(&self, agent_id: &str) -> Result<Value, CommandError>;
+    /// The paths in an agent's reply, checked against what a tap may open
+    /// (`agents::files::check_paths`, the desk's own check): image, file,
+    /// folder, missing or outside. Never the real path back (`full` is dropped).
+    async fn check_paths(&self, agent_id: &str, paths: Vec<String>) -> Result<Value, CommandError>;
     /// A path from an agent's reply, resolved as `share_file` resolves it
     /// (its home and the user's projects; folders refused).
     async fn shareable_path(
@@ -1078,6 +1144,14 @@ pub trait Backend: Send + Sync + 'static {
         agent_id: Option<String>,
         room_id: Option<String>,
     ) -> Result<super::dictation::Transcribed, CommandError>;
+    /// `dictation.words`: the words list the computer keeps (Settings →
+    /// Agents → Dictation), typed ones first, then learned.
+    async fn dictation_words(&self) -> super::dictation::WordsView;
+    /// `dictation.removeWord`: take one off the list (it is never learned again).
+    async fn dictation_remove_word(
+        &self,
+        word: &str,
+    ) -> Result<super::dictation::WordsView, CommandError>;
     /// Something the Phone panel shows changed (a pair request, a connect).
     fn changed(&self);
 }
@@ -1419,6 +1493,11 @@ struct BlobParam {
 }
 
 #[derive(Deserialize)]
+struct RemoveWordParams {
+    word: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TranscribeParams {
     blob: String,
@@ -1433,6 +1512,13 @@ struct TranscribeParams {
 struct PathParams {
     agent_id: String,
     path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckPathsParams {
+    agent_id: String,
+    paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -1551,13 +1637,6 @@ struct SigninBeginParams {
     /// sheet: sign in through this Mac's own sign-in, in the window shown.
     #[serde(default)]
     connect: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StepInBeginParams {
-    agent_id: String,
-    request_id: String,
 }
 
 #[derive(Deserialize)]
@@ -1748,6 +1827,8 @@ struct SendParams {
     /// answers only a card that was open then (`agents_send`).
     #[serde(default)]
     written_at: Option<i64>,
+    #[serde(default)]
+    reply_to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1785,6 +1866,8 @@ struct ApprovalParams {
     always: Option<bool>,
     note: Option<String>,
     choice: Option<usize>,
+    /// `"lockScreen"` from a notification's button.
+    from: Option<String>,
 }
 
 /// "rex (read), chief (full)", or "nobody yet": who an apps change names.
@@ -2023,6 +2106,7 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
         "agents.revokePermission" => format!("revoke {} {}", field("ruleId"), field("agentId")),
         // Never the words: what was said is the user's.
         "dictation.transcribe" => "wrote out a dictation".into(),
+        "dictation.removeWord" => format!("dictation: removed the word {}", field("word")),
         "agents.skillEdit" => format!("edit skill {} of {}", field("slug"), field("agentId")),
         "agents.skillRemove" => format!("remove skill {} of {}", field("slug"), field("agentId")),
         "agents.onItsOwnNarrow" => format!(
@@ -2126,6 +2210,46 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             ),
             _ => "morning brief: off".to_string(),
         },
+        "agents.setEndOfDay" => match params.get("on").and_then(Value::as_bool) {
+            Some(true) => format!(
+                "end-of-day check-in: {}",
+                crate::agents::eod::clock_label(
+                    params.get("at").and_then(Value::as_u64).unwrap_or(0) as u32
+                )
+            ),
+            _ => "end-of-day check-in: off".to_string(),
+        },
+        "agents.pause" => format!(
+            "{}: {}",
+            field("agentId"),
+            if params.get("paused").and_then(Value::as_bool) == Some(true) {
+                "pause"
+            } else {
+                "resume"
+            }
+        ),
+        "agents.taskAdd" => format!(
+            "{} tasks: add {}",
+            field("agentId"),
+            preview(field("title"))
+        ),
+        "agents.taskMove" => format!(
+            "{} tasks: move {} {}",
+            field("agentId"),
+            preview(field("taskId")),
+            preview(field("direction"))
+        ),
+        "agents.taskDrop" => format!(
+            "{} tasks: drop {}",
+            field("agentId"),
+            preview(field("taskId"))
+        ),
+        "agents.missions.setup" => format!("mission set-up: {}", preview(field("action"))),
+        "agents.missions.act" => format!(
+            "mission {}: {}",
+            preview(field("id")),
+            preview(field("action"))
+        ),
         "agents.setImportChoice" => format!("import: {}", preview(field("choice"))),
         "agents.setAgentIndependence" => format!(
             "{} independence: {}",
@@ -2189,15 +2313,6 @@ fn signin_op(method: &str, params: Value) -> Result<crate::agents::phone_signin:
                 request_id: p.request_id,
                 way: p.way,
                 connect: p.connect,
-            }
-        }
-        "agents.stepInBegin" => {
-            let p: StepInBeginParams = parse(params)?;
-            id(&p.agent_id)?;
-            id(&p.request_id)?;
-            Op::StepIn {
-                agent_id: p.agent_id,
-                request_id: p.request_id,
             }
         }
         "agents.signinInput" => {
@@ -2357,6 +2472,7 @@ async fn run(
                         revises: p.revises.filter(|r| !r.trim().is_empty()),
                         conversation: p.conversation.filter(|c| !c.trim().is_empty()),
                         written_at: p.written_at,
+                        reply_to: p.reply_to.filter(|r| !r.trim().is_empty()),
                     };
                     let sent = b.send(&p.agent_id, text, extras).await?;
                     c.blobs.consume(&blob_ids);
@@ -2430,6 +2546,7 @@ async fn run(
                 always: p.always,
                 note: p.note,
                 choice: p.choice,
+                lock_screen: p.from.as_deref() == Some("lockScreen"),
             })
             .await?;
             Ok(Value::Null)
@@ -2815,6 +2932,100 @@ async fn run(
             };
             Ok(b.set_morning_brief(on, at as u32, always).await?)
         }
+        "agents.tasks" => {
+            let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
+            if agent_id.is_empty() || agent_id.len() > 64 {
+                return Err(bad_params("Tasks takes an agentId."));
+            }
+            Ok(b.tasks(agent_id).await?)
+        }
+        "agents.pause" => {
+            let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
+            if agent_id.is_empty() || agent_id.len() > 64 {
+                return Err(bad_params("Pause takes an agentId."));
+            }
+            let Some(paused) = params.get("paused").and_then(Value::as_bool) else {
+                return Err(bad_params(
+                    "Pause takes `paused`: true to pause, false to resume.",
+                ));
+            };
+            Ok(b.agent_pause(agent_id, paused).await?)
+        }
+        "agents.taskAdd" | "agents.taskMove" | "agents.taskDrop" => {
+            let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
+            if agent_id.is_empty() || agent_id.len() > 64 {
+                return Err(bad_params("Task changes take an agentId."));
+            }
+            let word = |k: &str, max: usize| {
+                params
+                    .get(k)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && s.chars().count() <= max)
+            };
+            if method == "agents.taskAdd" {
+                let Some(title) = word("title", 400) else {
+                    return Err(bad_params(
+                        "Add a task takes a `title` (up to 400 characters).",
+                    ));
+                };
+                return Ok(b.task_add(agent_id, title).await?);
+            }
+            let Some(task_id) = word("taskId", 64) else {
+                return Err(bad_params("This takes a `taskId`."));
+            };
+            if method == "agents.taskMove" {
+                let up = match params.get("direction").and_then(Value::as_str) {
+                    Some("up") => true,
+                    Some("down") => false,
+                    _ => return Err(bad_params("`direction` is up or down.")),
+                };
+                return Ok(b.task_move(agent_id, task_id, up).await?);
+            }
+            Ok(b.task_drop(agent_id, task_id, word("reason", 200)).await?)
+        }
+        "agents.endOfDay" => Ok(b.end_of_day().await?),
+        "agents.setEndOfDay" => {
+            let on = params.get("on").and_then(Value::as_bool);
+            let at = params
+                .get("at")
+                .and_then(Value::as_u64)
+                .filter(|m| *m < 24 * 60);
+            let (Some(on), Some(at)) = (on, at) else {
+                return Err(bad_params(
+                    "The end-of-day check-in takes `on` (true or false) and `at`, minutes after midnight (0 to 1439).",
+                ));
+            };
+            Ok(b.set_end_of_day(on, at as u32).await?)
+        }
+        "agents.missions" => Ok(b.missions().await?),
+        "agents.missions.act" => {
+            let (Some(id), Some(action)) = (
+                params.get("id").and_then(Value::as_str),
+                params.get("action").and_then(Value::as_str),
+            ) else {
+                return Err(bad_params("A mission call takes `id` and `action`."));
+            };
+            // Starting one is the Chief's, after a talk; the phone never starts.
+            if !["pause", "resume", "stop", "add_more", "accept"].contains(&action) {
+                return Err(bad_params(
+                    "`action` is pause, resume, stop, add_more or accept.",
+                ));
+            }
+            let engine = params.get("engine").and_then(Value::as_str);
+            let points = params.get("points").and_then(Value::as_f64);
+            Ok(b.mission_act(id, action, engine, points).await?)
+        }
+        "agents.missions.setup" => {
+            let Some(action) = params.get("action").and_then(Value::as_str) else {
+                return Err(bad_params("A mission set-up call takes an `action`."));
+            };
+            if !["save", "start", "discard"].contains(&action) {
+                return Err(bad_params("`action` is save, start or discard."));
+            }
+            let draft = params.get("draft").cloned().unwrap_or(Value::Null);
+            Ok(b.mission_setup(action, draft).await?)
+        }
         "agents.import.status" => Ok(b.import_status().await?),
         "agents.import.start" => Ok(b.import_start().await?),
         "agents.import.stop" => Ok(b.import_stop().await?),
@@ -3125,6 +3336,13 @@ async fn run(
                 "expiresAt": expires_at,
             }))
         }
+        "agents.checkPaths" => {
+            let p: CheckPathsParams = parse(params)?;
+            if p.paths.len() > 64 {
+                return Err(bad_params("At most 64 paths at a time."));
+            }
+            Ok(b.check_paths(&p.agent_id, p.paths).await?)
+        }
         "agents.fetchPath" => {
             let p: PathParams = parse(params)?;
             let source = b.shareable_path(&p.agent_id, &p.path).await?;
@@ -3347,6 +3565,11 @@ async fn run(
                 &b.transcribe(samples, some(p.agent_id), some(p.room_id))
                     .await?,
             ))
+        }
+        "dictation.words" => Ok(to_value(&b.dictation_words().await)),
+        "dictation.removeWord" => {
+            let p: RemoveWordParams = parse(params)?;
+            Ok(to_value(&b.dictation_remove_word(&p.word).await?))
         }
         _ => Err(WireError::protocol(
             ProtocolCode::UnknownMethod,

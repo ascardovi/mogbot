@@ -28,6 +28,28 @@ import { TextButton } from '../primitives/TextButton';
 import { StatusPill } from '../primitives/StatusPill';
 import { AgentKey } from './AgentKey';
 import { AgentsBoard } from './AgentsBoard';
+import {
+  asksLine,
+  getTaskBoard,
+  taskAge,
+  withOpenAsks,
+  type AgentLoad,
+} from '../../lib/agentTasks';
+import { usePolling } from '../../hooks/usePolling';
+import {
+  getMissions,
+  draftLabel,
+  metCount,
+  missionDraftOf,
+  missionKey,
+  MISSION_SETUP_EVENT,
+  ordered,
+  stateWord,
+  takeMissionSetupRequest,
+  type MissionDraft,
+} from '../../lib/missions';
+import { useMissions } from './MissionPage';
+import { MissionSetup } from './MissionSetup';
 import { AgentWorkingLine } from './AgentWorkingLine';
 import { AgentEngineBadge } from './AgentEngine';
 import { ApprovalCard, ErrorLine } from './AgentChatItems';
@@ -76,6 +98,7 @@ import {
   SETUP_TITLE,
   useResumableTeamSetup,
 } from '../../lib/teamSetup';
+import { withRoomCards } from '../../lib/catchUpDesk';
 
 /** Lines read per chat: enough for its latest reply. A chat with a card open reads a page. */
 const RECENT_LINES = 20;
@@ -127,7 +150,11 @@ export function useRecentLines(agents: Agent[], loaded: Record<string, AgentMess
  * Cards waiting in rooms, read from each room's own thread while one of its
  * members is waiting on you there; refetched when that member's row changes.
  */
-function useRoomCards(agents: Agent[], rooms: Room[], loaded: Record<string, AgentMessage[]>) {
+export function useRoomCards(
+  agents: Agent[],
+  rooms: Room[],
+  loaded: Record<string, AgentMessage[]>
+) {
   const [fetched, setFetched] = useState<Record<string, { key: string; lines: AgentMessage[] }>>(
     {}
   );
@@ -177,6 +204,7 @@ function useRoomCards(agents: Agent[], rooms: Room[], loaded: Record<string, Age
 function Section({
   title,
   count,
+  countLabel,
   hint,
   empty,
   quiet,
@@ -188,6 +216,8 @@ function Section({
   lead?: boolean;
   /** How many are in it, said beside the heading (never for a section that lists a sample). */
   count?: number;
+  /** What the count counts, when it isn't the rows' own kind ("3 agents"). */
+  countLabel?: string;
   /** A key that gets you there faster: on hover, not on the page (it read as a dev keymap). */
   hint?: string;
   empty: string;
@@ -208,7 +238,7 @@ function Section({
         {title}
         {count !== undefined && count > 0 && (
           <span className="agents-team__count" aria-hidden="true">
-            · {count}
+            · {countLabel ?? count}
           </span>
         )}
       </h3>
@@ -407,6 +437,32 @@ export function AgentsTeamView({
   const { showToast } = useOptionalToast();
   const lines = useRecentLines(agents, messages);
   const team = useMemo(() => summarizeTeam(agents, lines), [agents, lines]);
+  // Open asks per agent, from the app's own lists (`agents/tasks.rs`).
+  const [loads, setLoads] = useState<AgentLoad[]>([]);
+  usePolling(
+    async () => {
+      setLoads(await getTaskBoard());
+    },
+    { intervalMs: 15_000, name: 'task-board' }
+  );
+  const asks = useMemo(() => withOpenAsks(loads), [loads]);
+  const missions = useMissions(getMissions);
+  const [setupOpen, setSetupOpen] = useState(() => takeMissionSetupRequest());
+  const [setupDraft, setSetupDraft] = useState<MissionDraft | undefined>(undefined);
+  useEffect(() => {
+    const open = () => {
+      if (takeMissionSetupRequest()) {
+        setSetupDraft(undefined);
+        setSetupOpen(true);
+      }
+    };
+    window.addEventListener(MISSION_SETUP_EVENT, open);
+    return () => window.removeEventListener(MISSION_SETUP_EVENT, open);
+  }, []);
+  const openMissions = useMemo(
+    () => ordered(missions).filter((m) => m.state !== 'done' && m.state !== 'stopped'),
+    [missions]
+  );
   const columnRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<Record<string, Held>>({});
   // Rows you opened or closed; the rest follow the count (see OPEN_FIRST).
@@ -540,14 +596,7 @@ export function AgentsTeamView({
         return [[g.agent.id, { ...g, approvals }] as [string, typeof g]];
       })
     );
-    for (const [agentId, cards] of roomCards) {
-      const group = byAgent.get(agentId);
-      if (!group) continue;
-      const known = new Set(group.approvals.map((m) => m.id));
-      group.approvals = [...group.approvals, ...cards.filter((m) => !known.has(m.id))].sort(
-        (a, b) => a.ts - b.ts
-      );
-    }
+    for (const g of withRoomCards([...byAgent.values()], roomCards)) byAgent.set(g.agent.id, g);
     for (const h of Object.values(held)) {
       const agent = agents.find((a) => a.id === h.agentId);
       if (!agent) continue;
@@ -838,6 +887,81 @@ export function AgentsTeamView({
             })}
           </Section>
 
+          {openMissions.length > 0 && (
+            <Section title="Missions" count={openMissions.length} empty="">
+              {openMissions.map((m) => {
+                const chief = agents.find((a) => a.isMain);
+                if (!chief) return null;
+                const draft = m.state === 'draft';
+                return (
+                  <ActionColumn key={m.id}>
+                    <Row
+                      agent={chief}
+                      line={m.goal || 'Untitled mission'}
+                      pill={
+                        m.state === 'paused_cap' || m.state === 'blocked' || m.state === 'ready'
+                          ? {
+                              tone:
+                                m.state === 'blocked' ? ('failed' as const) : ('waiting' as const),
+                              label: stateWord(m, Date.now()),
+                            }
+                          : undefined
+                      }
+                      meta={draft ? draftLabel(m) : `${metCount(m)} of ${m.criteria.length} met`}
+                      onOpen={() => {
+                        if (draft) {
+                          setSetupDraft(missionDraftOf(m));
+                          setSetupOpen(true);
+                        } else {
+                          onOpenAgent(missionKey(m.id));
+                        }
+                      }}
+                    />
+                  </ActionColumn>
+                );
+              })}
+              <TextButton
+                onClick={() => {
+                  setSetupDraft(undefined);
+                  setSetupOpen(true);
+                }}
+              >
+                + New mission
+              </TextButton>
+            </Section>
+          )}
+
+          {asks.length > 0 && (
+            <Section
+              title="Team tasks"
+              count={asks.length}
+              countLabel={`${asks.length} ${asks.length === 1 ? 'agent' : 'agents'}`}
+              empty=""
+            >
+              {asks.map((load) => {
+                const agent = agents.find((a) => a.id === load.agentId);
+                if (!agent) return null;
+                const pill =
+                  load.stuck > 0
+                    ? { tone: 'waiting' as const, label: `${load.stuck} stuck` }
+                    : load.overloaded
+                      ? { tone: 'waiting' as const, label: 'Busy' }
+                      : undefined;
+                return (
+                  <ActionColumn key={load.agentId}>
+                    <Row
+                      agent={agent}
+                      line={asksLine(load)}
+                      pill={pill}
+                      meta={`${load.open.length} open · oldest ${taskAge(load.open[0].createdAt)}`}
+                      onOpen={() => onOpenAgent(agent.id)}
+                    />
+                  </ActionColumn>
+                );
+              })}
+            </Section>
+          )}
+
           <Section
             title="Working now"
             count={team.working.length}
@@ -974,6 +1098,7 @@ export function AgentsTeamView({
           <AgentsSpareNote />
         </div>
       </div>
+      <MissionSetup open={setupOpen} initial={setupDraft} onClose={() => setSetupOpen(false)} />
     </section>
   );
 }

@@ -228,7 +228,7 @@ pub enum Kept {
 
 /* ---------------------------------------------------------------- git */
 
-async fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output, CommandError> {
+pub(super) async fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output, CommandError> {
     git_for(dir, args, GIT_TIMEOUT_SECS).await
 }
 
@@ -248,7 +248,7 @@ async fn git_for(
 }
 
 /// Stdout of a command that succeeded, trimmed; `None` otherwise.
-async fn read(dir: &Path, args: &[&str]) -> Option<String> {
+pub(super) async fn read(dir: &Path, args: &[&str]) -> Option<String> {
     let out = git(dir, args).await.ok()?;
     out.status
         .success()
@@ -265,7 +265,7 @@ fn process_error(args: &[&str], out: &std::process::Output) -> CommandError {
     }
 }
 
-async fn run(dir: &Path, args: &[&str]) -> Result<String, CommandError> {
+pub(super) async fn run(dir: &Path, args: &[&str]) -> Result<String, CommandError> {
     let out = git(dir, args).await?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
@@ -302,7 +302,7 @@ async fn unmerged(dir: &Path) -> Vec<String> {
 }
 
 /// Whether the copy's HEAD is still its own branch.
-async fn on_own_branch(dir: &Path, branch: &str) -> bool {
+pub(super) async fn on_own_branch(dir: &Path, branch: &str) -> bool {
     read(dir, &["symbolic-ref", "-q", "HEAD"])
         .await
         .is_some_and(|head| head == format!("refs/heads/{branch}"))
@@ -334,7 +334,7 @@ async fn head_unreachable(dir: &Path) -> bool {
 }
 
 /// What the project is in the middle of, in words, if anything.
-async fn in_progress(dir: &Path) -> Option<&'static str> {
+pub(super) async fn in_progress(dir: &Path) -> Option<&'static str> {
     for (file, what) in [
         ("MERGE_HEAD", "a merge"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
@@ -1224,8 +1224,19 @@ pub async fn keep_copy(
     .await
     .map(|s| lines(&s).len() as u32)
     .unwrap_or(0);
-    let ff = git(project, &["merge", "--ff-only", "-q", &copy.branch]).await?;
+    // What the project already has exactly as these changes have it (the
+    // same file copied in, the same edit made by hand) can't be lost by
+    // taking them: set aside so git doesn't refuse, put back if it does.
+    let aside = set_aside_identical(project, &target, &copy.branch).await;
+    let ff = match git(project, &["merge", "--ff-only", "-q", &copy.branch]).await {
+        Ok(ff) => ff,
+        Err(e) => {
+            put_back(&aside);
+            return Err(e);
+        }
+    };
     if !ff.status.success() {
+        put_back(&aside);
         let stderr = String::from_utf8_lossy(&ff.stderr).to_string();
         let touched: Vec<String> = stderr
             .lines()
@@ -1262,6 +1273,200 @@ pub async fn keep_copy(
     })
 }
 
+/// Copies whose bringing in was refused (not an overlap: an error), by id.
+static TRIED: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(Default::default);
+
+/// A project file set aside for Keep, with what it held.
+struct Aside {
+    path: PathBuf,
+    bytes: Vec<u8>,
+}
+
+/// The files `branch` changes since `target` that the project holds, not
+/// saved in git, byte for byte as `branch` has them: a file of its own
+/// (untracked) is removed, an unsaved edit (modified, not staged) undone,
+/// so the fast-forward that writes the very same bytes isn't refused.
+/// Anything else (staged, deleted, a link, different bytes) is left alone
+/// and still stops Keep, naming it.
+async fn set_aside_identical(project: &Path, target: &str, branch: &str) -> Vec<Aside> {
+    let mut out = Vec::new();
+    let Some(names) = read(
+        project,
+        &["diff", "--name-only", "-z", &format!("{target}...{branch}")],
+    )
+    .await
+    else {
+        return out;
+    };
+    let Ok(st) = git(
+        project,
+        &["status", "--porcelain", "-z", "--untracked-files=all"],
+    )
+    .await
+    else {
+        return out;
+    };
+    let status = String::from_utf8_lossy(&st.stdout).to_string();
+    let mut states: HashMap<&str, &str> = HashMap::new();
+    let mut entries = status.split('\0');
+    while let Some(e) = entries.next() {
+        if e.len() < 4 {
+            continue;
+        }
+        let (xy, path) = (&e[..2], &e[3..]);
+        if xy.starts_with('R') || xy.starts_with('C') {
+            entries.next();
+        }
+        states.insert(path, xy);
+    }
+    for name in names.split('\0').filter(|n| !n.is_empty()) {
+        let Some(&xy) = states.get(name) else {
+            continue;
+        };
+        if xy != "??" && xy != " M" {
+            continue;
+        }
+        let file = project.join(name);
+        if !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        let Some(want) = read(
+            project,
+            &["rev-parse", "--verify", "-q", &format!("{branch}:{name}")],
+        )
+        .await
+        else {
+            continue;
+        };
+        let Some(have) = read(project, &["hash-object", "--", name]).await else {
+            continue;
+        };
+        if have != want {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&file) else {
+            continue;
+        };
+        let cleared = if xy == "??" {
+            std::fs::remove_file(&file).is_ok()
+        } else {
+            git(project, &["checkout", "-q", "HEAD", "--", name])
+                .await
+                .is_ok_and(|o| o.status.success())
+        };
+        if cleared {
+            out.push(Aside { path: file, bytes });
+        }
+    }
+    out
+}
+
+/// Keep was refused after all: the files set aside go back as they were.
+fn put_back(aside: &[Aside]) {
+    for a in aside {
+        if let Err(e) = std::fs::write(&a.path, &a.bytes) {
+            tracing::warn!("[Agents] couldn't put {} back: {e}", a.path.display());
+        }
+    }
+}
+
+/// Set to work directly in its project while a copy of it is still open
+/// (the user asked it to work in the real folder): the copy's work goes into
+/// the project as Keep would bring it, and the copy goes, with a line in the
+/// chat. When it can't (an overlap, another branch), the copy stays with a
+/// line saying why, and its card's Keep and Discard still work. Callers make
+/// sure no turn of its is running in the copy (turn start, turn end, idle).
+pub async fn bring_in(app: &AppHandle, agent_id: &str) {
+    let Some(copy) = store::get(agent_id).ok().and_then(|a| waiting_copy(&a)) else {
+        return;
+    };
+    if super::runner::driven(agent_id) {
+        return;
+    }
+    let _guard = lock(&copy.project).await;
+    let Ok(agent) = store::get(agent_id) else {
+        return;
+    };
+    let Some(copy) = waiting_copy(&agent) else {
+        return;
+    };
+    let name = super::project::folder_name(&copy.project).to_string();
+    let kept = keep_copy(&copy, &agent.name, Some(agent.engine.label()), None).await;
+    let line = match &kept {
+        Ok(k @ (Kept::Kept { .. } | Kept::Nothing { .. })) => {
+            let done = kept_note(k, &name, &agent.name).unwrap_or_default();
+            format!("{done} · works directly in {name} now")
+        }
+        Ok(Kept::OtherBranch { current, base }) => format!(
+            "{}'s copy of {name} couldn't go into {name}: it was made from {}, and {name} is on {current} now. It's still there: Keep or Discard it on its card.",
+            agent.name,
+            base.as_deref().unwrap_or("another branch")
+        ),
+        Ok(other) => format!(
+            "{} It's still in the copy: Keep or Discard it on its card.",
+            kept_note(other, &name, &agent.name).unwrap_or_default()
+        ),
+        Err(e) => format!(
+            "{}'s copy of {name} couldn't go into {name}: {e} It's still there: Keep or Discard it on its card.",
+            agent.name
+        ),
+    };
+    let stuck = match &kept {
+        Ok(Kept::Kept { .. } | Kept::Nothing { .. }) | Err(_) => None,
+        Ok(blocked) => Some(blocked.clone()),
+    };
+    // Refused for another reason: not tried again on every turn (its card's
+    // Keep still is), until the app starts again.
+    if kept.is_err() {
+        TRIED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(copy.id.clone());
+    }
+    let gone = matches!(kept, Ok(Kept::Kept { .. } | Kept::Nothing { .. }));
+    store::update(agent_id, |a| {
+        if gone {
+            a.copy = None;
+        } else if let Some(c) = a.copy.as_mut().filter(|c| c.id == copy.id) {
+            if stuck.is_some() {
+                c.stuck = stuck.clone();
+            }
+        }
+    })
+    .or_log("a copy brought into its project");
+    note(app, agent_id, line);
+    let _ = tauri::Emitter::emit(app, super::runner::EVENT_REGISTRY, ());
+}
+
+/// Its open copy of its own project, when it is set to work directly there
+/// and the copy hasn't already been tried and stopped.
+fn waiting_copy(agent: &store::Agent) -> Option<TaskCopy> {
+    let copy = agent.copy.as_ref()?;
+    let tried = TRIED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&copy.id);
+    (agent.work_directly
+        && agent.project.as_deref() == Some(copy.project.as_str())
+        && copy.stuck.is_none()
+        && !tried
+        && Path::new(&copy.path).is_dir())
+    .then(|| copy.clone())
+}
+
+/// After a settings change: every agent now set to work directly whose copy
+/// is still open and isn't in a turn brings it in (a turn's own end does it
+/// for one that is).
+pub fn bring_in_waiting(app: &AppHandle) {
+    for agent in store::list().unwrap_or_default() {
+        if waiting_copy(&agent).is_none() || super::runner::in_turn(&agent.id) {
+            continue;
+        }
+        let (app, id) = (app.clone(), agent.id.clone());
+        tauri::async_runtime::spawn(async move { bring_in(&app, &id).await });
+    }
+}
+
 /* ------------------------------------------------------ the agent side */
 
 /// One lock per repository: making, keeping and discarding copies of the
@@ -1291,7 +1496,7 @@ async fn repo_key(project: &str) -> String {
     }
 }
 
-async fn lock(project: &str) -> tokio::sync::OwnedMutexGuard<()> {
+pub(super) async fn lock(project: &str) -> tokio::sync::OwnedMutexGuard<()> {
     let key = repo_key(project).await;
     let lock = LOCKS
         .lock()
@@ -1336,6 +1541,9 @@ pub async fn prepare(
     if store::get(agent_id)?.project.is_none() {
         return Ok(None);
     }
+    // Set to work directly since its copy was made: the copy's work goes
+    // into the project before this turn starts there.
+    bring_in(app, agent_id).await;
     let root = crate::utils::projects_root().map_err(super::err_other)?;
     let prepared = prepare_in(agent_id, request, &root, |activity| {
         super::runner::set_status(app, agent_id, super::runner::Status::working(activity));
@@ -1510,7 +1718,7 @@ async fn dropped_if_unused(agent_id: &str, copy: &TaskCopy) -> bool {
 /// How long Keep or Discard waits for a tidy to give way.
 const TIDY_GIVES_WAY: std::time::Duration = std::time::Duration::from_secs(20);
 
-async fn refuse_while_working(agent: &store::Agent) -> Result<(), CommandError> {
+pub(super) async fn refuse_while_working(agent: &store::Agent) -> Result<(), CommandError> {
     // Tidying its memory between turns isn't working on it: that gives way.
     if super::runner::in_turn(&agent.id)
         && !super::runner::clear_tidy(&agent.id, TIDY_GIVES_WAY).await
@@ -1626,6 +1834,8 @@ pub async fn discard(
     refuse_while_working(&agent).await?;
     let copy = open_copy(&agent, copy_id)?;
     remove(&copy, Branch::Force).await?;
+    // Discard throws the copy's work away: what a rewind kept goes too.
+    super::rewind_code::forget_undone(Path::new(&copy.project), &copy.id).await;
     store::update(agent_id, |a| a.copy = None)?;
     note(
         app,
@@ -1788,6 +1998,7 @@ mod tests {
         assert_eq!(porcelain_path(""), None);
     }
 
+    #[allow(clippy::disallowed_methods)] // a local process in a test or a bounded local read; no network
     fn sh(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
             .current_dir(dir)
@@ -1803,6 +2014,7 @@ mod tests {
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
+    #[allow(clippy::disallowed_methods)] // a local process in a test or a bounded local read; no network
     fn try_sh(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .current_dir(dir)
@@ -2214,6 +2426,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the test lock serialises the shared registry on purpose
     async fn a_bound_agent_keeps_one_copy_across_turns_and_a_question_costs_nothing() {
         let (_dir, root, repo) = project();
         let home = tempfile::tempdir().unwrap();
@@ -2307,6 +2520,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the test lock serialises the shared registry on purpose
     async fn any_number_of_agents_can_have_a_copy_of_one_project() {
         let (_dir, root, repo) = project();
         let home = tempfile::tempdir().unwrap();
@@ -2438,6 +2652,45 @@ mod tests {
             "the user's own untracked draft\n"
         );
         assert!(Path::new(&copy.path).is_dir());
+    }
+
+    /// The user's folder already has, unsaved, exactly what the copy made:
+    /// the same new file and the same edit. Nothing would be lost, so Keep
+    /// goes through and the folder ends with the copy's work, committed.
+    #[tokio::test]
+    async fn identical_unsaved_files_in_the_folder_dont_stop_keep() {
+        let (_d, root, repo) = project();
+        let copy = copy_of(&repo, &root, "Acme", "about page").await;
+        let dir = Path::new(&copy.path);
+        std::fs::write(dir.join("about.html"), "<h1>About</h1>\n").unwrap();
+        std::fs::write(dir.join("style.css"), "h1 { color: teal; }\n").unwrap();
+        std::fs::write(repo.join("about.html"), "<h1>About</h1>\n").unwrap();
+        std::fs::write(repo.join("style.css"), "h1 { color: teal; }\n").unwrap();
+        let kept = keep_it(&copy).await.unwrap();
+        assert!(matches!(kept, Kept::Kept { .. }), "{kept:?}");
+        assert_eq!(read_file(repo.join("about.html")), "<h1>About</h1>\n");
+        assert_eq!(read_file(repo.join("style.css")), "h1 { color: teal; }\n");
+        assert_eq!(sh(&repo, &["status", "--porcelain"]), "", "all committed");
+        assert!(!dir.is_dir(), "the copy is gone");
+    }
+
+    /// One file the same, one different: Keep still stops, names only the
+    /// different one, and the identical one is back exactly as it was.
+    #[tokio::test]
+    async fn a_different_file_still_stops_keep_and_the_same_one_is_put_back() {
+        let (_d, root, repo) = project();
+        let copy = copy_of(&repo, &root, "Acme", "two pages").await;
+        let dir = Path::new(&copy.path);
+        std::fs::write(dir.join("about.html"), "agent\n").unwrap();
+        std::fs::write(dir.join("team.html"), "agent team\n").unwrap();
+        std::fs::write(repo.join("about.html"), "agent\n").unwrap();
+        std::fs::write(repo.join("team.html"), "the user's own draft\n").unwrap();
+        let err = keep_it(&copy).await.unwrap_err().to_string();
+        assert!(err.contains("team.html"), "{err}");
+        assert!(!err.contains("about.html"), "{err}");
+        assert_eq!(read_file(repo.join("about.html")), "agent\n");
+        assert_eq!(read_file(repo.join("team.html")), "the user's own draft\n");
+        assert!(dir.is_dir(), "nothing lost: the copy stays");
     }
 
     /// A tracked `.shipstudio/project.json`: the copy's own port never
@@ -2604,6 +2857,7 @@ mod tests {
     /// Rebinding an agent while its copy is open: refused up front, and a
     /// turn bound elsewhere never wipes or strands the old copy.
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the test lock serialises the shared registry on purpose
     async fn rebinding_never_wipes_or_strands_an_open_copy() {
         let (_d, root, repo) = project();
         let (_d2, _root2, other) = project_named("other");
@@ -2730,6 +2984,7 @@ mod tests {
     /// with a live key in it and a big file are never committed, and the
     /// card lists each with why.
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the test lock serialises the shared registry on purpose
     async fn secrets_dependencies_and_big_files_are_never_auto_committed() {
         let (_d, root, repo) = project();
         std::fs::remove_file(repo.join(".gitignore")).unwrap();
@@ -2868,6 +3123,7 @@ mod tests {
     /// The launch sweep leaves the user's own worktrees alone, and tidies a
     /// copy no agent holds only after committing its work.
     #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the test lock serialises the shared registry on purpose
     async fn the_sweep_never_loses_an_orphaned_copys_work() {
         let (_d, root, repo) = project();
         let home = tempfile::tempdir().unwrap();

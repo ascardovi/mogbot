@@ -24,11 +24,19 @@ import {
 import { useCommands } from './useCommands';
 import { kbd } from '../lib/shortcuts';
 import { onMenuAction } from '../lib/nativeMenu';
+import { requestMissionSetup } from '../lib/missions';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { setStayOn, type StayOnChange } from '../lib/remoteAccess';
 import { useAgentsSelector, type AgentsState } from '../lib/agentsStore';
 import type { AppView } from '../lib/types';
-import { AGENT_EVENTS, CATCHUP_ID, OTHER_APP_NAME, otherAppExists, TEAM_ID } from '../lib/agents';
+import {
+  AGENT_EVENTS,
+  CATCHUP_ID,
+  OTHER_APP_NAME,
+  otherAppExists,
+  sendAgentMessage,
+  TEAM_ID,
+} from '../lib/agents';
 import { DESCRIBE_START, ROLE_TEMPLATES } from '../lib/agentTemplates';
 import { SHARE_RECIPE_EVENT } from '../lib/agentRecipe';
 import { openLogs } from '../lib/agentDesk';
@@ -278,6 +286,52 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
             },
           ]
         : []),
+      // A talk-based interview: the Chief asks, one question at a time, by
+      // text or Talk, then writes down what it heard (`prompts.rs`, "Interviews").
+      ...(chiefId
+        ? [
+            {
+              id: 'agents.interviewMe',
+              title: 'Get to know me…',
+              icon: <CommentIcon size={14} />,
+              category: 'action' as const,
+              keywords: ['onboarding', 'interview', 'questions', 'talk', 'about me'],
+              run: () => {
+                void sendAgentMessage(
+                  chiefId,
+                  'Get to know me: ask one short question at a time about my work.'
+                ).catch(() => {});
+                requestAgentsIntent({ kind: 'open', agentId: chiefId });
+                setView('agents');
+              },
+            },
+            ...agents
+              .filter((a) => !a.isMain && !a.hidden)
+              .map((a) => ({
+                id: `agents.train.${a.id}`,
+                title: `Train this agent: ${a.name}`,
+                icon: <CommentIcon size={14} />,
+                category: 'action' as const,
+                keywords: [
+                  'job',
+                  'job description',
+                  'instructions',
+                  'teach',
+                  'train',
+                  'interview',
+                  a.name,
+                ],
+                run: () => {
+                  void sendAgentMessage(
+                    chiefId,
+                    `Train ${a.name}: ask me one short question at a time about its job, then write its Job.`
+                  ).catch(() => {});
+                  requestAgentsIntent({ kind: 'open', agentId: chiefId });
+                  setView('agents');
+                },
+              })),
+          ]
+        : []),
       {
         id: 'agents.open',
         title: 'Agents',
@@ -388,6 +442,29 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
           'overview',
           'status',
         ],
+        run: () => {
+          requestAgentsIntent({ kind: 'open', agentId: TEAM_ID });
+          setView('agents');
+        },
+      },
+      {
+        id: 'missions.new',
+        title: 'Start a mission…',
+        icon: <PlusIcon size={14} />,
+        category: 'action' as const,
+        keywords: ['mission', 'goal', 'usage', 'share', 'new'],
+        run: () => {
+          requestMissionSetup();
+          requestAgentsIntent({ kind: 'open', agentId: TEAM_ID });
+          setView('agents');
+        },
+      },
+      {
+        id: 'tasks.team',
+        title: 'Team tasks',
+        icon: <CollaboratorsIcon size={14} />,
+        category: 'navigation',
+        keywords: ['tasks', 'asks', 'busy', 'to do', 'open', 'team'],
         run: () => {
           requestAgentsIntent({ kind: 'open', agentId: TEAM_ID });
           setView('agents');

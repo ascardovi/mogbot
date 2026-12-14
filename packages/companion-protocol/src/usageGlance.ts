@@ -35,7 +35,7 @@ import type {
   UsagePace,
   UsageRun,
 } from './model';
-import { QUOTA_WARN_PERCENT, resetPhrase } from './quota';
+import { QUOTA_WARN_PERCENT, readDay, resetPhrase } from './quota';
 import { RUNS_ON_ANY, RUNS_ON_ANY_DETAIL, runsOnDetail } from './cardWords';
 import { planLabel } from './usage';
 import { roughWhen } from './usageSheet';
@@ -56,6 +56,19 @@ const DAY_MS = 24 * HOUR_MS;
 export const LOW_LEFT = 10;
 /** At or over this much left on the account in use, there is plenty. */
 export const PLENTY_LEFT = 50;
+
+/**
+ * A figure older than this is said with when it is from ("0% used · as of
+ * 5:00 AM"). The Mac reads every account about every 10 minutes, so a
+ * reading this old means the reads have stopped (a sign-in that needs
+ * refreshing, a Mac that was asleep), and the figure must not pass as current.
+ */
+export const READING_STALE_MS = 60 * 60 * 1000;
+
+/** "0% used · as of 5:00 AM": a figure with when it was read (`readDay`'s words). */
+export function asOfFigure(figure: string, readAt: number, now = Date.now()): string {
+  return `${figure} · as of ${readDay(readAt, now)}`;
+}
 
 /** "Out of usage": the one phrase for an account at its limit, everywhere. */
 export const OUT_OF_USAGE = 'Out of usage';
@@ -151,8 +164,14 @@ export interface StackKey {
   left: number | null;
   /** Used of what it adds (`100 - share`): what its row's bar fills to; null with no reading. */
   used: number | null;
-  /** Its row's words: "62% used", "Not read yet", "Not signed in", "Adds no room". */
+  /**
+   * Its row's words: "62% used", "Not read yet", "Not signed in", "Adds no
+   * room"; "62% used · as of 5:00 AM" when the reading is older than
+   * `READING_STALE_MS`, so an old figure never passes as current.
+   */
   figure: string;
+  /** When the reading behind `figure` was taken (ms); null with no reading. */
+  readAt: number | null;
   tone: KeyTone;
   limits: KeyLimit[];
   /** "Riley · 1.2M tokens · 14 messages", this week, most first. */
@@ -482,6 +501,38 @@ export function glanceUsed(glance: Pick<UsageGlance, 'total' | 'tone' | 'row'>):
     detail,
     tone,
   };
+}
+
+/**
+ * The 5-hour limit beside the glance's weekly total: what turns hit first
+ * in a busy afternoon. It is the account in use's (the one turns run on
+ * now), as that engine reported it; null with no such reading. Said as what
+ * is used, like the total: "5h 40%".
+ */
+export interface GlanceSession {
+  /** 0–100 used. */
+  used: number;
+  /** "5h 40%": short, for the glance's line. */
+  short: string;
+  /** "5-hour limit of Work: 40% used, refills in 2 h", for a tooltip and VoiceOver. */
+  words: string;
+  tone: KeyLimit['tone'];
+}
+
+export function glanceSession(glance: Pick<UsageGlance, 'keys'>): GlanceSession | null {
+  for (const key of glance.keys) {
+    if (key.state !== 'in_use') continue;
+    const limit = key.limits.find((l) => l.label === '5-hour' && !l.model);
+    if (!limit) continue;
+    const refill = limit.resetsIn ? `, refills ${limit.resetsIn}` : '';
+    return {
+      used: limit.used,
+      short: `5h ${limit.used}%`,
+      words: `5-hour limit of ${key.name}: ${limit.used}% used${refill}`,
+      tone: limit.tone,
+    };
+  }
+  return null;
 }
 
 /** One agent and the account it runs on, for the Usage view's "Runs on" list. */
@@ -920,6 +971,15 @@ function keyOf(
   const shareLimit = left === null ? null : (week ?? tightest);
   const share = shareLimit ? shareLimit.left : left;
   const used = share === null ? null : 100 - share;
+  const readAt =
+    used === null || !line
+      ? null
+      : general.length > 0
+        ? Math.max(
+            ...line.windows.filter((w) => live(w, now) && !modelOf(w.kind)).map((w) => w.observedAt)
+          )
+        : null;
+  const fresh = readAt === null || !Number.isFinite(readAt) || now - readAt <= READING_STALE_MS;
   const figure =
     state === 'same'
       ? 'Adds no room'
@@ -927,7 +987,9 @@ function keyOf(
         ? 'Not signed in'
         : used === null
           ? 'Not read yet'
-          : `${used}% used`;
+          : fresh || readAt === null
+            ? `${used}% used`
+            : asOfFigure(`${used}% used`, readAt, now);
   const fix: StackKey['fix'] = !row.signedIn
     ? { action: 'sign_in', text: 'Sign in to use it.' }
     : same
@@ -948,6 +1010,7 @@ function keyOf(
     left,
     used,
     figure,
+    readAt: Number.isFinite(readAt) ? readAt : null,
     tight: same || left === null || left === 0 ? null : tightest,
     tone,
     limits: same ? [] : limits,
@@ -1010,6 +1073,11 @@ function planWord(plan: string | undefined): string | null {
  * equally, in the work order; an account with no reading shown but never
  * counted as room.
  */
+/** When a key's reading is older than `READING_STALE_MS`, its time; else null. */
+function staleAt(k: StackKey, now: number): number | null {
+  return k.readAt !== null && now - k.readAt > READING_STALE_MS ? k.readAt : null;
+}
+
 export function totalOf(
   keys: StackKey[],
   plans: (k: StackKey) => string | undefined,
@@ -1021,7 +1089,12 @@ export function totalOf(
   const segment = (k: StackKey): TotalSegment => {
     const l = k.refillLimit;
     const refill = l?.countdown ?? null;
-    const room = k.share === null ? 'shows after its first reply' : `${100 - k.share}% used`;
+    const room =
+      k.share === null
+        ? 'shows after its first reply'
+        : staleAt(k, now) !== null
+          ? asOfFigure(`${100 - k.share}% used`, k.readAt as number, now)
+          : `${100 - k.share}% used`;
     return {
       key: k.key,
       engine: k.engine,
@@ -1054,6 +1127,15 @@ export function totalOf(
     across = same
       ? `across ${read.length} ${words[0]} accounts`
       : `across ${plural(read.length, 'account')}`;
+  }
+  // An old reading in the total is said with when it is from, so a figure the
+  // Mac stopped reading (an idle sign-in, a Mac asleep) never passes as now.
+  const oldest = read
+    .filter((k) => staleAt(k, now) !== null)
+    .sort((a, b) => (a.readAt as number) - (b.readAt as number))[0];
+  if (oldest) {
+    const when = readDay(oldest.readAt as number, now);
+    across += read.length > 1 ? ` · ${oldest.name} as of ${when}` : ` · as of ${when}`;
   }
   const weighting = read.length > 1 ? weightingOf(read.map((k) => planWord(plans(k)))) : null;
   const used = left === null ? null : 100 - left;

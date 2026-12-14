@@ -38,7 +38,7 @@ commit.
 ┌──────────────────────────┐            ┌──────────────────────────────────────────┐
 │ screens (expo-router)    │            │ companion::server (hyper)                │
 │ store (zustand) + JSON   │  tailnet   │   127.0.0.1:P ◀── tailscale serve        │
-│   cache, drafts, outbox  │ ─ HTTPS ─▶ │                   --https=47443          │
+│   cache, drafts, outbox  │ ─ HTTPS ─▶ │                   --https=47463          │
 │ DirectTransport          │ (ts.net    │   auth · rate limit · audit              │
 │   one WebSocket + HTTP   │  cert)     │ hub: journal (epoch, seq) ◀── agents://* │
 │ expo-notifications       │            │ router ─▶ commands/agents.rs (same fns)  │
@@ -89,7 +89,14 @@ one ordering domain (a request's response can't overtake the event it caused),
 auth happens once per connection, and revoking a device closes it at once.
 
 **Files go over HTTP**, so a 25 MB upload never holds up a message and
-downloads get `Range`:
+downloads get `Range`. There is no cap on what the phone can open (an agent's video, any
+size): the Mac streams every download from disk, whole or a range, never reading it into
+memory, and logs one `[Relay] file:` line per relayed file (kind, status, bytes, time, how it
+ended). The phone writes a download to `<cache>.part` as it arrives and moves it into place
+once whole (a failure leaves nothing), showing "4.2 MB of 20 MB" on the file. Over Tailscale
+that's one GET; over the relay it is a run of 1 MB `Range` requests on one socket, each written
+before the next is asked for, so the phone never holds more than 1 MB of it (a 20 MB video
+held whole and base64'd froze phone 1.0.1, 20 Nov). Uploads keep the 25 MB cap:
 
 | Route | |
 | --- | --- |
@@ -222,13 +229,10 @@ makes two of `result-many`'s ten fail (404) and hang.
   `agents.loginSaveKey` (as `saveSecret`), `agents.loginsTeam|loginsConnect` ("What your team needs"),
   `agents.reach` (read-only); Mac feature `logins.phone`: `agents.loginPhoneBegin|loginPhoneFinish`
   (the sign-in sheet; the finish goes only to an identity-verified Mac) and `onPhone` on
-  `agents.loginStart|loginsConnect`; Mac feature `signin.phone`:
+  `agents.loginStart|loginsConnect`; Mac feature `signin.phone` (the Mac still serves it; the phone app no longer has the screen):
   `agents.signinBegin|signinFrame|signinInput|signinDone|signinStop|signinFallback` (signing
   in to a site from the phone, in a window of the agents' own Chrome on the Mac, streamed with
-  `after: seq`; never audited by the router, see docs/agents.md, "The agents' browser"); Mac
-  feature `stepIn.phone`: `agents.stepInBegin` (step into an agent's own held tab for its
-  step-in card, then the same frames and input; `signinDone` answers `handed_back`; see
-  docs/agents.md, "Step in"); "Not
+  `after: seq`; never audited by the router, see docs/agents.md, "The agents' browser"); ("Not
   needed" for the team (docs/agents.md, "Not needed"):
   `agents.loginNotNeeded|loginsNotNeeded|loginsUndecline` (shown only when the Mac lists them),
   `agents.reach`'s `declined` (each with "Turn back on"), and `agents.loginsRecheck` when the app
@@ -284,6 +288,18 @@ connect it sends `hello.resume`:
   status sent, and a late status follows as `system.status`, so a busy Mac
   sends a partial snapshot rather than a silent socket.
 
+Events are applied together ([`eventBatch.ts`](../mobile/src/lib/eventBatch.ts),
+[`incoming.ts`](../mobile/src/lib/incoming.ts)): a replay is one update, live
+ones keep a 90 ms beat, and a relay backlog is opened in 8 ms slices so taps get
+through (`relaySocket.ts`). An event the phone can't apply is reported and
+skipped alone, and its cursor stays before it until the next replay or
+snapshot. Failing on that replay too it is passed (the Mac cuts a long replay
+off, so a cursor kept there would never be caught up) and what it was about is
+read again: the message's chat, the overview, the projects. Nothing in that path throws: it runs from timers and other requests'
+answers. In the background Android fires no JavaScript timers
+(`JavaTimerManager.onHostPause`), so there frames are opened, acked and applied
+as they come; an alert is never kept for the batch, since it is never replayed.
+
 Nothing is ever doubled: messages are upserts by id (an answered approval
 replaces its card), and `agents.send` requires a `clientId` that the Mac
 remembers for 24 h and echoes on the message, so a retried send returns the
@@ -336,10 +352,10 @@ at both seams:
 
 The phone connects over **Tailscale**: the Mac binds `127.0.0.1:<port>` (kept
 in `companion.json` so the handler stays valid) and runs
-`tailscale serve --bg --https=47443 http://127.0.0.1:<port>`, so the phone
+`tailscale serve --bg --https=47463 http://127.0.0.1:<port>`, so the phone
 sees the real `*.ts.net` certificate with stock `fetch` and `WebSocket`. The
 route is reported on only when `tailscale serve status --json` shows that exact
-handler, unfunnelled. Off runs `tailscale serve --https=47443 off`; nothing
+handler, unfunnelled. Off runs `tailscale serve --https=47463 off`; nothing
 else in the serve config is touched.
 
 **Kept up** (`keep_step` in `companion/desktop.rs`): while the phone server is
@@ -354,7 +370,7 @@ Certificate renewal is Tailscale's: `tailscale serve` renews the `*.ts.net`
 certificate itself, and the phone pins the Mac's Ed25519 identity, never the
 certificate, so a renewed one changes nothing for it.
 
-**Why 47443:** Funnel can only publish 443, 8443 and 10000, per port, and
+**Why 47463:** Funnel can only publish 443, 8443 and 10000, per port, and
 Remote Access already funnels 443. A mount on a Funnel port would be one
 toggle from the public internet.
 
@@ -382,7 +398,7 @@ Both sides walk it one screen per step, one question and one big button each, in
 2. **Phone:** scan in the app or with the Camera, or paste the link. A link
    is untrusted input (any page or message can open one), so the phone
    **always asks first**: "Pair with *Sam's MacBook Pro*? at
-   *sams-mbp.tail1234.ts.net:47443*", the code's last four characters,
+   *sams-mbp.tail1234.ts.net:47463*", the code's last four characters,
    and, when a Mac is already paired, "This replaces *that Mac*". A
    Tailscale route must be `https://<name>.ts.net[:port]`
    (`parsePairingLink`); a link with more than one route is refused, so the
@@ -575,34 +591,22 @@ request, the diff and the photo viewer push over them. At
   agents, and always the number the list shows. Home has no bar for it: a
   waiting agent's row keeps only its own label, as the desk's sidebar row
   does (docs/agents.md, "Needs you: one place per surface").
-  - **Header.** The large title, then "3 things need you" and "From 2
-    agents" (offline, the connection bar above says when it last heard). Nothing waiting: a calm check, "All
-    caught up", one line, and **Go to Agents**.
-  - **Grouped by agent.** One card per agent, in the order of its most
-    urgent row (what blocks an agent first, then the rest; newest first
-    within each; `groupByAgent`). Its head is the agent's key (lit while it
-    needs you, `agentKeyState`), its name and how many; tapping it opens the
-    chat. Each row is one line of what's asked, the agent's one line of why,
-    and when: approvals, plans, "OK to go on?", keys, logins, a session's
-    question, changes in a task copy, a turn only you can fix, setting up
-    your team, and an import only the Mac can review.
-  - **Answers on the row.** A short plain request the Mac marked low-risk
-    is answered there (Deny · Allow, compact and neutral, the same 400 ms
-    arming; `answersInPlace`), its whole text shown (the exact command in
-    mono when there's no plain line). Anything risky (`approval.risk:
-    'high'`, decided on the Mac by `mcp::risk_of` from Bold's floor:
-    deleting for good, money, credentials, `sudo`, pushing, publishing,
-    sending, system files; plans and push cards too) wears the warning icon
-    and has **Review**, and so does a card the Mac didn't classify (an older
-    Mac, a card from before) and one that doesn't fit whole (`fitsWhole`:
-    over 160 characters or 3 lines, a plan over 3 steps). Review opens it in
-    full, where a risky Allow is in the danger style. The phone never works
-    risk out from a command's words. A key, a login or a question has its one
-    action ("Enter key", "Sign in", "Answer") beside the words, opening it
-    where it's answered; changes in a copy have Discard (confirmed) · Keep
-    changes on the row (`useCopyParts`, compact).
-  - **Swipe** a row left for **Chat** (its chat at the card), also in the
-    VoiceOver actions rotor. Swiping never answers.
+  - **The entry card** (Designer's spec-catchup-entry, option A, 20 Nov;
+    `lib/catchUpEntry.ts`). One at a time is the way to catch up, so under the
+    large title one card says how much and from whom and has one neutral
+    button into it: "7 things need you", "From 6 agents", the waiting agents'
+    keys, **Start catching up**. One waiting: "1 thing needs you", the agent
+    and what it wants, **Review it**. Back part way through a run: "4 left",
+    "3 done · from 4 agents", a thin progress bar, **Continue** (the run is
+    the count when you pressed Start, kept for the app's session). Offline:
+    the button is off and a line says "From 20:14 · couldn't reach your Mac"
+    (the time only when known). No time estimate: the app shows only what it
+    knows. No "One at a time" pill in the header any more. Nothing waiting: a
+    calm check, "All caught up", one line, and **Go to Agents**.
+  - **Or pick one.** With two or more, a quiet list under the card: each
+    row the agent's key, what it wants, "Agent · 38 min ago" and a chevron,
+    no buttons (answering happens one at a time); dimmed offline. A row opens
+    One at a time at that one (`?agent=&message=`), the rest after it.
   - **Answered rows leave** by themselves, here or at the desk, fading out
     while the rest close up (still under Reduce Motion), and an agent's card
     goes with its last row.
@@ -616,8 +620,7 @@ request, the diff and the photo viewer push over them. At
     while you read); with none on record the section is "Recently" (the last
     24 hours). The chats it needs (cards, copies, unread) are loaded as the
     tab opens.
-  - **One at a time** (header, with two or more) goes through them full
-    screen (below). A pushed "needs you" opens this tab.
+  - A pushed "needs you" opens this tab.
   - **Where the app opens** (`lib/landing.ts`): at launch, Catch up when
     anything waits (from the saved copy), else Agents; the Mac's first answer
     within 4 s may put that right once, only if you haven't moved. Coming
@@ -659,22 +662,29 @@ request, the diff and the photo viewer push over them. At
   (`usageSheet`, shared with the desk's popover). ↻ reads it all again.
   Adding and signing in to accounts stay on the Mac.
 - **One at a time** (`app/one-at-a-time.tsx`, `lib/catchUp.ts`), from
-  Catch up's **One at a time**: everything waiting, one card
+  Catch up's entry card or a row of its list: everything waiting, one card
   at a time, full screen. Setting up your team first, then every request
   this phone can answer (oldest first). What only happened (an agent's new
   result, a routine's run, a failed turn) isn't a decision, so it isn't a card:
-  it is the one last card, "You're caught up", listing it under "While you were
-  away" (a tap opens that chat). A card is the agent, what it said since
-  you last spoke (up to three messages, markdown and pictures as in the
-  chat) and the request, with Deny · Allow as two big buttons at the bottom (Open chat and Later quiet above them; Allow is always black and white, never red: a risky request is told apart by its warning icon; the card's own
-  answers hidden, the same 400 ms arming); a login, a key or a task's
-  question has one action instead ("Sign in", "Enter key", "Answer") that
-  opens it in its chat. **Open chat** opens the agent's chat at the card, and back
-  returns to the same card; **Later** or a swipe left moves it on, and it
-  comes back the next time you catch up. Swiping right
-  never allows: an Allow can't be undone and a command scrolls sideways
-  under the same finger. "5 left" and a thin bar; success haptic on Allow,
-  light on Next. A card on screen counts as read (`setOpenChat`). Passed
+  it is the summary, "While you were away" (below). A card (design: Catch up direction 2,
+  `app/one-at-a-time.tsx`) is the agent with its age, the amber eyebrow ("Needs your OK",
+  "Didn't finish", "Needs your input"), what it said since you last spoke (up to three
+  messages, markdown and pictures as in the chat) and the request, with its actions stacked
+  full width under it: the strong answer (Allow, never red; a risky request is told apart by
+  its warning icon), the outline one (Deny), then Open chat and Later as quiet buttons (the
+  card's own answers hidden, the same 400 ms arming). A login, a key or a task's question has
+  one strong action ("Sign in", "Enter key", "Answer") that opens it in its chat. Under the
+  card, **Up next · N** (or "Then" when only the summary follows): the rest of the queue, tap
+  to jump. **Later** (or a swipe left) sends the card to the end of the queue with a muted
+  "Later" tag and never drops it; on the last card it moves on. The header counts "1 of N"
+  ("1 left" with one). Done with the decisions, the **summary**: "While you were away", its
+  rows (up to six, then "+ N more") with the time at the right, and Got it in a fixed bar;
+  then **All clear** ("Nothing needs you.", "Last decision: 2:02 pm." only when this phone
+  answered one, and "What's in flight"). Words and order are `CATCH_UP` in
+  `packages/companion-protocol/src/catchUpWords.ts`, shared with the desk. Swiping right
+  never allows: an Allow can't be undone and a swipe could land on it by accident. Success
+  haptic on Allow, light on Later. `pnpm qa:web --phases catchup-dir2` shoots the states.
+  A card on screen counts as read (`setOpenChat`). Passed
   cards stay counted, cards ahead answered or read elsewhere drop out, new
   ones join the end; the card in front of you, answered on the desk or
   expired, says so for a beat and moves on. Done: "You're caught up" and Done,
@@ -705,7 +715,10 @@ request, the diff and the photo viewer push over them. At
   the keyboard up the composer sits `composer.keyboardGap` (10pt) above the
   keys: the sticky view, the list's lift and the pill share one offset
   (`lift`), so they move with the keyboard frame for frame. Hold a
-  message to copy, quote or select text; paths in a reply open through
+  message for its sheet (`messageActions`, the message-actions spec): Copy
+  first, then Reply (Quote on a Mac without replies), Copy as Markdown, the
+  three ways back on your own messages, Remember this, Select text last; a
+  row only where its action exists. Paths in a reply open through
   `agents.fetchPath`.
 - **Lines, cards and bars** (`components/surfaces.tsx`, the desk's
   `AgentCard.tsx`; docs/agents.md "Lines, cards and bars"). Everything in a
@@ -738,8 +751,11 @@ request, the diff and the photo viewer push over them. At
   the source and fails on the desk's retired words ("session", "Waiting for
   your decision", "via connector", "Claude Code 1", the noun "take-over",
   "Denied" — answered requests are "Declined"), with a snapshot of the rest.
-- **Approvals** (`ApprovalCard`): the exact command, scrolling sideways rather
-  than re-wrapped; ⋯ · Deny · Allow, with Always allow (with
+- **Approvals** (`ApprovalCard`): the exact command in full, monospace, wrapped
+  anywhere (a long path breaks mid-name, nothing hides behind a scroll or a fade),
+  at most six lines, then Show all; the title names where a copy, move or delete
+  goes (`cardTitle`, `packages/companion-protocol/src/approvalTitle.ts`, a copy of the desk's
+  `src/lib/approvalTitle.ts`, which can't import the package); ⋯ · Deny · Allow, with Always allow (with
   `describeScope`'s sentence) and Deny with a note… behind ⋯. The answers are
   inert for 400 ms after the card lands, the desk's anti-misclick; Allow is
   the one tap the app must never take by accident. A pending card's detail
@@ -768,16 +784,10 @@ request, the diff and the photo viewer push over them. At
   "What your team needs" (`agents.loginsTeam`) and "What it can reach"
   (`agents.reach`, read-only; its footer opens Apps on that agent, where
   who can use each app is changed or the app removed) are on the phone too.
-- **Step-in cards** (`approval.stepIn`): "<Agent> needs you in its browser:
-  <reason>". With a Mac that has `stepIn.phone`, **Step in** opens the
-  sign-in screen (`app/signin.tsx`, `stepIn=1`) on the agent's own tab: the
-  Mac holds it so the agent can't use it, its window stays parked there, and
-  the page shows here, driven by touch, on the card's site and the sign-in
-  providers only. The top button is **Hand back**; leaving the screen hands
-  back too, so the agent is always woken (with where the page ended up,
-  never what was typed). While any device is in it the card offers nothing
-  and names where ("Sam's iPhone is in its browser"). An older Mac: Not now
-  only, and "Step in on your Mac".
+- **Retired Step-in cards** (`approval.stepIn`): Step in went with the agents' own
+  browser. An old stored card arrives closed and is drawn as one muted line,
+  "This sign-in used the old browser; ask again" (`STEP_IN_RETIRED_LINE`),
+  with nothing to answer.
 - **Secret cards** (`SecretCard`): masked fields straight to the Mac's
   Keychain via `agents.saveSecret`. Only over HTTPS on Tailscale, and only on
   a socket where the Mac proved the pinned identity (refused on the
@@ -822,8 +832,14 @@ request, the diff and the photo viewer push over them. At
   has no words of the agent's), leaving out the input box, the spinner and
   "esc to interrupt", shortcut hints, tool output and boxes. **Show
   terminal** opens the raw screen in a sideways-scrolling well with a fading
-  right edge. You can type to it, start a new task or take a preview
-  screenshot (a private blob, never a public link).
+  right edge. You can type to it or start a new task. A project's site has a
+  **Preview** row on its own card (`components/ProjectPreview.tsx`): "Show the site"
+  takes a picture on the Mac (`preview.screenshot`, a private blob, never a public
+  link) and shows it right there at Phone or Desktop width, with when it was taken and a
+  refresh beside the toggle; tapping it opens the full-size viewer. The last picture per
+  project and width is kept for the session (`lib/previewShots.ts`), so coming back shows it
+  at once. It needs the site running on the Mac; if it isn't, the card says so and what to
+  do. `pnpm qa:web --phases project-preview` captures it.
 - **Connection screen.** Every layer of the link (below).
 - **Settings.** The paired Mac; Accounts & usage (the Usage card, Without
   asking, Logins, Bring agents in); New agents start on; Notifications, Quiet
@@ -1182,6 +1198,13 @@ The phone can start work as well as answer it. Each piece is gated by
   the draft is what the live words left, and Undo puts them back. Send while
   listening waits for them (capped) and then sends. No model yet
   (`preparing`), a failure or an older computer: today's words stand.
+  **Your words** (`dictation.words`, `dictation.removeWord`; `components/DictationWordsSetting.tsx`,
+  Settings → Dictation words): the list the computer keeps for Whisper and the names pass
+  (Settings → Agents → Dictation there, `dictation-words.json`), typed ones first, then ones
+  learned from fixes with what each was heard as. Read-only on the phone, plus **Remove**
+  (audited on the computer; a removed word is never learned again). Adding stays on the
+  computer. Shown only when the computer serves it and the list isn't empty.
+  `pnpm qa:web --phases dictation-words` captures it.
   **On iOS 26 and later "on the phone" is SpeechAnalyzer** with
   SpeechTranscriber (`modules/speech-analyzer`, a local Expo module;
   `lib/speechAnalyzer.ts` puts it in front of expo-speech-recognition with
@@ -1237,19 +1260,11 @@ The phone can start work as well as answer it. Each piece is gated by
   message.wav" and deleted from the phone once sent; a failed upload sends
   the words and says so. Otherwise nothing is written to a file. No audio
   ever goes anywhere but the paired Mac.
-- **Listen** (`lib/readAloud.ts`). Hold an agent's reply → **Listen**: the
-  phone's own voice reads it (expo-speech: AVSpeechSynthesizer, Android's
-  TextToSpeech), never a service. It reads the reply as it would be said
-  (`speakable`: markdown's marks gone, a code block as "Code.", a bare link
-  as "a link to example.com"), in pieces of at most 4,000 characters cut at
-  sentence ends. One reply at a time; another stops the first. A bar over
-  the composer ("Reading aloud", `BAR_ORDER`'s `reading`) pauses and carries
-  on with a tap (iOS; Android's engine can only stop) and stops with its ✕;
-  leaving the chat or the app stops it. **Silent mode:** on iOS it plays in
-  the app's own audio session, set to `soloAmbient` before every reading
-  (dictation leaves it set for recording), so the Ring/Silent switch mutes
-  it as it mutes a game, and the bar says so. Android has no silent switch
-  for media and plays at media volume, which its bar says instead.
+- **Listen was cut in 1.1.1.** Holding a reply no longer offers it, and the
+  "Reading aloud" bar is gone: it often didn't play and the phone's built-in
+  voice sounded robotic. `lib/readAloud.ts` stays only as Talk's voice
+  (`speakable`, pieces at sentence ends, `soloAmbient` so the Silent switch
+  mutes it).
 - **Talk** (`app/talk.tsx`, the loop in `lib/talk.ts`). A hands-free
   conversation with one agent: the waveform button in any chat's header
   (the Chief's too, and on the Agents tab's embedded chat), or Home Screen →
@@ -1260,7 +1275,7 @@ The phone can start work as well as answer it. Each piece is gated by
   hearing now), and End. Nothing new underneath: listening is dictation's
   recognizer (`useDictation`, held, so its own 3 s silence stop never ends
   your turn), sending is `send` (the outbox while the Mac is away, and the
-  screen says so), speaking is Listen's voice (`readAloud`).
+  screen says so), speaking is the phone's own voice (`readAloud`).
   **The loop** is a pure reducer (`talkReducer`): listening → countdown →
   sending → waiting → speaking → listening, until End or leaving. After you
   speak, 1.2 s of quiet (`TALK_SILENCE_MS`) starts a visible countdown of
@@ -1325,7 +1340,9 @@ The phone can start work as well as answer it. Each piece is gated by
   listing `agents.effort`; **How much it does on its own** ("Same as team"
   and the four levels, `agents.setAgentIndependence`; going past the team's
   level asks first, with what it then does and what still asks); **Usage**,
-  the team's mode read-only (there is no per-agent budget; `agents.usagePlan`)
+  the team's mode read-only (`agents.usagePlan`; a per-agent routines
+  cap exists, in tokens this week, but is set on the desk or by the Chief:
+  the phone gets `routineCap` with the agent and has no control for it yet)
   and a tap to the usage sheet; and **More about** the agent. Model and
   effort apply from its next message and the Mac writes one quiet line in
   the chat ("Now on Opus · High from its next message"). While a turn runs,
@@ -1478,6 +1495,23 @@ latency, last seen, likely causes from the last status); Mac awake
 server answered, since silence looks the same either way); Claude Code
 installed and signed in (a `signed_out` turn makes it a problem whatever the
 check says); each agent's capabilities; this device.
+
+**The chat on screen reads first.** Reads queue past six at once
+(`lib/reads.ts`); a chat's page (`loadLatest`, `loadOlder`) goes ahead of the
+reads waiting, so a slow Mac never makes the open chat wait behind background
+reads. Changes never queue at all. Chats only read ahead (Catch up's cards, a
+row's or a room's "Needs your OK"; `loadLatest(id, AHEAD)`) go last: only when
+no other read waits, at most two at once (`BACKGROUND_SLOTS`), and a screen
+that asks for one meanwhile moves it up. Over the relay replies arrive one
+after another, and ten 40 KB pages read ahead as soon as the agents list
+landed held missions, rooms and team setup 2.4-2.6 s behind them (21 Nov).
+
+**Timings in the trail** (`lib/readTimings.ts`). After each welcome the link's
+trail (sent to the Mac with the next hello, and in its log as "phone connected
+… trail") also says when the snapshot and "caught up" came, how long the first
+ten reads took and when they were asked, and any read over a second:
+`read agents.conversations answered in 250ms, 300ms after welcome`. A "stuck"
+moment on the phone then carries its own numbers.
 
 **The connection bar** (`ConnectionBar` in `components/ConnectionPill.tsx`,
 worded by `linkBar` in `lib/connection.ts`). Screens say nothing while all is
@@ -1675,7 +1709,7 @@ Worker in `services/push-relay`, which holds the APNs/FCM key. The Mac sends
 only an opaque device handle, a kind (`needs_you`, `finished`, `message`), the
 agent's random id and the badge; the words are fixed in the Worker. An alert
 the desk would post (`agents::notify`, which already applies mute, on-screen
-and coalescing) is pushed to each phone not in front. It's for official builds
+and coalescing) is pushed to each phone not in front. A socket counts as in front only while the phone keeps talking on it: the phone pings every 15 s, and one silent for 45 s (`FOREGROUND_STALE_MS`) is treated as away, since over the relay nothing tells the Mac a suspended phone's channel is dead. It's for official builds
 only (a self-built app has no push entitlement), switched on in Settings →
 Phone, and **live** since 12 Nov 2026 for iPhone (`links.pushRelay` in
 brand.json, from Mac 1.0.6). Android has no FCM yet. Design, threat model and
@@ -1729,7 +1763,7 @@ as a local notification with the card's words. A card the Mac marked
 low-risk (`approval.risk: 'low'`) whose whole content fits and has a plain
 pair of answers gets them as buttons (Deny · Allow, or its own words: Stop here · Go ahead, Not now ·
 Check again, Ignore · Save to memory); everything else gets **Review**,
-which opens it in full: keys, logins, a session's question, step-in,
+which opens it in full: keys, logins, a session's question,
 three-way and import cards always, anything risky or unclassified
 (`approval.risk`, decided on the Mac; never re-derived from the words), and
 any card where something was redacted. Rules:
@@ -1871,8 +1905,8 @@ build row says to unlock it rather than waiting silently.
   fake recognizer (streaming, Stop, Send, ×, silence, errors, the fallback,
   Android 12) and holding it for a voice message (let go, slide away, the
   recording only when asked for); `waveform.node.test.ts` the level→bar
-  mapping and easing; `readAloud.test.ts` Listen (what's said, pieces,
-  pause, stop, a stopped reading's late callbacks); `siri.node.test.ts` and
+  mapping and easing; `readAloud.test.ts` Talk's voice (what's said, pieces,
+  pause, stop, a stopped reading's late callbacks; no Listen in the menu); `siri.node.test.ts` and
   `liveActivity.test.ts` what Siri sends and what the Lock Screen may show;
   `voiceBuild.node.test.ts` the app config for both.
   `talk.test.ts` Talk's loop (round trip, countdown, Cancel, Send now, a
@@ -1909,8 +1943,7 @@ paused routines, long chats, an import an hour in), live and offline, and
 what agents are doing (`--live-work`: QA 2 five minutes into a Cypress run
 with its output open, Finance gone quiet with "Check on it" answered, a
 finished Cypress step with its time, counts and output), and the states the
-others miss (`--probe`: fifty agents, a very long name, a step-in card with
-only Not now, a card answered on the desk while open here, an agent deleted
+others miss (`--probe`: fifty agents, a very long name, an old step-in card as one muted line, a card answered on the desk while open here, an agent deleted
 on the desk while its card is open, three Claude accounts with one out of
 usage and one signed out, Runs on, quiet hours, and a turn cut off by the Mac
 restarting). Out: `mobile/qa-shots/` (PNGs and

@@ -31,7 +31,7 @@ import { FooterRowIcon, type FooterRowStatus } from '../workspace/FooterRowIcon'
 import { useUsageAccounts } from './useUsageAccounts';
 import { useUsageInventory } from './AgentsUsage';
 import { UsedBar } from './UsageStack';
-import { useAgentsSelector } from '../../lib/agentsStore';
+import { useAgentsSelector, useAgentsShape } from '../../lib/agentsStore';
 import type { Agent, AgentEngine, EngineInfo } from '../../lib/agents';
 import {
   onSwitcherRequest,
@@ -41,7 +41,7 @@ import {
 } from '../../lib/agentAccounts';
 import { usageGlance, type UsageGlance } from '../../lib/agentsUsage';
 import { HOST_COMPUTER } from '../../lib/computer';
-import { glanceUsed } from '../../../packages/companion-protocol/src/usageGlance';
+import { glanceSession, glanceUsed } from '../../../packages/companion-protocol/src/usageGlance';
 import {
   ranOnName,
   type WorkingLine,
@@ -76,7 +76,6 @@ export function rowPill(line: WorkingLine): StatusTone | null {
 }
 
 const selectEngines = (s: { engines: EngineInfo[] }) => s.engines;
-const selectAgents = (s: { agents: Agent[] }) => s.agents;
 
 /**
  * The engines worth a line: installed ones that agents run on, or that have
@@ -105,7 +104,8 @@ export function pinsOf(agents: Agent[]) {
 export function useUsageGlance({ look }: { look: boolean }) {
   const { accounts, attempt, remove, reload } = useUsageAccounts();
   const engines = useAgentsSelector(selectEngines);
-  const agents = useAgentsSelector(selectAgents);
+  // Engines, accounts and names: not a working agent's every step.
+  const agents = useAgentsShape();
   const { inventory, now, reload: reloadInventory } = useUsageInventory({ glance: !look });
   const all = useMemo(() => accounts ?? [], [accounts]);
   const glance = useMemo(
@@ -139,8 +139,11 @@ export function AccountSwitcher({
   collapsed,
   open = false,
   onOpen,
+  line = false,
 }: {
   collapsed: boolean;
+  /** The foot's one line: a short bar, then "28% · refills in 1d", no icon (beside the gear). */
+  line?: boolean;
   /** The Usage view is what's showing. */
   open?: boolean;
   /** Show the Usage view. */
@@ -163,7 +166,16 @@ export function AccountSwitcher({
   const quiet = glance.unread && !words.needsYou;
   // Said as what is used, its bar filling with use (`glanceUsed`).
   const used = glanceUsed(glance);
-  const label = `Usage: ${used.detail}`;
+  // The 5-hour limit of the account in use, beside the week's total.
+  const session = glanceSession(glance);
+  const label = `Usage: ${[used.detail, session?.words].filter(Boolean).join('. ')}`;
+  const sessionPart = session && (
+    <span className="usage-glance__session" data-tone={session.tone}>
+      {' · '}
+      {session.short}
+    </span>
+  );
+  const asLine = line && !collapsed;
 
   const row = (
     <Button
@@ -171,7 +183,7 @@ export function AccountSwitcher({
       width="fill"
       className={`remote-indicator account-switcher__row usage-glance${
         collapsed ? ' remote-indicator--compact' : ''
-      }`}
+      }${asLine ? ' usage-glance--line' : ''}`}
       aria-label={`${label}. Show usage and accounts`}
       aria-current={open ? 'page' : undefined}
       data-testid="account-switcher"
@@ -179,18 +191,42 @@ export function AccountSwitcher({
       data-quiet={quiet || undefined}
       data-tone={used.tone}
       onClick={() => onOpen?.()}
-      leftIcon={<FooterRowIcon icon={<ActivityIcon size={14} />} status={glanceStatus(glance)} />}
+      leftIcon={
+        asLine ? undefined : (
+          <FooterRowIcon icon={<ActivityIcon size={14} />} status={glanceStatus(glance)} />
+        )
+      }
     >
-      {!collapsed && quiet && (
+      {asLine && (
+        <span className="usage-glance__body">
+          {quiet ? (
+            <span className="usage-glance__label">Usage</span>
+          ) : (
+            <>
+              <UsedBar used={used} />
+              <span className="usage-glance__headline">
+                <span className="usage-glance__figure">{used.figure.replace(/ used$/, '')}</span>
+                {sessionPart}
+                {/* With the 5-hour figure the line is full: the refill is in the tooltip. */}
+                {used.refill && !session && (
+                  <span className="usage-glance__count"> · {used.refill}</span>
+                )}
+              </span>
+            </>
+          )}
+        </span>
+      )}
+      {!collapsed && !asLine && quiet && (
         <span className="usage-glance__body">
           <span className="usage-glance__label">Usage</span>
         </span>
       )}
-      {!collapsed && !quiet && (
+      {!collapsed && !asLine && !quiet && (
         <span className="usage-glance__body">
           {/* "8% used · refills in 6d": the figure, then when it refills. */}
           <span className="usage-glance__headline">
             <span className="usage-glance__figure">{used.figure}</span>
+            {sessionPart}
             {used.refill && <span className="usage-glance__count"> · {used.refill}</span>}
           </span>
           <UsedBar used={used} />

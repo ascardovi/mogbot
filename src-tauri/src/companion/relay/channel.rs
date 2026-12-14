@@ -10,6 +10,7 @@
 
 use futures_util::{Sink, Stream};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -23,17 +24,19 @@ use super::super::server::{self, Peer};
 use super::super::Companion;
 use super::crypto::{self, MacChannel};
 use super::http::{Http, HttpBody, HttpRequest};
+use super::session::{self, Session, Taken};
 
 /// The phone has this long to send its hello once the relay opened the channel.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 /// Messages queued between the channel and the socket handler, each way.
 const QUEUE: usize = 64;
-/// The relay drops a payload past this (docs/relay.md, 256 KiB).
-pub const MAX_PAYLOAD: usize = 256 * 1024;
+/// The relay drops a payload past this (docs/relay.md, just under 1 MiB).
+pub const MAX_PAYLOAD: usize = 1024 * 1024 - 64;
 /// Bytes from the phone waiting for this channel to take them. Past it the
 /// channel is closed as stuck (`client`), so a phone that sends faster than
 /// it's served holds at most this much of the Mac's memory, not its queue's
-/// 256 payloads of 256 KiB each.
+/// 256 payloads of 256 KiB each. The phone's requests a channel holds for its
+/// handler (while that waits on acks) are capped by it too, besides 1,024 frames.
 pub const MAX_QUEUED_BYTES: usize = 16 * 1024 * 1024;
 /// A channel that never became an authenticated socket (HTTP only, or
 /// nothing at all after the handshake) closes after this long with no
@@ -123,12 +126,14 @@ async fn seal_out(keys: &mut MacChannel, ch: u32, out: &mpsc::Sender<Out>, plain
         return false;
     };
     if sealed.len() + 4 > MAX_PAYLOAD {
-        // The relay will close the phone's socket for this (1009): said here,
-        // so the reason is findable.
+        // The relay would close the phone's socket for this (1009), and the
+        // phone would ask for the same thing again: never sent. Frames are
+        // fitted before this (`fit`), so this is the last guard.
         tracing::warn!(
             bytes = sealed.len(),
-            "[Relay] a frame for the phone is over the relay's payload limit"
+            "[Relay] a frame for the phone is over the relay's payload limit and was not sent"
         );
+        return true;
     }
     out.send(Out::Payload(ch, sealed)).await.is_ok()
 }
@@ -182,38 +187,132 @@ async fn serve(
         tracing::debug!("[Relay] a channel opened with something that isn't a hello");
         return;
     };
+    // A phone coming back to a session it had: its handler and what it was
+    // owed are taken over before the answer goes, so a frame can't be lost
+    // between its old socket and this one.
+    let proof = keys.proof.clone();
+    let back = match (&proof, keys.sessions) {
+        (Some(proof), true) => session::claim(&keys.phone_e, proof).await,
+        _ => None,
+    };
     if out.send(Out::Payload(ch, answer)).await.is_err() {
         return;
     }
 
     let (plain_tx, mut plain_rx) = mpsc::channel::<String>(QUEUE);
     let mut http = port.map(|p| Http::new(p, ch, plain_tx.clone()));
-    // The socket handler, once a protocol frame arrives.
+    // The socket handler, once a protocol frame arrives (or already running,
+    // for a session coming back).
     let mut to_handler: Option<mpsc::Sender<Message>> = None;
     let (from_tx, mut from_handler) = mpsc::channel::<Message>(QUEUE);
     let mut from_tx = Some(from_tx);
-    let mut heard = Instant::now();
     let mut authed = false;
+    let mut sess: Option<Session> = None;
+    let mut replay: Vec<String> = Vec::new();
+    let mut resumed = false;
+    if let (Some(back), Some(proof)) = (back, &proof) {
+        let mut session = back.session;
+        session.rekey(keys.resume, proof.k);
+        replay = session.replay(proof.rx);
+        to_handler = back.to_handler;
+        from_handler = back.from_handler;
+        from_tx = None;
+        authed = back.authed;
+        resumed = true;
+        sess = Some(session);
+    } else if keys.sessions {
+        sess = Session::new(keys.resume);
+    }
+    let mut yield_rx = sess.as_ref().map(|s| session::go_live(s));
+    if let Some(s) = &sess {
+        if !seal_out(&mut keys, ch, out, s.sess(resumed).as_bytes()).await {
+            session::forget(&s.sid);
+            return;
+        }
+        for frame in &replay {
+            if !seal_out(&mut keys, ch, out, frame.as_bytes()).await {
+                session::forget(&s.sid);
+                return;
+            }
+        }
+        if resumed && authed && out.send(Out::Authed(ch, generation)).await.is_err() {
+            session::forget(&s.sid);
+            return;
+        }
+        if resumed {
+            tracing::info!(
+                ch,
+                replayed = replay.len(),
+                "[Relay] a phone came back to its session"
+            );
+        }
+    }
+    let mut heard = Instant::now();
     let mut idle_check = tokio::time::interval(IDLE / 3);
+    // The phone's requests the handler hasn't taken yet. The handler may be
+    // waiting on this loop (its replay), so the loop never waits on it: a
+    // frame goes in with try_send, and the rest wait here, bounded.
+    let mut to_pending: VecDeque<Message> = VecDeque::new();
+    // Since when the session has been full with no ack: a phone that never
+    // acks ends after IDLE.
+    let mut full_since: Option<Instant> = None;
 
-    loop {
+    let end = 'serve: loop {
+        // The handler is only listened to while the phone has room for more:
+        // a long replay waits for acks (a round trip) instead of overrunning
+        // the unacked limit and ending the session. Without a session
+        // (an older phone) there is no limit to wait on.
+        let room = sess.as_ref().is_none_or(Session::has_room);
+        if room {
+            full_since = None;
+        } else if full_since.is_none() {
+            full_since = Some(Instant::now());
+        }
+        let waiter = if to_pending.is_empty() {
+            None
+        } else {
+            to_handler.clone()
+        };
         tokio::select! {
             _ = idle_check.tick() => {
                 let busy = http.as_mut().map_or(0, Http::in_flight) > 0;
                 if to_handler.is_none() && !busy && heard.elapsed() >= IDLE {
                     tracing::debug!("[Relay] a channel with nothing going on closed");
-                    return;
+                    break 'serve End::Done;
+                }
+                // Full, and no ack in all that time: the phone is gone.
+                if full_since.is_some_and(|t| t.elapsed() >= IDLE) {
+                    tracing::warn!("[Relay] a phone stopped acking; ending its session");
+                    break 'serve End::Done;
                 }
             }
+            // The handler has room again for what the phone sent.
+            _ = async {
+                match waiter {
+                    Some(t) => { let _ = t.reserve().await; }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                if !flush_to_handler(&to_handler, &mut to_pending) {
+                    break 'serve End::Done;
+                }
+            }
+            // The same phone is back on a new socket already: this one is dead.
+            Some(()) = async {
+                match yield_rx.as_mut() {
+                    Some(r) => r.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => break 'serve End::Park,
             payload = inbound.recv() => {
                 // None: the relay closed it, or the link went.
-                let Some(payload) = payload else { return };
+                let Some(payload) = payload else { break 'serve End::Park };
                 heard = Instant::now();
                 let Some(plain) = keys.incoming.open(&payload) else {
                     tracing::debug!("[Relay] a payload didn't open; closing the channel");
-                    return;
+                    break 'serve End::Done;
                 };
-                let Ok(text) = String::from_utf8(plain) else { return };
+                let Ok(text) = String::from_utf8(plain) else { break 'serve End::Done };
                 let kind = serde_json::from_str::<Value>(&text)
                     .ok()
                     .and_then(|v| v.get("t").and_then(Value::as_str).map(str::to_string));
@@ -222,7 +321,7 @@ async fn serve(
                         let (Some(http), Ok(req)) = (http.as_mut(), serde_json::from_str::<HttpRequest>(&text)) else { continue };
                         if let Some(answer) = http.start(req) {
                             if !seal_out(&mut keys, ch, out, answer.as_bytes()).await {
-                                return;
+                                break 'serve End::Done;
                             }
                         }
                     }
@@ -231,8 +330,34 @@ async fn serve(
                         http.body(piece).await;
                     }
                     _ => {
+                        // On a session the protocol frames are numbered.
+                        let unacked_before = sess.as_ref().map_or(0, Session::unacked_len);
+                        let text = match sess.as_mut() {
+                            None => text,
+                            Some(s) => match s.take(&text) {
+                                Taken::Frame(d, due) => {
+                                    if s.unacked_len() < unacked_before {
+                                        full_since = None;
+                                    }
+                                    if due && !seal_out(&mut keys, ch, out, s.ack().as_bytes()).await {
+                                        break 'serve End::Done;
+                                    }
+                                    d
+                                }
+                                Taken::Nothing => {
+                                    if s.unacked_len() < unacked_before {
+                                        full_since = None;
+                                    }
+                                    continue;
+                                }
+                                Taken::Broken => {
+                                    tracing::debug!("[Relay] a session frame was out of order; closing");
+                                    break 'serve End::Done;
+                                }
+                            },
+                        };
                         if to_handler.is_none() {
-                            let Some(tx) = from_tx.take() else { return };
+                            let Some(tx) = from_tx.take() else { break 'serve End::Done };
                             let (in_tx, in_rx) = mpsc::channel::<Message>(QUEUE);
                             let adapter = Adapter { rx: in_rx, tx: PollSender::new(tx) };
                             let peer = Peer {
@@ -243,28 +368,51 @@ async fn serve(
                             tokio::spawn(server::serve_socket_as(c.clone(), adapter, peer));
                             to_handler = Some(in_tx);
                         }
-                        let Some(tx) = &to_handler else { return };
-                        if tx.send(Message::Text(text)).await.is_err() {
+                        let pending_bytes: usize = to_pending
+                            .iter()
+                            .map(|m| if let Message::Text(t) = m { t.len() } else { 0 })
+                            .sum();
+                        if to_pending.len() >= QUEUE * 16
+                            || pending_bytes + text.len() > MAX_QUEUED_BYTES
+                        {
+                            tracing::warn!("[Relay] a phone's requests piled up unread; closing");
+                            break 'serve End::Done;
+                        }
+                        to_pending.push_back(Message::Text(text));
+                        if !flush_to_handler(&to_handler, &mut to_pending) {
                             // The handler has finished with this phone.
-                            return;
+                            break 'serve End::Done;
                         }
                     }
                 }
             }
-            msg = from_handler.recv() => match msg {
+            msg = from_handler.recv(), if room => match msg {
                 Some(Message::Text(text)) => {
+                    // Over the relay's limit, a frame is trimmed first (`fit`).
+                    let Some(text) = super::fit::fit(text) else { continue };
                     let welcome = !authed && is_welcome(&text);
-                    if !seal_out(&mut keys, ch, out, text.as_bytes()).await {
-                        return;
+                    let framed = match sess.as_mut() {
+                        None => text,
+                        Some(s) => match s.wrap(&text) {
+                            Some(f) => f,
+                            // Not reached while the loop listens only with room.
+                            None => {
+                                tracing::warn!("[Relay] no room to number a frame; ending its session");
+                                break 'serve End::Done;
+                            }
+                        },
+                    };
+                    if !seal_out(&mut keys, ch, out, framed.as_bytes()).await {
+                        break 'serve End::Done;
                     }
                     if welcome {
                         authed = true;
                         if out.send(Out::Authed(ch, generation)).await.is_err() {
-                            return;
+                            break 'serve End::Done;
                         }
                     }
                 }
-                Some(Message::Close(_)) | None => return,
+                Some(Message::Close(_)) | None => break 'serve End::Done,
                 // A WebSocket ping is for proxies on a socket's path; the
                 // relay link has its own keep-alive.
                 Some(_) => {}
@@ -272,9 +420,55 @@ async fn serve(
             Some(text) = plain_rx.recv() => {
                 heard = Instant::now();
                 if !seal_out(&mut keys, ch, out, text.as_bytes()).await {
-                    return;
+                    break 'serve End::Done;
                 }
             }
         }
+    };
+
+    // The phone's socket went, not the phone: keep its handler for it.
+    match sess {
+        // Frames the phone sent that its handler hadn't taken are already
+        // acked to it, so a session can't be parked without them.
+        Some(s) if matches!(end, End::Park) && !to_pending.is_empty() => {
+            tracing::info!(
+                "[Relay] a socket went with requests unread by the handler; the session ends"
+            );
+            session::forget(&s.sid);
+        }
+        Some(s) if matches!(end, End::Park) && to_handler.is_some() => {
+            session::park(s, to_handler, from_handler, authed);
+        }
+        Some(s) => session::forget(&s.sid),
+        None => {}
     }
+}
+
+/// Hands the handler what it will take now, in order; false when it has gone.
+fn flush_to_handler(
+    to_handler: &Option<mpsc::Sender<Message>>,
+    pending: &mut VecDeque<Message>,
+) -> bool {
+    let Some(tx) = to_handler else {
+        return pending.is_empty();
+    };
+    while let Some(m) = pending.pop_front() {
+        match tx.try_send(m) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(m)) => {
+                pending.push_front(m);
+                return true;
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => return false,
+        }
+    }
+    true
+}
+
+/// How a channel's loop ended.
+enum End {
+    /// Over: close the handler.
+    Done,
+    /// The socket went; the session may come back.
+    Park,
 }

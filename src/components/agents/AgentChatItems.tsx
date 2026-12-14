@@ -6,6 +6,7 @@
  */
 
 import { AgentDraftCard } from './AgentDraftCard';
+import { planScope, plainApprovalTitle } from '../../lib/approvalTitle';
 import { draftOf } from '../../lib/draftCard';
 import {
   memo,
@@ -17,13 +18,12 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { DraftProse, FinishedProse, GrowingProse, Prose } from './AgentProse';
+import { GrowingProse, Prose } from './AgentProse';
 import { useStreamIn } from './useStreamIn';
 import { TypingDots } from '../primitives/TypingDots';
-import { agentIn, getAgentsSnapshot, useAgentsSelector } from '../../lib/agentsStore';
+import { agentIn, useAgentsSelector } from '../../lib/agentsStore';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
-  CheckIcon,
   ChevronRightIcon,
   CommentIcon,
   CopyIcon,
@@ -36,13 +36,14 @@ import {
   RoutineIcon,
   MoreHorizontalIcon,
   PinIcon,
+  ReplyIcon,
   SettingsSlidersIcon,
   ShieldCheckIcon,
   WarningIcon,
 } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { approvalKey } from './approvalKeys';
-import { Dropdown, DropdownItem } from '../primitives/Dropdown';
+import { Dropdown, DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { IconButton } from '../primitives/IconButton';
 import { TextButton } from '../primitives/TextButton';
 import { TextField } from '../primitives/TextField';
@@ -51,13 +52,28 @@ import { ComposerAttachments, MessageAttachments } from './AgentAttachments';
 import { LocalLinks } from './AgentLocalLinks';
 import type { DraftAttachment } from './useComposerAttachments';
 import { MentionText } from './AgentMentions';
-import { GoBackContextMenu, GoBackMenu, type GoBackAction, type GoBackState } from './AgentGoBack';
+import { canReplyTo } from '../../lib/replyTo';
+import { ReplyPill, useReply } from './ReplyContext';
+import {
+  GO_BACK_ICONS_SM,
+  GO_BACK_ORDER,
+  GoBackContextMenu,
+  type GoBackAction,
+  type GoBackState,
+} from './AgentGoBack';
+import { GO_BACK_LABELS, goBackBlocked } from '../../../packages/companion-protocol/src/rewind';
 import { AgentPeerStatus } from './AgentPeerStatus';
 import { SecretCard } from './AgentSecretCard';
 import { LoginCard } from './AgentLoginCard';
-import { StepInCard } from './AgentStepIn';
 import { CrossoverCard } from './AgentCrossoverCard';
-import { checkInHead } from '../../../packages/companion-protocol/src/cardWords';
+import {
+  answeredWords,
+  cantAlwaysAllow,
+} from '../../../packages/companion-protocol/src/answeredFrom';
+import {
+  checkInHead,
+  STEP_IN_RETIRED_LINE,
+} from '../../../packages/companion-protocol/src/cardWords';
 import { viaLabel } from '../../../packages/companion-protocol/src/model';
 import { AgentSettingsChange } from './AgentSettingsChange';
 import { AgentSkillCardBody } from './AgentSkills';
@@ -90,6 +106,7 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useHeightReveal } from './useAgentMotion';
 import { useCardGuard } from './useCardGuard';
 import { useProseLinks } from './useProseLinks';
+import { ProseImages, useProsePaths } from './useProsePaths';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import {
   connectorTextParts,
@@ -127,50 +144,14 @@ interface Arrival {
 }
 
 /**
- * Copy and the time, on hover or keyboard focus. They keep their space, so
- * nothing shifts under the pointer; the exact time is the time's tooltip.
- * Copy isn't a Tab stop (a long chat would put dozens between you and the
- * composer): a clicked message takes focus, and ⌘C copies it (`copyOnKey`).
+ * The time under a message, on hover or keyboard focus, keeping its space so
+ * nothing shifts under the pointer; the exact time is its tooltip. Copy and
+ * the rest are in the message's ⋯ (`MessageMenu`), and ⌘C copies a focused
+ * message (`copyOnKey`).
  */
-function MessageActions({
-  text,
-  ts,
-  onRemember,
-  more,
-}: {
-  text: string;
-  ts: number;
-  /** "Remember this": offered on messages with words in them. */
-  onRemember?: () => void;
-  /** Your own message's Edit, Fork and Rewind (`AgentGoBack`). */
-  more?: ReactNode;
-}) {
-  const { copy, isCopied } = useCopyToClipboard();
+function MessageActions({ ts }: { ts: number }) {
   return (
     <div className="agent-message__actions">
-      {text && (
-        <IconButton
-          tabIndex={-1}
-          variant="ghost"
-          size="compact"
-          icon={isCopied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-          onClick={() => void copy(text)}
-          aria-label={isCopied ? 'Copied' : 'Copy message'}
-          title={isCopied ? 'Copied' : 'Copy'}
-        />
-      )}
-      {text && onRemember && (
-        <IconButton
-          tabIndex={-1}
-          variant="ghost"
-          size="compact"
-          icon={<PinIcon size={12} />}
-          onClick={onRemember}
-          aria-label="Remember this"
-          title="Remember this"
-        />
-      )}
-      {more}
       <time
         className="agent-message__time"
         dateTime={new Date(ts).toISOString()}
@@ -183,12 +164,108 @@ function MessageActions({
 }
 
 /**
+ * The one hover control (spec-message-hover.md): a quiet ⋯ beside the bubble,
+ * level with its first line, on the outside edge (left of yours, right of the
+ * agent's). It opens the message's menu beside it, in words: Copy, Reply,
+ * Edit and resend, Fork from here, Rewind to here, Remember this, each only
+ * where it applies. Open, the ⋯ only brightens: no circle, no box. A Tab stop
+ * (Enter opens, Esc closes and gives focus back); the same rows are on a
+ * right-click of your own message.
+ */
+function MessageMenu({
+  side,
+  text,
+  onReply,
+  onRemember,
+  goBack,
+}: {
+  side: 'user' | 'agent';
+  text: string;
+  onReply?: () => void;
+  onRemember?: () => void;
+  goBack?: { state: GoBackState; onPick: (action: GoBackAction) => void };
+}) {
+  const { copy } = useCopyToClipboard();
+  const reason = goBack ? goBackBlocked('rewind', goBack.state) : null;
+  if (!text && !onReply && !goBack) return null;
+  return (
+    <div className="agent-message__tools" data-side={side}>
+      <Dropdown
+        align={side === 'user' ? 'right' : 'left'}
+        side={side === 'user' ? 'left' : 'right'}
+        portal
+        quietOpen
+        boundary=".agent-chat"
+        menuClassName="agent-message__menu"
+        trigger={(p) => (
+          <IconButton
+            {...p}
+            tabIndex={0}
+            variant="ghost"
+            size="compact"
+            className="agent-message__more"
+            icon={<MoreHorizontalIcon size={16} />}
+            aria-label="Message actions"
+            title="More"
+          />
+        )}
+      >
+        {text && (
+          <DropdownItem icon={<CopyIcon size={12} />} onSelect={() => void copy(text)}>
+            Copy
+          </DropdownItem>
+        )}
+        {onReply && (
+          <DropdownItem icon={<ReplyIcon size={12} />} onSelect={onReply}>
+            Reply
+          </DropdownItem>
+        )}
+        {goBack && (
+          <>
+            <DropdownDivider />
+            {GO_BACK_ORDER.map((action) => (
+              <DropdownItem
+                key={action}
+                icon={GO_BACK_ICONS_SM[action]}
+                disabled={goBackBlocked(action, goBack.state) !== null}
+                onSelect={() => goBack.onPick(action)}
+              >
+                {GO_BACK_LABELS[action]}
+              </DropdownItem>
+            ))}
+            {reason && <p className="agent-go-back__reason">{reason}</p>}
+          </>
+        )}
+        {text && onRemember && (
+          <>
+            <DropdownDivider />
+            <DropdownItem icon={<PinIcon size={12} />} onSelect={onRemember}>
+              Remember this
+            </DropdownItem>
+          </>
+        )}
+      </Dropdown>
+    </div>
+  );
+}
+
+/**
  * ⌘C on a focused message with nothing selected copies the whole message, as
  * its Copy button would.
  */
-function useCopyOnKey(textOf: string | (() => string)) {
+function useCopyOnKey(textOf: string | (() => string), onReply?: () => void) {
   const { copy } = useCopyToClipboard();
+  const reply = useReply();
   return (event: React.KeyboardEvent<HTMLElement>) => {
+    // R replies to the focused message; Esc drops the reply that is set.
+    if (event.target === event.currentTarget && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.key.toLowerCase() === 'r' && onReply) {
+        event.preventDefault();
+        onReply();
+        return;
+      }
+      if (event.key === 'Escape' && reply) reply.cancel();
+    }
     if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'c') return;
     const text = typeof textOf === 'function' ? textOf() : textOf;
     if (!text) return;
@@ -203,41 +280,48 @@ interface AgentBubbleProps extends Arrival {
   message: AgentMessage;
   /** Whose reply: local paths resolve against its home, shared files live there. */
   agent: Agent;
-  /** Still being written: the text grows in place and a caret marks its end. */
-  streaming?: boolean;
   /** "Remember this", with this message. */
   onRemember?: (message: AgentMessage) => void;
   /** One of the Chief's scripted lines: it types itself out when first seen (`useStreamIn`). */
   scripted?: boolean;
 }
 
-/** The reply an agent is writing, as it is now: read from the store, not passed down. */
-const draftTextOf = (agentId: string) =>
-  getAgentsSnapshot().drafts[agentId]?.text.trimStart() ?? '';
-
 /** A reply in prose, and any files the agent shared with it (`share_file`). */
 export const AgentBubble = memo(function AgentBubble({
   message,
   agent,
   arrived,
-  streaming,
   onRemember,
   scripted,
 }: AgentBubbleProps) {
   const onClick = useProseLinks(agent.id);
-  const streamIn = useStreamIn(message.id, message.text, message.ts, !!scripted && !streaming);
+  const streamIn = useStreamIn(message.id, message.text, message.ts, !!scripted);
   // Blocks (`show`) draw in place of the text, which is their plain version.
-  const blocks = streaming ? null : readBlocks(message);
+  const blocks = readBlocks(message);
+  // Paths in the finished reply: images drawn under it, the rest marked.
+  const proseRef = useRef<HTMLDivElement>(null);
+  const pathImages = useProsePaths(
+    agent.id,
+    proseRef,
+    streamIn.phase === 'done' && !blocks ? message.text : ''
+  );
   const attachments = attachmentsOutsideBlocks(message.attachments, blocks);
-  const actions = !streaming && (
-    <MessageActions
+  // Files it shared, or images its words name: under the reply, actions beside.
+  const pictures = attachments.length > 0 || pathImages.length > 0;
+  const replies = useReply();
+  const onReply = replies && canReplyTo(message) ? () => replies.reply(message) : undefined;
+  const actions = <MessageActions ts={message.ts} />;
+  // The ⋯ beside the bubble, on its outside edge.
+  const tools = (
+    <MessageMenu
+      side="agent"
       text={message.text}
-      ts={message.ts}
-      onRemember={onRemember && (() => onRemember(message))}
+      onReply={onReply}
+      onRemember={onRemember && message.text ? () => onRemember(message) : undefined}
     />
   );
   // Still being written: its words live in the store, not in this message.
-  const onKeyDown = useCopyOnKey(streaming ? () => draftTextOf(message.agentId) : message.text);
+  const onKeyDown = useCopyOnKey(message.text, onReply);
   if (streamIn.phase !== 'done') {
     return (
       <div
@@ -263,7 +347,8 @@ export const AgentBubble = memo(function AgentBubble({
       className="agent-chat__row agent-chat__row--agent"
       data-arrived={arrived || undefined}
       data-stopped={message.stopped || undefined}
-      data-attachments={attachments.length > 0 || undefined}
+      data-actions={!pictures || undefined}
+      data-attachments={pictures || undefined}
       data-local-links={(message.localLinks?.length ?? 0) > 0 || undefined}
       data-blocks={blocks ? true : undefined}
       data-work={message.work ? true : undefined}
@@ -274,26 +359,25 @@ export const AgentBubble = memo(function AgentBubble({
           <AgentBlocks messageId={message.id} agent={agent} set={blocks} />
         </div>
       ) : (
-        (streaming || message.text) && (
+        message.text && (
           <div
+            ref={proseRef}
             className="agent-bubble agent-bubble--agent agent-markdown"
-            data-streaming={streaming || undefined}
-            aria-busy={streaming || undefined}
             onClick={onClick}
           >
-            {streaming ? (
-              <DraftProse agentId={message.agentId} id={message.id} />
-            ) : (
-              <FinishedProse id={message.id} text={message.text} />
-            )}
+            <Prose text={message.text} />
+            {tools}
           </div>
         )
       )}
       {message.stopped && <span className="agent-bubble__stopped">Stopped</span>}
-      {!streaming && <LocalLinks message={message} />}
-      {attachments.length > 0 ? (
+      <LocalLinks message={message} />
+      {pictures ? (
         <div className="agent-chat__line agent-chat__line--agent">
-          <MessageAttachments agent={agent} attachments={attachments} side="agent" />
+          <ProseImages agentId={agent.id} images={pathImages} />
+          {attachments.length > 0 && (
+            <MessageAttachments agent={agent} attachments={attachments} side="agent" />
+          )}
           {actions}
         </div>
       ) : (
@@ -367,18 +451,26 @@ export const UserBubble = memo(function UserBubble({
   onGoBack,
 }: UserBubbleProps) {
   const attachments = message.attachments ?? [];
-  const actions = !failed && !sending && !tidying && (
-    <MessageActions
+  const replies = useReply();
+  const onReply =
+    replies && !failed && !sending && !tidying && canReplyTo(message)
+      ? () => replies.reply(message)
+      : undefined;
+  const actions = !failed && !sending && !tidying && <MessageActions ts={message.ts} />;
+  const tools = !failed && !sending && !tidying && (
+    <MessageMenu
+      side="user"
       text={message.text}
-      ts={message.ts}
+      onReply={onReply}
       onRemember={onRemember && (() => onRemember(message))}
-      more={
-        goBack &&
-        onGoBack && <GoBackMenu state={goBack} onPick={(action) => onGoBack(action, message)} />
+      goBack={
+        goBack && onGoBack
+          ? { state: goBack, onPick: (action) => onGoBack(action, message) }
+          : undefined
       }
     />
   );
-  const onKeyDown = useCopyOnKey(message.text);
+  const onKeyDown = useCopyOnKey(message.text, onReply);
   const bubble = (
     <div className="agent-bubble agent-bubble--user">
       {message.revises && <RevisesBar revises={message.revises} />}
@@ -428,13 +520,18 @@ export const UserBubble = memo(function UserBubble({
           <MessageAttachments agent={agent} attachments={attachments} />
         </div>
       )}
+      {message.replyTo && replies && (
+        <ReplyPill replyTo={message.replyTo} otherParty={agent.name} />
+      )}
       {(message.text || tidying) && (
         <div className="agent-chat__line">
           {actions}
+          {tools}
           {goBack && onGoBack && !failed && !sending && !tidying ? (
             <GoBackContextMenu
               state={goBack}
               text={message.text}
+              onReply={onReply}
               onPick={(action) => onGoBack(action, message)}
               onRemember={onRemember && (() => onRemember(message))}
             >
@@ -559,6 +656,7 @@ export const ErrorLine = memo(function ErrorLine({
       className="agent-chat__row agent-chat__row--agent agent-chat__row--card"
       data-limit={limited || undefined}
       data-failed={!limited || undefined}
+      data-actions
       data-arrived={arrived || undefined}
       data-work={message.work && agent ? true : undefined}
       data-message-ids={message.id}
@@ -642,7 +740,7 @@ export const ErrorLine = memo(function ErrorLine({
           )}
         </div>
       )}
-      <MessageActions text={message.text} ts={message.ts} />
+      <MessageActions ts={message.ts} />
       {message.work && agent && (
         <WorkTimeline
           work={message.work}
@@ -1044,7 +1142,7 @@ interface ApprovalCardProps extends Arrival {
     note?: string,
     /** On a session's question: the index of the option picked. */
     choice?: number
-  ) => Promise<void>;
+  ) => Promise<void | boolean>;
   /**
    * Team's compact form: field values clamp to two lines with "Show all",
    * and the outcome says what happens next.
@@ -1056,11 +1154,6 @@ interface ApprovalCardProps extends Arrival {
    * from how many the agent might still send.
    */
   series?: { index: number; total: number };
-  /**
-   * Drawn in its own agent's chat, where the Step in bar above the composer
-   * holds Show window and Hand back: a step-in card under way leaves them to it.
-   */
-  ownChat?: boolean;
 }
 
 /** "subject" → "Subject", "cc_list" → "Cc list". */
@@ -1136,6 +1229,8 @@ function outcomeText(approval: Approval, agentName: string, compact: boolean): R
   if (approval.choice && approval.status !== 'expired') {
     return `${STATUS_LABEL[approval.status as 'allowed' | 'denied']} · ${approval.choice}`;
   }
+  const from = answeredWords(approval.status, approval.answeredFrom);
+  if (from) return from;
   const label = STATUS_LABEL[approval.status as keyof typeof STATUS_LABEL];
   if (compact && approval.status === 'allowed') return `${label} · ${agentName} is carrying on`;
   return label;
@@ -1173,7 +1268,6 @@ const ApprovalCardBody = memo(function ApprovalCard({
   arrived,
   compact = false,
   series,
-  ownChat = false,
 }: ApprovalCardProps) {
   const approval = message.approval;
   const [busy, setBusy] = useState(false);
@@ -1213,15 +1307,16 @@ const ApprovalCardBody = memo(function ApprovalCard({
       </div>
     );
   }
-  // "Needs you in its browser": Step in / Not now, then Hand back.
+  // A retired "needs you in its browser" card (Step in is gone): one quiet line.
   if (approval.stepIn) {
     return (
-      <StepInCard
-        message={message}
-        onAnswer={(id, allow) => onAnswer(id, allow)}
-        arrived={arrived}
-        barShown={ownChat}
-      />
+      <div
+        className="agent-note agent-note--expired"
+        data-arrived={arrived || undefined}
+        data-message-ids={message.id}
+      >
+        {STEP_IN_RETIRED_LINE}
+      </div>
     );
   }
   // "Carry on with Codex until then?": Wait, Just this time, Always.
@@ -1295,8 +1390,20 @@ const ApprovalCardBody = memo(function ApprovalCard({
   // to allow, so it offers Deny only.
   const plan = approval.plan ? readPlan(approval.plan) : null;
   const nothingToAllow = !!plan && plan.actions.length === 0;
+  // The Mac says this can't be always allowed: its sentence stands where the item was.
+  const noAlways = cantAlwaysAllow(approval);
   const pending = approval.status === 'pending';
   const fields = approvalFields(approval.tool, approval.input);
+  // A command the app can name says what happens in the title; its raw text is
+  // one click away behind Details.
+  const { title: shownTitle, plain: plainCommand } = plainApprovalTitle(approval);
+  const rawCommand =
+    typeof (approval.input as { command?: unknown } | undefined)?.command === 'string'
+      ? (approval.input as { command: string }).command
+      : approval.detail;
+  // One answer for a whole plan, said so: "Allow all 3".
+  const planCount = plan?.actions.length ?? 0;
+  const scope = plan && pending ? planScope(plan.actions.map((a) => a.kind)) : null;
   const answer = async (allow: boolean, always = false, why?: string) => {
     setBusy(true);
     try {
@@ -1311,10 +1418,13 @@ const ApprovalCardBody = memo(function ApprovalCard({
   const keys = pending && !noting && !compact && !skill;
   const onCardKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const which = approvalKey(event);
-    if (!which || busy) return;
-    if (which === 'allow' && (nothingToAllow || !armed)) return;
+    if (!which) return;
+    // The card's key even when it can't act yet (busy, not armed): left to
+    // bubble, A or D also opened the agent whose key that letter is.
     event.preventDefault();
     event.stopPropagation();
+    if (busy) return;
+    if (which === 'allow' && (nothingToAllow || !armed)) return;
     void answer(which === 'allow');
   };
   return (
@@ -1356,7 +1466,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
             <ShieldCheckIcon size={14} />
           )
         }
-        title={approval.title}
+        title={shownTitle}
         meta={
           gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
@@ -1365,20 +1475,22 @@ const ApprovalCardBody = memo(function ApprovalCard({
               : undefined
         }
         note={
-          pending && gate
-            ? 'It waits for you, and closes if the routine runs again first.'
-            : pending && skill
-              ? SKILL_OFFER_NOTE
-              : pending && paused && !plainDeny && !approval.settings && !approval.slackReply
-                ? 'It paused here for you. Allow it and it picks up where it left off.'
-                : approval.status === 'expired'
-                  ? approval.setAside
-                  : undefined
+          pending && approval.always && approval.alwaysNote
+            ? approval.alwaysNote
+            : pending && gate
+              ? 'It waits for you, and closes if the routine runs again first.'
+              : pending && skill
+                ? SKILL_OFFER_NOTE
+                : pending && paused && !plainDeny && !approval.settings && !approval.slackReply
+                  ? 'It paused here for you. Allow it and it picks up where it left off.'
+                  : approval.status === 'expired'
+                    ? approval.setAside
+                    : undefined
         }
         actions={
           pending && !noting ? (
             <>
-              {approval.always && !nothingToAllow && (
+              {approval.always && !nothingToAllow && !noAlways && (
                 <Tooltip content={describeScope(approval.always, agentName)}>
                   <TextButton
                     tabIndex={0}
@@ -1426,8 +1538,9 @@ const ApprovalCardBody = memo(function ApprovalCard({
                 variant={skill ? 'ghost' : 'secondary'}
                 className="agent-approval__deny"
                 disabled={busy}
+                data-deny
                 onClick={() => void answer(false)}
-                aria-keyshortcuts={keys ? 'D' : undefined}
+                aria-keyshortcuts={keys ? 'D Meta+Backspace' : undefined}
               >
                 {front
                   ? 'Not now'
@@ -1449,7 +1562,7 @@ const ApprovalCardBody = memo(function ApprovalCard({
                   disabled={busy}
                   {...keyProps}
                   onClick={guard(() => void answer(true))}
-                  aria-keyshortcuts={keys ? 'A' : undefined}
+                  aria-keyshortcuts={keys ? 'A Meta+Enter' : undefined}
                 >
                   {front
                     ? 'Check again'
@@ -1459,7 +1572,9 @@ const ApprovalCardBody = memo(function ApprovalCard({
                         ? GATE_ALLOW
                         : skill
                           ? SKILL_SAVE
-                          : 'Allow'}
+                          : planCount > 1
+                            ? `Allow all ${planCount}`
+                            : 'Allow'}
                   {keys && <KeyHint letter="A" />}
                 </Button>
               )}
@@ -1478,6 +1593,23 @@ const ApprovalCardBody = memo(function ApprovalCard({
           <AgentGateBody gate={gate} produced={approval.detail} />
         ) : plan ? (
           <AgentPlanList plan={plan} />
+        ) : plainCommand ? (
+          <>
+            {approval.summary && (
+              <p className="agent-approval__detail agent-approval__detail--prose">
+                {approval.summary}
+              </p>
+            )}
+            <TextButton
+              tabIndex={0}
+              className="agent-approval__show-all"
+              aria-expanded={details}
+              onClick={() => setDetails((v) => !v)}
+            >
+              {details ? 'Hide details' : 'Details'}
+            </TextButton>
+            {details && <pre className="agent-approval__detail">{rawCommand}</pre>}
+          </>
         ) : fields ? (
           <dl className="agent-approval__fields">
             {fields.map(([label, value]) => (
@@ -1514,6 +1646,12 @@ const ApprovalCardBody = memo(function ApprovalCard({
             <pre className="agent-approval__detail">{approval.detail}</pre>
           ))
         )}
+        {/* Why this one is asked, as the Mac worked it out (never worked out here). */}
+        {pending && approval.riskNote && (
+          <p className="agent-card__note agent-approval__risk">{approval.riskNote}</p>
+        )}
+        {/* What the one OK covers, on a card that goes outward. */}
+        {scope && <p className="agent-card__note agent-approval__scope">{scope}</p>}
         {long && (
           <TextButton
             tabIndex={0}

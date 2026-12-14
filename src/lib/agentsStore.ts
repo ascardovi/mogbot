@@ -36,6 +36,7 @@ import {
 import { asCommandError, formatCommandError } from './errors';
 import { initDefaultAgent, terminalIdOf } from './agent';
 import { logger } from './logger';
+import { countEvent, noteOverview, watchShown } from './shownTiming';
 import { syncFolders } from './agentGroups';
 import { getRoomMessages, getRooms, roomIdOf, roomKey, ROOMS_EVENT, type Room } from './agentRooms';
 import {
@@ -65,6 +66,8 @@ export interface AgentsState {
   importChoice: ImportChoice | null;
   loaded: boolean;
   error: string | null;
+  /** When the overview was last read from the Mac (ms), for "From 20:14 · couldn't reach…". */
+  readAt: number | null;
   /** Chat lines per agent, oldest first; absent until that chat is opened. */
   messages: Record<string, AgentMessage[]>;
   /** Chats with lines older than the ones loaded. */
@@ -93,6 +96,7 @@ let state: AgentsState = {
   importChoice: null,
   loaded: false,
   error: null,
+  readAt: null,
   messages: {},
   older: {},
   drafts: {},
@@ -137,7 +141,9 @@ function followEngine(engine: AgentEngine | null) {
 export async function refreshAgents(): Promise<void> {
   const mine = ++refreshStarted;
   try {
+    const asked = performance.now();
     const overview = await getAgentsOverview();
+    noteOverview(performance.now() - asked);
     if (mine < refreshLanded) return;
     refreshLanded = mine;
     setClockHour24(overview.hour24);
@@ -155,6 +161,7 @@ export async function refreshAgents(): Promise<void> {
       importChoice: overview.importChoice ?? null,
       loaded: true,
       error: null,
+      readAt: Date.now(),
     });
     syncFolders(overview.folders, state.agents);
   } catch (error) {
@@ -637,13 +644,22 @@ const held = new Map<string, Held>();
 let heldFrame: number | null = null;
 let heldTimer: ReturnType<typeof setTimeout> | null = null;
 const HELD_BACKSTOP_MS = 50;
+/** A window nobody can see applies once a second, and at once when it's shown. */
+const HELD_HIDDEN_MS = 1000;
+const windowHidden = () => typeof document !== 'undefined' && document.hidden;
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && held.size > 0) applyHeld();
+  });
+  watchShown(document);
+}
 
 function hold(event: Held) {
   const key = `${event.kind}:${event.agentId}`;
   held.delete(key);
   held.set(key, event);
   if (heldTimer !== null) return;
-  heldTimer = setTimeout(applyHeld, HELD_BACKSTOP_MS);
+  heldTimer = setTimeout(applyHeld, windowHidden() ? HELD_HIDDEN_MS : HELD_BACKSTOP_MS);
   if (typeof requestAnimationFrame === 'function') heldFrame = requestAnimationFrame(applyHeld);
 }
 
@@ -745,34 +761,42 @@ function start() {
   void Promise.all([
     listen<unknown>(AGENT_EVENTS.message, (e) =>
       safely('message', () => {
+        countEvent();
         applyHeld();
         if (!readableMessage(e.payload)) return resync('message');
         upsertMessage(e.payload);
       })
     ),
-    listen<unknown>(AGENT_EVENTS.status, (e) =>
-      readableStatus(e.payload)
-        ? hold({ kind: 'status', agentId: e.payload.agentId, status: e.payload.status })
-        : resync('status')
-    ),
+    listen<unknown>(AGENT_EVENTS.status, (e) => {
+      countEvent();
+      if (readableStatus(e.payload)) {
+        hold({ kind: 'status', agentId: e.payload.agentId, status: e.payload.status });
+      } else {
+        resync('status');
+      }
+    }),
     listen(AGENT_EVENTS.registry, () =>
       safely('registry', () => {
+        countEvent();
         applyHeld();
         scheduleRefresh();
         // A deleted agent leaves its rooms; a room's row follows its members.
         scheduleRoomsRefresh();
       })
     ),
-    listen<unknown>(AGENT_EVENTS.draft, (e) =>
-      readableDraft(e.payload)
-        ? hold({
-            kind: 'draft',
-            agentId: e.payload.agentId,
-            id: e.payload.id,
-            text: e.payload.text,
-          })
-        : resync('draft')
-    ),
+    listen<unknown>(AGENT_EVENTS.draft, (e) => {
+      countEvent();
+      if (readableDraft(e.payload)) {
+        hold({
+          kind: 'draft',
+          agentId: e.payload.agentId,
+          id: e.payload.id,
+          text: e.payload.text,
+        });
+      } else {
+        resync('draft');
+      }
+    }),
     listen(ROOMS_EVENT, () => scheduleRoomsRefresh()),
     listen<unknown>(AGENT_EVENTS.conversations, (e) =>
       safely('conversations', () => {
@@ -842,6 +866,56 @@ export function agentIn(agents: Agent[], id: string): Agent | undefined {
   return index.get(id);
 }
 export const useAgentsList = () => useAgentsSelector(selectAgents);
+
+/**
+ * The same agent, apart from what a turn changes on every step: its activity
+ * line, when it started and its timeline so far. Whether it's working, the
+ * room it answers in and the project its turn is in still count.
+ */
+export function sameButProgress(a: Agent, b: Agent): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a).filter((k) => a[k as keyof Agent] !== undefined);
+  const others = Object.keys(b).filter((k) => b[k as keyof Agent] !== undefined);
+  if (keys.length !== others.length) return false;
+  for (const k of keys) {
+    const x = a[k as keyof Agent];
+    const y = b[k as keyof Agent];
+    if (k === 'status') {
+      const s = x as AgentStatus;
+      const t = y as AgentStatus | undefined;
+      if (
+        s !== t &&
+        (!t ||
+          s.state !== t.state ||
+          s.room !== t.room ||
+          s.work?.project !== t.work?.project ||
+          // From no activity to some (and back) can change a row's words.
+          !s.activity !== !t.activity)
+      )
+        return false;
+    } else if (x !== y && !sameJson(x, y)) return false;
+  }
+  return true;
+}
+
+const sameAgentsShape = (a: Agent[], b: Agent[]) =>
+  a === b || (a.length === b.length && a.every((x, i) => sameButProgress(x, b[i])));
+
+/**
+ * The agents list for views that lay the team out (the Agents view, its
+ * sidebar, its dialogs) but don't show a turn's progress: it changes when an
+ * agent starts or stops working, is renamed, asks, reads… but not on every
+ * step of every working agent, which with a whole team at work was ten
+ * re-renders of the whole window a second. What shows the progress reads it
+ * live with `useLiveAgent`.
+ */
+export const useAgentsShape = () => useAgentsSelector(selectAgents, sameAgentsShape);
+
+/** This agent as it is now (its turn's progress included); itself once it's gone. */
+export function useLiveAgent(agent: Agent): Agent {
+  // An indexed lookup (`agentIn`), so selecting afresh on every check is cheap.
+  return useAgentsSelector((s) => agentIn(s.agents, agent.id)) ?? agent;
+}
 const selectRooms = (s: AgentsState) => s.rooms;
 export const useRoomsList = () => useAgentsSelector(selectRooms);
 
@@ -885,6 +959,7 @@ export function __resetAgentsStore() {
     importChoice: null,
     loaded: false,
     error: null,
+    readAt: null,
     messages: {},
     older: {},
     drafts: {},
@@ -1003,9 +1078,11 @@ export async function renameConversation(
 export async function rewindConversation(
   agentId: string,
   conversation: string,
-  messageId: string
+  messageId: string,
+  /** Also undo the code changes in its copy since then (`rewind_code`). */
+  undoCode = false
 ): Promise<void> {
-  setConversations(await rewindOnMac(agentId, conversation, messageId));
+  setConversations(await rewindOnMac(agentId, conversation, messageId, undoCode));
 }
 
 /** "Fork from here": the new conversation, opened. */

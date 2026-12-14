@@ -17,7 +17,9 @@ import { createPortal } from 'react-dom';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { usePortalAccentScope } from '../../contexts/AccentScopeContext';
 import { PORTAL_ANCHOR_ATTR, PORTAL_OWNER_ATTR } from './ModalFrame';
-import { fitMenu, fitMenuX, MENU_GAP } from '../../lib/menuFit';
+import { fitMenu, fitMenuBeside, fitMenuX, MENU_GAP } from '../../lib/menuFit';
+import { useLastWhileOpen, useLeaving } from '../../hooks/useLeaving';
+import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"]';
 const TYPEAHEAD_TIMEOUT_MS = 500;
@@ -49,8 +51,12 @@ interface DropdownBaseProps {
   children: ReactNode;
   /** Which edge of the trigger the menu aligns to. Default 'left'. */
   align?: 'left' | 'right';
-  /** Which side of the trigger the menu opens on. Default 'bottom'. */
-  side?: 'top' | 'bottom';
+  /**
+   * Which side of the trigger the menu opens on. Default 'bottom'. With
+   * `portal`, 'left' or 'right' opens it beside the trigger, level with its
+   * top, flipping sides at the window's (or `boundary`'s) edge.
+   */
+  side?: 'top' | 'bottom' | 'left' | 'right';
   /**
    * Render the menu in a body portal with fixed positioning. Use when an
    * ancestor has overflow:hidden that would clip an absolute menu (terminal
@@ -93,16 +99,19 @@ interface DropdownBaseProps {
   /** Extra class on the trigger/menu wrapper. */
   className?: string;
   /**
-   * When a pointer opens the menu, focus the menu itself rather than its first
-   * item, so nothing looks chosen before the user chooses — the way a native
-   * popup menu opens. Arrow keys still reach the items, and a keyboard open
-   * (Enter / Space on the trigger) focuses the first item as usual.
+   * Kept for the callers that pass it: every pointer open is quiet now (the
+   * menu takes focus itself; the first row only for a keyboard open).
    */
   quietOpen?: boolean;
+  /** Space between the trigger and the menu, px (`MENU_GAP`, 6, by default). */
+  gap?: number;
 }
 
 type DropdownProps = DropdownBaseProps &
   ({ presentation: 'popover'; ariaLabel: string } | { presentation?: 'menu'; ariaLabel?: string });
+
+/** Fired on window when a Dropdown opens, with its container: the others close. */
+const DROPDOWN_OPENED = 'ss-dropdown-opened';
 
 const DropdownContext = createContext<{ close: () => void } | null>(null);
 
@@ -137,7 +146,7 @@ export function Dropdown({
   search,
   openOnHover = false,
   className,
-  quietOpen = false,
+  gap = MENU_GAP,
 }: DropdownProps) {
   if (presentation === 'popover' && (typeof ariaLabel !== 'string' || !ariaLabel.trim())) {
     throw new Error('Dropdown presentation="popover" requires a non-empty ariaLabel.');
@@ -227,6 +236,24 @@ export function Dropdown({
     setOpen(false);
   }, [cancelHoverClose, setOpen]);
 
+  // One menu open at a time: opening this one closes any other (a trigger
+  // stops its click, so an open menu never hears it as a click outside). A
+  // menu that holds the new trigger (a submenu's parent) stays open.
+  useEffect(() => {
+    if (!isOpen) return;
+    const me = containerRef.current;
+    window.dispatchEvent(new CustomEvent(DROPDOWN_OPENED, { detail: me }));
+    const onOther = (event: Event) => {
+      const other = (event as CustomEvent<HTMLElement | null>).detail;
+      if (!other || other === me) return;
+      if (menuRef.current?.contains(other) || me?.contains(other)) return;
+      restoreFocusOnCloseRef.current = false;
+      close();
+    };
+    window.addEventListener(DROPDOWN_OPENED, onOther);
+    return () => window.removeEventListener(DROPDOWN_OPENED, onOther);
+  }, [isOpen, close]);
+
   // The portaled menu isn't a DOM descendant of the container; exclude it so
   // clicks inside the menu don't count as "outside".
   useClickOutside(
@@ -287,11 +314,15 @@ export function Dropdown({
     // With a filter field, focus belongs in the field — you opened the menu to
     // search it. ArrowDown from there hands focus to the list.
     if (hasSearch) return;
+    // Opened by a pointer, every menu and popover takes focus itself, so no
+    // row wears a focus ring until the keyboard is used (Designer, 20 Nov).
+    // Arrow keys still reach the rows; a keyboard open (Enter / Space on the
+    // trigger) focuses the first one.
+    if (openedByPointerRef.current) {
+      menuRef.current?.focus({ preventScroll: true });
+      return;
+    }
     if (presentation === 'menu') {
-      if (quietOpen && openedByPointerRef.current) {
-        menuRef.current?.focus({ preventScroll: true });
-        return;
-      }
       focusEnabledMenuItemAt(0);
       return;
     }
@@ -299,7 +330,7 @@ export function Dropdown({
       'button:not(:disabled), summary, input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
     );
     (focusable ?? menuRef.current)?.focus({ preventScroll: true });
-  }, [focusEnabledMenuItemAt, hasSearch, isOpen, portal, portalPos, presentation, quietOpen]);
+  }, [focusEnabledMenuItemAt, hasSearch, isOpen, portal, portalPos, presentation]);
 
   useEffect(() => {
     return () => {
@@ -413,6 +444,30 @@ export function Dropdown({
       const btn = triggerRef.current;
       if (!btn) return;
       const rect = btn.getBoundingClientRect();
+      if (side === 'left' || side === 'right') {
+        const area = boundary ? btn.closest(boundary)?.getBoundingClientRect() : undefined;
+        const beside = fitMenuBeside(
+          rect,
+          { width: window.innerWidth, height: window.innerHeight },
+          {
+            width: menuRef.current?.offsetWidth ?? 0,
+            height: menuRef.current?.scrollHeight ?? 0,
+          },
+          side,
+          area
+        );
+        setPortalPos({
+          position: 'fixed',
+          top: beside.top,
+          bottom: 'auto',
+          ['--ss-dropdown-room' as string]: `${beside.maxHeight}px`,
+          ...('left' in beside.across
+            ? { left: beside.across.left, right: 'auto' }
+            : { right: beside.across.right, left: 'auto' }),
+          marginTop: 0,
+        });
+        return;
+      }
       // Never past the window's edge: the menu opens on the side asked for
       // unless the other has more room for it, and is never taller than the
       // room it has (it scrolls inside instead of running off the window).
@@ -427,8 +482,8 @@ export function Dropdown({
       // edge to the anchor. Inline styles must own both horizontal edges.
       const vertical =
         opens === 'top'
-          ? { top: 'auto', bottom: window.innerHeight - rect.top + MENU_GAP }
-          : { top: rect.bottom + MENU_GAP, bottom: 'auto' };
+          ? { top: 'auto', bottom: window.innerHeight - rect.top + gap }
+          : { top: rect.bottom + gap, bottom: 'auto' };
       // Never past the window's side edges either: against the trigger's
       // other edge when the side asked for has no room, else held inside.
       // Inside the boundary too, when there is one: the window holds a
@@ -461,71 +516,83 @@ export function Dropdown({
       window.removeEventListener('scroll', anchor, true);
       window.removeEventListener('resize', anchor);
     };
-  }, [isOpen, portal, align, side, boundary, close]);
+  }, [isOpen, portal, align, side, boundary, close, gap]);
 
-  const menu = isOpen ? (
-    <div
-      ref={menuRef}
-      className={[
-        'ss-dropdown__menu',
-        align === 'right' && !portal ? 'ss-dropdown__menu--right' : null,
-        menuClassName,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      data-accent-scope={portal ? accentScope['data-accent-scope'] : undefined}
-      {...(portal ? { [PORTAL_OWNER_ATTR]: portalId } : {})}
-      style={portal ? accentScope.style : undefined}
-      // A menu may hold only items, groups and separators: with a search field
-      // the menu role moves to the list under it (ss-dropdown__items).
-      role={presentation === 'menu' ? (search ? undefined : 'menu') : 'dialog'}
-      aria-label={presentation === 'popover' ? ariaLabel : undefined}
-      // Focusable itself: a long menu scrolls, and one whose choices are all
-      // unavailable must still be reachable by keyboard (axe
-      // scrollable-region-focusable, agents-runs-on).
-      tabIndex={0}
-      onKeyDown={presentation === 'menu' ? handleMenuKeyDown : undefined}
-      onMouseEnter={openOnHover ? cancelHoverClose : undefined}
-      onMouseLeave={openOnHover ? scheduleHoverClose : undefined}
-    >
-      {search && (
-        <div className="ss-dropdown__search">
-          <input
-            type="text"
-            className="ss-dropdown__search-input"
-            value={search.value}
-            placeholder={search.placeholder ?? 'Search…'}
-            spellCheck={false}
-            autoComplete="off"
-            aria-label={search.placeholder ?? 'Search'}
-            // The menu just opened for the express purpose of searching it,
-            // so focus belongs in the field.
-            autoFocus
-            onChange={(event) => search.onChange(event.target.value)}
-            onKeyDown={(event) => {
-              // Hand the list its keys back: typing filters, arrows navigate.
-              if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                focusEnabledMenuItemAt(0);
-              } else if (event.key === 'Enter' && search.onEnter) {
-                event.preventDefault();
-                if (search.onEnter()) close();
-              }
-            }}
-          />
-        </div>
-      )}
-      <DropdownContext.Provider value={{ close }}>
-        {search && presentation === 'menu' ? (
-          <div className="ss-dropdown__items" role="menu" aria-label={search.placeholder}>
-            {children}
+  // A closed menu stays for its exit (docs/MOTION.md), inert, showing what it
+  // showed when it closed.
+  const { leaving, done } = useLeaving(isOpen, MOTION_DURATION.exitQuick + 80);
+  const shownChildren = useLastWhileOpen(isOpen, children);
+
+  const menu =
+    isOpen || leaving ? (
+      <div
+        ref={menuRef}
+        data-state={isOpen ? 'open' : 'closed'}
+        data-side={side}
+        inert={!isOpen || undefined}
+        onAnimationEnd={(event) => {
+          if (!isOpen && event.target === event.currentTarget) done();
+        }}
+        className={[
+          'ss-dropdown__menu',
+          align === 'right' && !portal ? 'ss-dropdown__menu--right' : null,
+          menuClassName,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        data-accent-scope={portal ? accentScope['data-accent-scope'] : undefined}
+        {...(portal ? { [PORTAL_OWNER_ATTR]: portalId } : {})}
+        style={portal ? accentScope.style : undefined}
+        // A menu may hold only items, groups and separators: with a search field
+        // the menu role moves to the list under it (ss-dropdown__items).
+        role={presentation === 'menu' ? (search ? undefined : 'menu') : 'dialog'}
+        aria-label={presentation === 'popover' ? ariaLabel : undefined}
+        // Focusable itself: a long menu scrolls, and one whose choices are all
+        // unavailable must still be reachable by keyboard (axe
+        // scrollable-region-focusable, agents-runs-on).
+        tabIndex={0}
+        onKeyDown={presentation === 'menu' ? handleMenuKeyDown : undefined}
+        onMouseEnter={openOnHover ? cancelHoverClose : undefined}
+        onMouseLeave={openOnHover ? scheduleHoverClose : undefined}
+      >
+        {search && (
+          <div className="ss-dropdown__search">
+            <input
+              type="text"
+              className="ss-dropdown__search-input"
+              value={search.value}
+              placeholder={search.placeholder ?? 'Search…'}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={search.placeholder ?? 'Search'}
+              // The menu just opened for the express purpose of searching it,
+              // so focus belongs in the field.
+              autoFocus
+              onChange={(event) => search.onChange(event.target.value)}
+              onKeyDown={(event) => {
+                // Hand the list its keys back: typing filters, arrows navigate.
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  focusEnabledMenuItemAt(0);
+                } else if (event.key === 'Enter' && search.onEnter) {
+                  event.preventDefault();
+                  if (search.onEnter()) close();
+                }
+              }}
+            />
           </div>
-        ) : (
-          children
         )}
-      </DropdownContext.Provider>
-    </div>
-  ) : null;
+        <DropdownContext.Provider value={{ close }}>
+          {search && presentation === 'menu' ? (
+            <div className="ss-dropdown__items" role="menu" aria-label={search.placeholder}>
+              {shownChildren}
+            </div>
+          ) : (
+            shownChildren
+          )}
+        </DropdownContext.Provider>
+      </div>
+    ) : null;
 
   return (
     <div

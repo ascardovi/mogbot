@@ -94,6 +94,7 @@ pub mod conversation_title;
 pub mod conversations;
 pub mod coverage;
 pub mod crossover;
+pub mod data_out;
 pub mod decisions;
 pub mod declined;
 pub mod defaults;
@@ -105,6 +106,7 @@ pub mod driver;
 pub mod e2e_alias;
 pub mod egress;
 pub mod engine;
+pub mod eod;
 pub mod expiry;
 pub mod exposure;
 pub mod failure;
@@ -136,6 +138,9 @@ pub mod logins;
 pub mod mac_apps;
 pub mod mcp;
 pub mod memory;
+pub mod missions;
+pub mod missions_judge;
+pub mod missions_run;
 pub mod narration;
 pub mod notify;
 pub mod oauth;
@@ -163,12 +168,16 @@ pub mod quota;
 pub mod reach;
 pub mod recipe;
 pub mod remember;
+pub mod reply;
 pub mod repo_trust;
 pub mod results;
 pub mod review;
 pub mod rewind;
+pub mod rewind_code;
+pub mod risk_note;
 pub mod room_tools;
 pub mod rooms;
+pub mod routine_cap;
 pub mod routine_steps;
 pub mod routines_bulk;
 pub mod runner;
@@ -185,13 +194,14 @@ pub mod skills_learn;
 pub mod slack;
 pub mod slack_api;
 pub mod starters;
-pub mod step_in;
 pub mod store;
 pub mod stream;
 pub mod survive;
 pub mod tab_accounts;
 pub mod takeover;
 pub mod task;
+pub mod tasks;
+pub mod tasks_keep;
 pub mod team_reach;
 pub mod team_record;
 pub mod team_setup;
@@ -288,6 +298,7 @@ fn greet(agent_id: &str) {
         fresh: false,
         result: None,
         revises: None,
+        reply_to: None,
         takeover: false,
         room: None,
         decide: Vec::new(),
@@ -311,7 +322,6 @@ pub fn as_shown(agent_id: &str, page: &mut [store::AgentMessage]) {
     // A login card's sign-in under way, as it is now.
     logins::apply(page);
     // A step-in the user is in right now.
-    step_in::apply(page);
     // Every card in plain words; an admin's batch as it is now.
     admin::apply(page);
     // A remembered rule's line: still in force, or undone.

@@ -193,3 +193,54 @@ describe('↵ queues, ⌘↵ sends now, while it works', () => {
     expect(box).toHaveAccessibleDescription(/Command Enter interrupts Ops/);
   });
 });
+
+describe('the bar: Send, Dictate, Stop', () => {
+  it('leaves the model to the header, and keeps Dictate once there is text (composer "C")', () => {
+    render(<Chat id="a1" onSend={() => {}} renders={() => {}} />);
+    expect(screen.queryByRole('button', { name: /^Model for/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message Ops' }), {
+      target: { value: 'hi' },
+    });
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeInTheDocument();
+  });
+
+  it('draws Send on the default button chrome (its bubble colour comes from CSS), never the accent key, and off until there is something to send', () => {
+    // Julian, 20 Nov: Send wears the user's bubble colour on the New agent
+    // button's chrome; never the accent's primary key, never a black block.
+    render(<Chat id="a1" onSend={() => {}} renders={() => {}} />);
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    expect(send.className).toMatch(/button--default/);
+    expect(send.className).not.toMatch(/primary|strong/);
+  });
+
+  it('turns Send into Stop while it works with nothing typed, and Stop stops the turn', () => {
+    const onStop = vi.fn();
+    render(
+      <AgentComposer
+        agentId="a2"
+        agentName="Ops"
+        inputRef={createRef()}
+        micRef={createRef()}
+        dictation={dictation}
+        mentionSet={[]}
+        staged={[]}
+        onRemoveStaged={() => {}}
+        onPaste={() => {}}
+        quotes={[]}
+        onRemoveQuote={() => {}}
+        revising={null}
+        onClearRevising={() => {}}
+        busy
+        working
+        onStop={onStop}
+        onSend={() => {}}
+        onPickFiles={() => {}}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Ops' }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});

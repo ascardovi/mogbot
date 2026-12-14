@@ -472,6 +472,144 @@ export const agentsSetMorningBrief = {
   "at": 450,
   "on": true
 } satisfies Result<'agents.setMorningBrief'>;
+export const agentsTasks = {
+  "agentId": "ops",
+  "doing": "Rotating the staging certificates",
+  "name": "Ops",
+  "open": [
+    {
+      "chased": 0,
+      "createdAt": 1762675200000,
+      "id": "t1",
+      "lastChasedAt": 0,
+      "source": "user",
+      "state": "doing",
+      "title": "Rotate the staging certificates",
+      "updatedAt": 1762675300000
+    },
+    {
+      "chased": 1,
+      "createdAt": 1762675250000,
+      "from": {
+        "id": "chief",
+        "name": "Chief of Staff"
+      },
+      "id": "t2",
+      "lastChasedAt": 1762675350000,
+      "source": "agent",
+      "state": "waiting",
+      "title": "Send Dana the deploy notes",
+      "updatedAt": 1762675350000,
+      "waitingOn": "Dana's reply"
+    }
+  ],
+  "overloaded": false,
+  "recent": [],
+  "role": "Deploys and on-call",
+  "stuck": 0
+} satisfies Result<'agents.tasks'>;
+export const agentsEndOfDay = {
+  "at": 1080,
+  "on": true
+} satisfies Result<'agents.endOfDay'>;
+export const agentsSetEndOfDay = {
+  "at": 1080,
+  "on": true
+} satisfies Result<'agents.setEndOfDay'>;
+export const agentsMissions = [
+  {
+    "agents": [
+      {
+        "engine": "claude",
+        "name": "Scout",
+        "status": "Working"
+      }
+    ],
+    "asks": [
+      {
+        "detail": "Nothing goes out until you approve.",
+        "id": "a1",
+        "text": "Your OK on 12 intro emails"
+      }
+    ],
+    "asksFirst": [
+      "Never email a client"
+    ],
+    "blocked": {
+      "affects": "Scout",
+      "app": "Native OS",
+      "what": "Can't read Native OS"
+    },
+    "checkedBy": "codex",
+    "criteria": [
+      {
+        "id": "c1",
+        "kind": "count",
+        "note": "6 from agencies",
+        "source": "Native OS · read 11:02 pm",
+        "start": 0.0,
+        "status": "in_progress",
+        "target": 20.0,
+        "text": "20 leads with a call booked",
+        "unit": "leads",
+        "value": 11.0
+      }
+    ],
+    "endAt": 1763000000000,
+    "events": [
+      {
+        "agent": "Scout",
+        "at": 1762675300000,
+        "text": "Booked 2 calls."
+      }
+    ],
+    "finishedAt": 1762675400000,
+    "goal": "Get the pipeline to 20 qualified leads",
+    "heartbeatAt": 1762675390000,
+    "id": "m1",
+    "pausedBy": "claude",
+    "shares": [
+      {
+        "accountId": "acct1",
+        "engine": "claude",
+        "kind": "usage",
+        "pct": 30.0,
+        "readAt": 1762675350000,
+        "spentMs": 0,
+        "usedPct": 11.0
+      },
+      {
+        "capMs": 86400000,
+        "engine": "opencode",
+        "kind": "time",
+        "pct": 0.0,
+        "spentMs": 0,
+        "usedPct": 0.0
+      }
+    ],
+    "startedAt": 1762675200000,
+    "state": "blocked",
+    "summary": "3 more are in conversation.",
+    "updates": {
+      "dailyAt": 1080,
+      "eachMilestone": true,
+      "whenBlocked": true
+    },
+    "verdicts": [
+      {
+        "criterion": "c1",
+        "evidence": "Native OS shows 20",
+        "result": "met"
+      }
+    ]
+  }
+] satisfies Result<'agents.missions'>;
+export const agentsMissionsAct = {
+  "said": "pause"
+} satisfies Result<'agents.missions.act'>;
+export const agentsMissionsSetup = {
+  "said": "save"
+} satisfies Result<'agents.missions.setup'>;
 export const agentsSetImportChoice = {
   "choice": "declined"
 } satisfies Result<'agents.setImportChoice'>;
@@ -4035,18 +4173,6 @@ export const agentsSigninFallback = {
 export const agentsSigninDone = {
   "outcome": "signed_out"
 } satisfies Result<'agents.signinDone'>;
-export const agentsStepInBegin = {
-  "domain": "okta.com",
-  "frameGapMs": 30,
-  "idleSeconds": 300,
-  "sessionId": "stepin_0123",
-  "stepIn": true,
-  "title": "approve the Okta sign-in",
-  "via": "agents_browser"
-} satisfies Result<'agents.stepInBegin'>;
-export const agentsStepInDone = {
-  "outcome": "handed_back"
-} satisfies Result<'agents.signinDone'>;
 export const agentsLoginSaveKey = {
   "createdAt": 0,
   "fields": [
@@ -5561,7 +5687,6 @@ export const frames = [
       "agents.signinDone",
       "agents.signinStop",
       "agents.signinFallback",
-      "agents.stepInBegin",
       "agents.focus",
       "agents.markUnread",
       "agents.startFresh",
@@ -5602,12 +5727,23 @@ export const frames = [
       "agents.setQuietHours",
       "agents.morningBrief",
       "agents.setMorningBrief",
+      "agents.tasks",
+      "agents.pause",
+      "agents.taskAdd",
+      "agents.taskMove",
+      "agents.taskDrop",
+      "agents.endOfDay",
+      "agents.setEndOfDay",
+      "agents.missions",
+      "agents.missions.act",
+      "agents.missions.setup",
       "agents.changeDiff",
       "agents.keepCopy",
       "agents.discardCopy",
       "agents.watchLive",
       "agents.files",
       "agents.fetchPath",
+      "agents.checkPaths",
       "agents.search",
       "agents.schedule.preview",
       "agents.schedule.create",
@@ -5644,11 +5780,14 @@ export const frames = [
       "agents.teamSetup.dismiss",
       "agents.teamSetup.later",
       "agents.teamSetup.check",
-      "dictation.transcribe"
+      "dictation.transcribe",
+      "dictation.words",
+      "dictation.removeWord"
     ],
     "timeZone": "America/New_York",
     "features": [
       "results.revise",
+      "messages.reply",
       "routines.when",
       "rooms",
       "logins",
@@ -5658,7 +5797,6 @@ export const frames = [
       "agents.keys",
       "signin.phone",
       "signin.connect",
-      "stepIn.phone",
       "watch.links",
       "agents.engine",
       "agents.effort",

@@ -12,7 +12,6 @@ import type { AgentSecret, SecretRequest } from './agentSecrets';
 import type {
   AgentFolders,
   LocalLink,
-  StepInCard,
   Watch,
   WatchSource,
 } from '../../packages/companion-protocol/src/model';
@@ -125,6 +124,8 @@ export type WorkSlow = 'tests' | 'build' | 'install' | 'deploy' | 'other';
  * when it started, and what it printed so far where the engine streams it.
  */
 export interface LiveCall {
+  /** "3 of 8": only when the step itself reports it; never worked out. */
+  progress?: { done: number; total: number };
   kind: WorkStepKind;
   /** Its working-line words ("Running the Cypress tests"). */
   label: string;
@@ -246,12 +247,21 @@ export interface Agent {
   effort?: AgentEffort;
   /** What its routines run on (see `routineModelOf`); omitted when automatic. */
   routineModel?: string;
+  /**
+   * Its routines cap (`agents/routine_cap.rs`): tokens this week at which its
+   * scheduled and "When…" routines stop starting. Omitted: no cap.
+   */
+  routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agentTemplates.ts`), if any. */
   template?: string;
   /** Its first-open starters, until the user sends anything (`agents/starters.rs`). */
   starters?: AgentStarter[];
+  /** The header's quiet line: what it is doing, how many to do and waiting (`agents/tasks.rs`). */
+  tasks?: TaskCounts;
   /** No OS notifications; unread and the Dock badge still count it. */
   muted: boolean;
+  /** Paused from its ⋯ menu (`agents_agent_pause`): routines off, work stopped; messages still reach it. */
+  paused?: boolean;
   /** "Save new skills" (`agents/skills_learn.rs`); absent is `ask`. */
   learnSkills?: LearnSkills;
   /** Omitted by the backend when there are none. */
@@ -662,6 +672,14 @@ export interface Approval {
   always?: PermissionScope;
   /** Allowed by an "Always allow" rule rather than once. */
   alwaysAllowed?: boolean;
+  /** Where the answer came from (desk, phone, phoneLockScreen, plan, auto, admin, rule); absent while pending. */
+  /** What "Always allow" would cover, or why it can't be (one sentence, made on the Mac). */
+  alwaysNote?: string;
+  /** What is at risk, in one sentence, from the parsed call (see companion-protocol). */
+  riskNote?: string;
+  /** Always allow is refused on this card; alwaysNote says why. */
+  alwaysRefused?: boolean;
+  answeredFrom?: 'desk' | 'phone' | 'phoneLockScreen' | 'plan' | 'auto' | 'admin' | 'rule';
   /** What you told the agent when you declined. */
   note?: string;
   /** A secure input card: what the agent asked for. */
@@ -688,14 +706,23 @@ export interface Approval {
   handoff?: HandoffCard;
   /** "OK to go on?" between a routine's steps: Allow is Go ahead, Deny is Stop here. */
   gate?: RoutineGate;
-  /** "<Agent> needs you in its browser: <reason>": Step in, Hand back, Not now (`lib/agentStepIn`). */
+  /** LEGACY: a retired "needs you in its browser" card; drawn as one quiet line. */
   stepIn?: StepInCard;
   /** "All your Claude Code accounts are out until 4:00 PM. Carry on with Codex until then?": Always (allow + always), Just this time (allow), Wait (deny). */
   crossover?: CrossoverAsk;
   /** "Run turns on “Personal” first?": a plain Allow / Deny; Allow makes the switch. Nothing waits on it. */
   accountSwitch?: { engine: 'claude' | 'codex'; id: string; name: string };
   /** "Reply in Slack?": the exact words and where; Allow posts them as you (`lib/slack`). Nothing waits on it. */
-  slackReply?: { channel: string; threadTs: string; place: string; text: string };
+  slackReply?: {
+    channel: string;
+    threadTs: string;
+    place: string;
+    text: string;
+    /** The connected Slack account's name ("robin · Acme"), only when the Mac knows it. */
+    accountName?: string;
+  };
+  /** The Gmail account a one-email plan goes out from, only when the Mac knows it (never guessed). */
+  sendFrom?: string;
   /** "Save “…” as a skill?": Allow is Save, Deny is Not now (`lib/agentSkills`). Nothing waits on it. */
   skill?: SkillCard;
   /**
@@ -807,6 +834,8 @@ export interface AgentMessage {
   result?: ResultCard;
   /** On a user message: "Ask for changes" on this result. */
   revises?: ResultRef;
+  /** On a user message: the message it replies to (`agents/reply.rs`). */
+  replyTo?: ReplyRef;
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**
@@ -1082,6 +1111,8 @@ export interface UpdateAgentInput {
   account?: string;
   /** "Save new skills": Automatically, Ask me or Off. */
   learnSkills?: LearnSkills;
+  /** Its routines cap in tokens this week; 0 clears it. */
+  routineCap?: number;
 }
 
 /** The model choice that passes no model: whatever the engine itself defaults to. */
@@ -1307,6 +1338,8 @@ export interface UsageTotals {
   /** "When…" routines' model checks, counted apart from turns (cost included above). */
   checks?: number;
   pricedChecks?: number;
+  /** The end-of-turn task-list keeper's calls: the "Task list" usage line. Newer Macs only. */
+  listChecks?: number;
 }
 
 export interface UsageSummary {
@@ -1314,6 +1347,26 @@ export interface UsageSummary {
   allTime: UsageTotals;
   /** Each routine that ran on its own this week. Newer Macs only. */
   routines?: RoutineUsage[];
+  /** Its routines cap against this week, when one is set. */
+  routineCap?: RoutineCapStatus;
+}
+
+/** An agent's routines cap, as stored (`routine_cap::RoutineCap`). */
+export interface RoutineCap {
+  /** Tokens this week (today and the six days before) at which its routines stop. */
+  tokens: number;
+  /** When the app saw it reached and said so in the chat. */
+  reachedAt?: number;
+}
+
+/** The cap against this week, as `agents_usage` reports it. */
+export interface RoutineCapStatus {
+  tokens: number;
+  /** Its tokens this week, as the engines reported them. */
+  used: number;
+  reached: boolean;
+  /** Reached: the day (`YYYY-MM-DD`) it falls back under if nothing more runs. */
+  liftsOn?: string;
 }
 
 /** One routine's week, from turns that ran nothing but it. */
@@ -1418,7 +1471,9 @@ export const sendAgentMessage = (
   /** The conversation on screen; absent, the one the user is in on the Mac. */
   conversation?: string,
   /** When the user wrote it (ms): a typed yes answers only a card open then. */
-  writtenAt: number = Date.now()
+  writtenAt: number = Date.now(),
+  /** Reply: the id of the message this one answers. */
+  replyTo?: string
 ) =>
   invoke<AgentMessage>('agents_send', {
     agentId,
@@ -1428,7 +1483,21 @@ export const sendAgentMessage = (
     revises,
     conversation,
     writtenAt,
+    replyTo,
   });
+/** "Pause this agent" / "Resume" in its ⋯ menu: its routines (only those this switches, on resume), and running work on pause. */
+export const setAgentPaused = (agentId: string, paused: boolean) =>
+  invoke<{ paused: boolean; routines: number; stopped: boolean }>('agents_agent_pause', {
+    agentId,
+    paused,
+  });
+/** The task list's own actions, the user's: add a line in Next, move one a place in its group, drop one (with a reason, else "Dropped by you"). */
+export const addAgentTask = (agentId: string, title: string) =>
+  invoke<AgentTask>('agents_task_add', { agentId, title });
+export const moveAgentTask = (agentId: string, taskId: string, up: boolean) =>
+  invoke<boolean>('agents_task_move', { agentId, taskId, up });
+export const dropAgentTask = (agentId: string, taskId: string, reason?: string) =>
+  invoke<boolean>('agents_task_drop', { agentId, taskId, reason });
 export const inspectFiles = (paths: string[]) =>
   invoke<FileInfo[]>('agents_inspect_files', { paths });
 /** Open an attachment in its default app, or with `reveal`, show it in Finder. */
@@ -1453,6 +1522,24 @@ export interface SharedFile extends Attachment {
  */
 export const openLocalPath = (agentId: string, path: string, reveal = false) =>
   invoke<'open' | 'reveal'>('agents_open_path', { agentId, path, reveal });
+
+/** What a path in a reply is; mirrors `files::PathKind`. */
+export type PathKind = 'image' | 'file' | 'folder' | 'missing' | 'outside';
+
+/** One path's check; mirrors `files::PathCheck`. `full` only on an image. */
+export interface PathCheck {
+  path: string;
+  kind: PathKind;
+  full?: string;
+}
+
+/**
+ * The paths written in a reply, checked before anyone clicks (at most 64): an
+ * image is drawn in the bubble, a file or folder stays a link, one that isn't
+ * there is muted, and one outside the open allowlist becomes plain text.
+ */
+export const checkPaths = (agentId: string, paths: string[]) =>
+  invoke<PathCheck[]>('agents_check_paths', { agentId, paths });
 
 /**
  * The local path a link in agent prose points at, or null for a web link.
@@ -2469,6 +2556,20 @@ export function agentKeyState(
   });
 }
 
+/**
+ * The header's hint dot (spec-header-dropdown.md), one at a time by priority:
+ * something waits on you (a request or a task), the last turn didn't finish,
+ * working; nothing while idle or paused.
+ */
+export type HintDot = 'waits' | 'failed' | 'working' | null;
+
+export function hintDot(agent: Agent): HintDot {
+  if (needsYou(agent) || (agent.tasks?.waits ?? 0) > 0) return 'waits';
+  if (failedTurn(agent)) return 'failed';
+  if (agent.status.state === 'working' && !agent.takeover) return 'working';
+  return null;
+}
+
 /** Needs you, or its last turn didn't finish: what the "next needing you" key visits. */
 /**
  * Waiting on you: a request, or a turn that failed and needs you to act. A
@@ -2843,6 +2944,11 @@ export {
 } from '../../packages/companion-protocol/src/quotes';
 
 import type { ResultCard, ResultRef } from '../../packages/companion-protocol/src/results';
+import type { ReplyKind, ReplyRef } from '../../packages/companion-protocol/src/model';
+export type { ReplyKind, ReplyRef };
+import type { StepInCard, TaskCounts } from '../../packages/companion-protocol/src/model';
+import type { AgentTask } from '../../packages/companion-protocol/src/tasks';
+export type { TaskCounts };
 import type { BlockSet } from '../../packages/companion-protocol/src/blocks';
 export type { BlockSet } from '../../packages/companion-protocol/src/blocks';
 export type {
@@ -3144,3 +3250,7 @@ export function summarizeTeam(
     replies,
   };
 }
+
+/** Settings → Notifications' end-of-day check-in (`agents::eod`): on or off, and minutes after midnight. */
+export const setEndOfDayOnMac = (on: boolean, at: number) =>
+  invoke<{ on: boolean; at: number }>('agents_set_end_of_day', { on, at });

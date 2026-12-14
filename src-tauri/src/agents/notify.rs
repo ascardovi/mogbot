@@ -501,12 +501,14 @@ mod tests {
             away: None,
             context: None,
             routine_model: None,
+            routine_cap: None,
             learn_skills: Default::default(),
             account: None,
             template: None,
             reach: Default::default(),
             conversations: Default::default(),
             muted,
+            paused: false,
             check_ins: Vec::new(),
             usage: Default::default(),
             permissions: Vec::new(),
@@ -540,6 +542,10 @@ mod tests {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -552,6 +558,7 @@ mod tests {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         message
     }

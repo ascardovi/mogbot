@@ -3,7 +3,7 @@
  *
  * - Fifty agents, one with a very long name and role, one whose chat is a
  *   very long message each way.
- * - A step-in card ("needs you in its browser"): Step in is on the Mac only,
+ * - A retired step-in card (the old agent browser): one muted line, nothing to answer;
  *   and a plain Allow from the phone is refused with the Mac's words.
  * - A card that the desk answers while it's open on the phone, and an agent
  *   deleted on the desk while its card is open on the phone
@@ -22,7 +22,7 @@
  * Every name, address and number is made up.
  */
 
-import type { Agent, AgentMessage, UsageAccount } from '@shipstudio/companion-protocol';
+import type { Agent, AgentMessage, TurnWork, UsageAccount } from '@shipstudio/companion-protocol';
 import { resetPhrase } from '@shipstudio/companion-protocol';
 
 type Base = (id: string, name: string, role: string, color: string, extra: Partial<Agent>) => Agent;
@@ -32,9 +32,6 @@ const H = 60 * MIN;
 
 export const PROBE_LONG_NAME =
   'Regional Wholesale Partnerships and Stockist Onboarding Coordinator, Pacific Northwest';
-
-/** The Mac's words for a plain Allow on a step-in card (`agents::step_in::ON_YOUR_MAC`). */
-export const STEP_IN_ON_YOUR_MAC = 'Step in on your Mac: press Step in on the card there.';
 
 /** `failure::plain_other` for a network error mid-turn. */
 export const FAILED_OFFLINE =
@@ -155,13 +152,13 @@ export function addProbeAccount(
     );
   };
 
-  // A step-in card: the agent's own browser reached a sign-in only a person can finish.
+  // A retired step-in card (the old agent browser): an old stored card, closed, drawn as one muted line.
   put(
     base('browse', 'Browser Helper', 'Bookings on supplier portals', 'teal', {
-      pendingApprovals: 1,
-      status: { state: 'waiting', activity: null, since: now - 3 * MIN },
+      pendingApprovals: 0,
+      status: { state: 'idle', activity: null, since: now - 3 * MIN },
       lastActivityAt: now - 3 * MIN,
-      preview: 'Needs you in its browser',
+      preview: 'This sign-in used the old browser; ask again',
     }),
     [
       {
@@ -179,7 +176,7 @@ export function addProbeAccount(
             'Browser Helper needs you in its browser: enter the code the portal sent to your phone',
           detail:
             "Its tab on portal.northwind.example opens on this Mac for you to do this yourself; Hand back when you're done. It never sees what you type, only where the page ends up.",
-          status: 'pending',
+          status: 'expired',
           stepIn: {
             reason: 'enter the code the portal sent to your phone',
             site: 'portal.northwind.example',
@@ -274,6 +271,7 @@ export function addProbeAccount(
         text: '',
         approval: {
           requestId: 'req_mail',
+          sendFrom: 'julian@example.com',
           title: 'Do these under your name?',
           detail: '',
           status: 'pending',
@@ -281,7 +279,7 @@ export function addProbeAccount(
             actions: [
               {
                 kind: 'send',
-                target: 'aurelie@example.com',
+                target: 'Aurelie Martin <aurelie@example.com>',
                 summary: 'Email Aurelie about the beta',
                 text: 'Subject: Beta squad\nCC: sam@example.com\n\nHi Aurelie,\n\nAgents are the team, projects are where the work lives. An agent can be tied to a project and works in its own copy, so your folder stays yours.\n\nJulian',
               },
@@ -306,6 +304,65 @@ export function addProbeAccount(
         text: 'On it. Gift-card field first, then the balance check.',
       },
       { ts: now - MIN, kind: 'user', text: 'Also check the checkout totals.' },
+    ]
+  );
+
+  // The working indicator: one phrase from the observed step, a timer after 8s,
+  // "Still working" when quiet.
+  const turn = (startedAgo: number, over: Record<string, unknown> = {}): TurnWork => ({
+    startedAt: now - startedAgo,
+    stepCount: 1,
+    fileCount: 0,
+    steps: [{ at: now - startedAgo + 1000, kind: 'web' as const, label: 'Read northwind.example' }],
+    lastSignAt: now - 1500,
+    ...over,
+  });
+  put(
+    base('worker', 'Lead Gen', 'Finds and writes to leads', 'teal', {
+      status: {
+        state: 'working',
+        activity: 'In Chrome on linkedin.com',
+        since: now - 21_000,
+        work: turn(21_000, {
+          doing: 'In Chrome on linkedin.com',
+          current: {
+            kind: 'tool',
+            label: 'In Chrome on linkedin.com',
+            startedAt: now - 4000,
+            streams: false,
+            canStop: false,
+            chrome: true,
+          },
+        }),
+      },
+      lastActivityAt: now - 21_000,
+    }),
+    [
+      {
+        ts: now - 3 * MIN,
+        kind: 'user',
+        text: 'Research Northwind Studio and draft the intro emails.',
+      },
+      {
+        ts: now - 2 * MIN,
+        kind: 'agent',
+        text: 'On it. I’ll start with their site, then LinkedIn.',
+      },
+    ]
+  );
+  put(
+    base('quietw', 'Finance', 'Pays and tracks bills', 'orange', {
+      status: {
+        state: 'working',
+        activity: 'Reading the Apollo invoices',
+        since: now - 100_000,
+        work: turn(100_000, { lastSignAt: now - 100_000 }),
+      },
+      lastActivityAt: now - 100_000,
+    }),
+    [
+      { ts: now - 3 * MIN, kind: 'user', text: 'Reconcile the Apollo invoices.' },
+      { ts: now - 2 * MIN, kind: 'agent', text: 'Starting with the October ones.' },
     ]
   );
 

@@ -32,6 +32,11 @@ pub struct AgentView {
     /// Its first-open starters, until the user says anything (`starters`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub starters: Vec<agents::starters::Starter>,
+    /// The header's quiet line: what it is doing and how many tasks are to
+    /// do or wait, counted once here. Omitted when it has nothing open and
+    /// isn't working.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<agents::tasks::Counts>,
 }
 
 /// Which account a turn ran on (`wallet::last_on`).
@@ -102,6 +107,151 @@ fn emit_registry(app: &AppHandle) {
     let _ = app.emit(runner::EVENT_REGISTRY, ());
 }
 
+/// Settings → Notifications, "End-of-day check-in" (`agents::eod`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_end_of_day() -> Result<agents::eod::Settings, CommandError> {
+    blocking(|| Ok(agents::eod::get())).await
+}
+
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_set_end_of_day(
+    app: AppHandle,
+    on: bool,
+    at: u32,
+) -> Result<agents::eod::Settings, CommandError> {
+    let saved = blocking(move || agents::eod::set(agents::eod::Settings { on, at })).await?;
+    let _ = app.emit(agents::eod::EVENT, ());
+    Ok(saved)
+}
+
+/// The missions, for the desk (`agents::missions`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_missions() -> Result<Vec<agents::missions::Mission>, CommandError> {
+    blocking(|| Ok(agents::missions::list())).await
+}
+
+/// The task list's own actions, the user's (desk row and phone sheet): add a
+/// line in Next, move one a place in its group, drop one with a reason.
+#[tauri::command]
+#[tracing::instrument(skip(app, title))]
+pub async fn agents_task_add(
+    app: AppHandle,
+    agent_id: String,
+    title: String,
+) -> Result<agents::tasks::Task, CommandError> {
+    store::get(&agent_id)?;
+    let task = blocking(move || {
+        agents::tasks::user_add(&agent_id, &title).map_err(CommandError::expected)
+    })
+    .await?;
+    let _ = app.emit(runner::EVENT_REGISTRY, ());
+    Ok(task)
+}
+
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_task_move(
+    app: AppHandle,
+    agent_id: String,
+    task_id: String,
+    up: bool,
+) -> Result<bool, CommandError> {
+    store::get(&agent_id)?;
+    let moved = blocking(move || {
+        agents::tasks::move_line(&agent_id, &task_id, up).map_err(CommandError::expected)
+    })
+    .await?;
+    if moved {
+        let _ = app.emit(runner::EVENT_REGISTRY, ());
+    }
+    Ok(moved)
+}
+
+#[tauri::command]
+#[tracing::instrument(skip(app, reason))]
+pub async fn agents_task_drop(
+    app: AppHandle,
+    agent_id: String,
+    task_id: String,
+    reason: Option<String>,
+) -> Result<bool, CommandError> {
+    store::get(&agent_id)?;
+    blocking(move || {
+        agents::tasks::drop_line(&agent_id, &task_id, reason.as_deref())
+            .map(|_| ())
+            .map_err(CommandError::expected)
+    })
+    .await?;
+    let _ = app.emit(runner::EVENT_REGISTRY, ());
+    Ok(true)
+}
+
+/// "Pause this agent" / "Resume" in its ⋯ menu (desk and phone): its
+/// routines are switched off (and back on, only the ones this switched),
+/// running work is stopped, and its `paused` flag says so. Messages still
+/// reach it. Answers how many routines changed and whether work was stopped.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_agent_pause(
+    app: AppHandle,
+    agent_id: String,
+    paused: bool,
+) -> Result<serde_json::Value, CommandError> {
+    let agent = store::get(&agent_id)?;
+    let (routines, stopped) =
+        blocking(move || Ok(agents::admin::set_paused(&app, &agent, paused))).await?;
+    Ok(serde_json::json!({ "paused": paused, "routines": routines, "stopped": stopped }))
+}
+
+/// The set-up screen's "Save for later" and "Start": the user's own call
+/// (`agents::missions_run::act` with `save`, `start`, `discard`).
+#[tauri::command]
+#[tracing::instrument(skip(app, draft))]
+pub async fn agents_mission_setup(
+    app: AppHandle,
+    action: String,
+    draft: serde_json::Value,
+) -> Result<String, CommandError> {
+    let said = blocking(move || {
+        agents::missions_run::act(&action, &draft, true, agents::store::now_ms())
+            .map_err(CommandError::expected)
+    })
+    .await?;
+    let _ = app.emit(agents::missions_run::EVENT, ());
+    Ok(said)
+}
+
+/// A button on a mission page: the user's own call (add more, stop, pause,
+/// resume, accept).
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_mission_act(
+    app: AppHandle,
+    id: String,
+    action: String,
+    engine: Option<String>,
+    points: Option<f64>,
+) -> Result<String, CommandError> {
+    let said = blocking(move || {
+        let args = serde_json::json!({ "id": id, "engine": engine, "points": points });
+        agents::missions_run::act(&action, &args, true, agents::store::now_ms())
+            .map_err(CommandError::expected)
+    })
+    .await?;
+    let _ = app.emit(agents::missions_run::EVENT, ());
+    Ok(said)
+}
+
+/// Every agent's open asks and load, for What's in flight (`agents::tasks`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_task_board() -> Result<Vec<agents::tasks::Load>, CommandError> {
+    blocking(|| Ok(agents::tasks::all_loads(crate::agents::store::now_ms()))).await
+}
+
 #[tauri::command]
 #[tracing::instrument(skip(app))]
 pub async fn agents_overview(app: AppHandle) -> Result<AgentsOverview, CommandError> {
@@ -110,14 +260,23 @@ pub async fn agents_overview(app: AppHandle) -> Result<AgentsOverview, CommandEr
     // On a launch the engines' answer is the slow one, and the store work
     // stays off the async workers every other command shares.
     let store_app = app.clone();
+    let began = std::time::Instant::now();
     let (engines, views) = tokio::join!(
-        engine::overview(),
-        blocking(move || {
-            agents::ensure_main()?;
-            attachments::grant_asset_scope(&store_app);
-            agent_views()
-        })
+        async {
+            let engines = engine::overview().await;
+            (engines, began.elapsed())
+        },
+        async move {
+            let views = blocking(move || {
+                agents::ensure_main()?;
+                attachments::grant_asset_scope(&store_app);
+                agent_views()
+            })
+            .await;
+            (views, began.elapsed())
+        }
     );
+    let ((engines, engines_took), (views, views_took)) = (engines, views);
     let mut agents = views?;
     let engine_ready = engines
         .iter()
@@ -146,7 +305,7 @@ pub async fn agents_overview(app: AppHandle) -> Result<AgentsOverview, CommandEr
         agents = blocking(agent_views).await?;
     }
     let (defaults, independence, import_choice, hour24, folders) = rest;
-    Ok(AgentsOverview {
+    let overview = AgentsOverview {
         agents,
         engine_ready,
         engines,
@@ -155,7 +314,15 @@ pub async fn agents_overview(app: AppHandle) -> Result<AgentsOverview, CommandEr
         import_choice,
         hour24,
         folders,
-    })
+    };
+    crate::timing::overview(
+        began.elapsed(),
+        engines_took,
+        views_took,
+        overview.agents.len(),
+        || crate::timing::json_bytes(&overview),
+    );
+    Ok(overview)
 }
 
 /// Every agent as the overview shows it.
@@ -165,12 +332,17 @@ fn agent_views() -> Result<Vec<AgentView>, CommandError> {
     store::list()?
         .into_iter()
         .map(|agent| {
+            let status = runner::status_with_work(&agent.id);
+            let working = (status.state != "idle")
+                .then(|| status.activity.clone())
+                .flatten();
             Ok(AgentView {
+                tasks: agents::tasks::counts_of(&agent.id, working),
                 ran_on: ran_on(&agent, &counts),
                 starters: agents::starters::load(&agent.id),
                 independence: agents::policy::own_independence(&policy, &agent.id),
                 takeover: takeover::view(&agent.id),
-                status: runner::status_with_work(&agent.id),
+                status,
                 home: store::agent_home(&agent.id)?.display().to_string(),
                 agent,
             })
@@ -217,6 +389,7 @@ pub async fn agents_with_projects() -> Result<Vec<AgentView>, CommandError> {
             })
             .map(|agent| {
                 Ok(AgentView {
+                    tasks: None,
                     ran_on: None,
                     starters: agents::starters::load(&agent.id),
                     independence: agents::policy::own_independence(&policy, &agent.id),
@@ -242,7 +415,9 @@ pub async fn agents_messages(
     conversation: Option<String>,
 ) -> Result<Vec<store::AgentMessage>, CommandError> {
     const MAX: usize = 5000;
-    blocking(move || {
+    let began = std::time::Instant::now();
+    let of = agent_id.clone();
+    let page = blocking(move || {
         let limit = limit.unwrap_or(400).min(MAX);
         // The newest page reaches back to a card still waiting on the user,
         // so the chat always holds what its row says needs your OK.
@@ -267,7 +442,11 @@ pub async fn agents_messages(
         }
         Ok(page)
     })
-    .await
+    .await?;
+    crate::timing::messages(&of, began.elapsed(), page.len(), || {
+        crate::timing::json_bytes(&page)
+    });
+    Ok(page)
 }
 
 /// What the turn that ended on `message_id` did, steps and all: a "What it
@@ -299,6 +478,7 @@ pub async fn agents_send(
     revises: Option<String>,
     conversation: Option<String>,
     written_at: Option<i64>,
+    reply_to: Option<String>,
 ) -> Result<store::AgentMessage, CommandError> {
     send_in(
         app,
@@ -311,6 +491,7 @@ pub async fn agents_send(
         true,
         conversation,
         written_at,
+        reply_to,
     )
     .await
 }
@@ -341,6 +522,7 @@ pub(crate) async fn send_as(
         typed,
         None,
         None,
+        None,
     )
     .await
 }
@@ -360,7 +542,9 @@ pub(crate) async fn send_in(
     typed: bool,
     conversation: Option<String>,
     written_at: Option<i64>,
+    reply_to: Option<String>,
 ) -> Result<store::AgentMessage, CommandError> {
+    let began = std::time::Instant::now();
     let text = text.trim().to_string();
     let said = text.clone();
     let incoming = attachments.unwrap_or_default();
@@ -414,6 +598,16 @@ pub(crate) async fn send_in(
             )
         })?);
     }
+    // A reply: the original as the log has it (never as the client says it);
+    // an id that isn't there sends the message with no reply.
+    if let Some(id) = reply_to.filter(|r| !r.trim().is_empty()) {
+        let (log_of, name) = (agent_id.clone(), recipient.name.clone());
+        message.reply_to = tokio::task::spawn_blocking(move || {
+            agents::reply::find_in_log(&log_of, id.trim(), &name)
+        })
+        .await
+        .map_err(agents::err_other)?;
+    }
     // A phone's send id, echoed so its optimistic bubble reconciles by id.
     message.client_id = client_id.filter(|c| !c.is_empty());
     // Only real agents, other than the recipient, once each; anything else is dropped.
@@ -453,8 +647,14 @@ pub(crate) async fn send_in(
     } else {
         String::new()
     };
+    let replying = message
+        .reply_to
+        .as_ref()
+        .map(agents::reply::prompt_line)
+        .unwrap_or_default();
     let prompt = [
         revising,
+        replying,
         text,
         prompts::mentions(&names, recipient.is_main),
         setup,
@@ -486,8 +686,13 @@ pub(crate) async fn send_in(
         && says_yes
         && message.attachments.is_empty()
         && message.revises.is_none()
+        // A reply answers the message it quotes, not whatever card is open
+        // now: a "yes" swiped onto an old question must never allow an
+        // unrelated push or send, nor grant the last reply's plan.
+        && message.reply_to.is_none()
         && agents::typed_answer::fresh(written, store::now_ms());
     let message = runner::record(&app, message)?;
+    crate::timing::send_stored(&agent_id, &message.id, began.elapsed());
     // "Approve it", typed by the user into a chat with one open card: that
     // card is allowed as their answer (`typed_answer`). Only this, the user's
     // own send, gets here.
@@ -512,7 +717,7 @@ pub(crate) async fn send_in(
         }
         if let Some(card) = agents::typed_answer::the_card(&open) {
             let request_id = card.request_id.clone();
-            match answer_card(&app, &agent_id, &request_id, true, None, None, None) {
+            match answer_card_from(&app, &agent_id, &request_id, true, None, None, None, None) {
                 Ok(()) => {
                     let _ = runner::record(
                         &app,
@@ -645,6 +850,67 @@ pub async fn agents_files(agent_id: String) -> Result<Vec<files::SharedFile>, Co
         .map_err(agents::err_other)?
 }
 
+/// Where a path in an agent's reply may open: its home, the user's projects,
+/// and (added off the async workers, `add_copy_root`) its own copy.
+async fn path_roots(
+    agent_id: &str,
+) -> Result<(std::path::PathBuf, Vec<std::path::PathBuf>), CommandError> {
+    let home = store::agent_home(agent_id)?;
+    let mut roots = vec![home.clone()];
+    if let Ok(projects) = crate::commands::projects::list_projects().await {
+        roots.extend(
+            projects
+                .into_iter()
+                .map(|p| std::path::PathBuf::from(p.path)),
+        );
+    }
+    Ok((home, roots))
+}
+
+fn add_copy_root(agent_id: &str, roots: &mut Vec<std::path::PathBuf>) {
+    if let Some(copy) = store::get(agent_id).ok().and_then(|a| a.copy) {
+        roots.push(std::path::PathBuf::from(copy.path));
+    }
+}
+
+/// The same check for any caller (the desk command, a phone): the reply's
+/// paths against this agent's open allowlist (its home, your projects, its copy).
+pub async fn check_paths_for(
+    agent_id: String,
+    paths: Vec<String>,
+) -> Result<Vec<files::PathCheck>, CommandError> {
+    let (home, mut roots) = path_roots(&agent_id).await?;
+    blocking(move || {
+        add_copy_root(&agent_id, &mut roots);
+        Ok(files::check_paths(&paths, &home, &roots))
+    })
+    .await
+}
+
+/// The paths written in a reply, checked before anyone clicks (at most 64):
+/// an image is drawn in the bubble, a file or folder is a link, one that
+/// isn't there is muted, and one outside the open allowlist is plain text.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_check_paths(
+    app: AppHandle,
+    agent_id: String,
+    paths: Vec<String>,
+) -> Result<Vec<files::PathCheck>, CommandError> {
+    let (home, mut roots) = path_roots(&agent_id).await?;
+    let checks = blocking(move || {
+        add_copy_root(&agent_id, &mut roots);
+        Ok(files::check_paths(&paths, &home, &roots))
+    })
+    .await?;
+    use tauri::Manager;
+    // An image drawn in the bubble: that one file, inside the allowlist.
+    for full in checks.iter().filter_map(|c| c.full.as_deref()) {
+        let _ = app.asset_protocol_scope().allow_file(full);
+    }
+    Ok(checks)
+}
+
 /// A path an agent wrote in its reply, clicked: a document, image or text file
 /// opens in its default app; anything else is only shown in Finder; a path
 /// outside the agent's folder, the user's projects and its copy is refused. Returns
@@ -656,21 +922,10 @@ pub async fn agents_open_path(
     path: String,
     reveal: Option<bool>,
 ) -> Result<files::PathAction, CommandError> {
-    let home = store::agent_home(&agent_id)?;
-    // Its home, the user's projects, and its own copy of its project.
-    let mut roots = vec![home.clone()];
-    if let Ok(projects) = crate::commands::projects::list_projects().await {
-        roots.extend(
-            projects
-                .into_iter()
-                .map(|p| std::path::PathBuf::from(p.path)),
-        );
-    }
+    let (home, mut roots) = path_roots(&agent_id).await?;
     // The registry, canonical paths and `open`: off the async workers.
     blocking(move || {
-        if let Some(copy) = store::get(&agent_id).ok().and_then(|a| a.copy) {
-            roots.push(std::path::PathBuf::from(copy.path));
-        }
+        add_copy_root(&agent_id, &mut roots);
         let (full, action) = files::local_path(&path, &home, &roots, reveal.unwrap_or(false))?;
         files::perform(&full, action)?;
         Ok(action)
@@ -856,6 +1111,10 @@ pub struct UpdateAgentInput {
     /// "Save new skills": `auto`, `ask` or `off` (`agents::skills_learn`).
     #[serde(default)]
     pub learn_skills: Option<agents::skills_learn::Learning>,
+    /// Its routines cap (`agents::routine_cap`): tokens this week at which
+    /// its routines stop starting; 0 clears it.
+    #[serde(default)]
+    pub routine_cap: Option<u64>,
 }
 
 #[tauri::command]
@@ -925,6 +1184,11 @@ pub async fn agents_update(
         .as_deref()
         .map(store::normalize_effort)
         .transpose()?;
+    let routine_cap = input
+        .routine_cap
+        .map(agents::routine_cap::checked)
+        .transpose()
+        .map_err(|e| agents::err_invalid("routineCap", e))?;
     let project = match input.project.as_deref() {
         Some(p) => Some(project::resolve(p).await?.map(|p| p.path)),
         None => None,
@@ -994,6 +1258,9 @@ pub async fn agents_update(
         if let Some(m) = routine_model {
             a.routine_model = m;
         }
+        if let Some(cap) = routine_cap {
+            agents::routine_cap::set(a, cap);
+        }
         if let Some(e) = effort {
             a.effort = e;
         }
@@ -1013,6 +1280,9 @@ pub async fn agents_update(
     if let Some(direct) = input.work_directly {
         let id = agent_id.clone();
         blocking(move || agents::policy::set_direct(&id, direct)).await?;
+        // Its open copy's work goes into the project (at its turn's end if
+        // one is running).
+        agents::task::bring_in_waiting(&app);
     }
     // The name and role are written into CLAUDE.md's heading, so any change
     // to them (or the instructions) rewrites it — memory is preserved.
@@ -1414,6 +1684,11 @@ pub async fn agents_conversation_rename(
 /// "Rewind to here" (and Edit and resend, before its send): the
 /// conversation carries on from just before the user's message; what came
 /// after is folded, not deleted. Refused while a turn runs.
+///
+/// `undo_code`: the user also chose "Also undo the code changes since then"
+/// (`rewind_code`). Absent or false, the agent's copy keeps its changes, as
+/// before (the phone sends nothing). When it's asked for and can't be done,
+/// nothing changes, the chat included.
 #[tauri::command]
 #[tracing::instrument(skip(app))]
 pub async fn agents_conversation_rewind(
@@ -1421,12 +1696,52 @@ pub async fn agents_conversation_rewind(
     agent_id: String,
     conversation_id: String,
     message_id: String,
+    undo_code: Option<bool>,
 ) -> Result<conversations::Conversations, CommandError> {
+    let code = if undo_code == Some(true) {
+        let (id, conversation, message) = (
+            agent_id.clone(),
+            conversation_id.clone(),
+            message_id.clone(),
+        );
+        blocking(move || agents::rewind::check(&id, &conversation, &message)).await?;
+        let restored =
+            agents::rewind_code::restore(&agent_id, &conversation_id, &message_id).await?;
+        let _ = app.emit(runner::EVENT_REGISTRY, ());
+        Some(agents::rewind_code::line(&restored))
+    } else {
+        None
+    };
     let id = agent_id.clone();
-    let done = blocking(move || agents::rewind::rewind(&id, &conversation_id, &message_id)).await?;
+    let undid = code.is_some();
+    let done = blocking(move || {
+        agents::rewind::rewind_undoing(&id, &conversation_id, &message_id, code.as_deref())
+    })
+    .await
+    .map_err(|e| match undid {
+        // Something started in the moment between: say the code went back.
+        true => CommandError::expected(format!(
+            "The copy's code went back, but the chat couldn't: {e}"
+        )),
+        false => e,
+    })?;
     let _ = runner::record(&app, done.line);
     let _ = app.emit(runner::EVENT_CONVERSATIONS, &agent_id);
     Ok(done.conversations)
+}
+
+/// Whether going back before the user's message can also undo the code in
+/// the agent's copy, and what it would undo: the Rewind confirm and the
+/// Edit bar offer "Also undo the code changes since then" only when this
+/// says so. `None` when the point isn't known or there's nothing to undo.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_conversation_code_offer(
+    agent_id: String,
+    conversation_id: String,
+    message_id: String,
+) -> Result<Option<agents::rewind_code::CodeOffer>, CommandError> {
+    agents::rewind_code::offer(&agent_id, &conversation_id, &message_id).await
 }
 
 /// "Fork from here": a new conversation with everything before the user's
@@ -1501,6 +1816,32 @@ pub async fn agents_answer_approval(
     note: Option<String>,
     choice: Option<usize>,
 ) -> Result<(), CommandError> {
+    answer_approval_from(
+        app,
+        agent_id,
+        request_id,
+        allow,
+        always,
+        note,
+        choice,
+        agents::answer_gate::Source::Desk,
+    )
+    .await
+}
+
+/// [`agents_answer_approval`] saying where the answer is from (the phone's
+/// route passes `Phone`, or `PhoneLockScreen` for a notification's button).
+#[allow(clippy::too_many_arguments)]
+pub async fn answer_approval_from(
+    app: AppHandle,
+    agent_id: String,
+    request_id: String,
+    allow: bool,
+    always: Option<bool>,
+    note: Option<String>,
+    choice: Option<usize>,
+    source: agents::answer_gate::Source,
+) -> Result<(), CommandError> {
     // A login card answered with plain Allow / Deny (a phone from before
     // login cards): Allow starts its first way in on this Mac.
     let login = {
@@ -1515,18 +1856,6 @@ pub async fn agents_answer_approval(
     if front.is_some() {
         return agents::browser_profiles::answer(&app, &agent_id, &request_id, allow).await;
     }
-    // "Needs you in its browser": Not now from anywhere; Step in only from
-    // the desk's own button (`agents_step_in`), never a plain Allow.
-    let step_in = {
-        let (a, r) = (agent_id.clone(), request_id.clone());
-        blocking(move || Ok(agents::step_in::is_step_in(&a, &r))).await?
-    };
-    if step_in {
-        if allow {
-            return Err(CommandError::expected(agents::step_in::ON_YOUR_MAC));
-        }
-        return agents::step_in::decline(&app, &agent_id, &request_id).await;
-    }
     if login.is_some() {
         return if allow {
             agents::logins::allow_from_old_client(&app, &agent_id, &request_id).await
@@ -1538,44 +1867,18 @@ pub async fn agents_answer_approval(
                 .await
         };
     }
-    blocking(move || answer_card(&app, &agent_id, &request_id, allow, always, note, choice)).await
-}
-
-/* --------------------------------------------------------------- step in */
-
-/// Step into an agent's browser for its card: the tab's window comes
-/// forward on this Mac and the agent can't use that tab until Hand back.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_step_in(
-    app: AppHandle,
-    agent_id: String,
-    request_id: String,
-) -> Result<(), CommandError> {
-    agents::step_in::step_in(&app, &agent_id, &request_id).await
-}
-
-/// Bring the tab the user stepped into forward again.
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_step_in_show(agent_id: String) -> Result<(), CommandError> {
-    agents::step_in::show(&agent_id).await
-}
-
-/// Hand the agent its browser back: it's woken with where the page is now.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_step_in_hand_back(
-    app: AppHandle,
-    agent_id: String,
-    request_id: String,
-) -> Result<(), CommandError> {
-    agents::step_in::hand_back(
-        &app,
-        &agent_id,
-        &request_id,
-        crate::agent_browser::step_in::How::HandedBack,
-    )
+    blocking(move || {
+        answer_card_from(
+            &app,
+            &agent_id,
+            &request_id,
+            allow,
+            always,
+            note,
+            choice,
+            Some(source),
+        )
+    })
     .await
 }
 
@@ -1908,6 +2211,8 @@ pub async fn agents_policy_set(
         let app = app.clone();
         let _ = blocking(move || Ok(agents::mcp::sweep_auto_allowed(&app))).await;
     }
+    // Switched to work directly: an open copy's work goes into the project.
+    agents::task::bring_in_waiting(&app);
     emit_registry(&app);
     let _ = app.emit(agents::policy_card::EVENT, ());
     Ok(())
@@ -1932,7 +2237,8 @@ pub async fn agents_connection_delete(
     Ok(())
 }
 
-pub(crate) fn answer_card(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn answer_card_from(
     app: &AppHandle,
     agent_id: &str,
     request_id: &str,
@@ -1940,6 +2246,7 @@ pub(crate) fn answer_card(
     always: Option<bool>,
     note: Option<String>,
     choice: Option<usize>,
+    source: Option<agents::answer_gate::Source>,
 ) -> Result<(), CommandError> {
     let note = note
         .map(|n| n.trim().chars().take(MAX_DENY_NOTE).collect::<String>())
@@ -1956,22 +2263,22 @@ pub(crate) fn answer_card(
     // One answer per card (`answer_gate`): the desk, the phone, a typed yes
     // and an admin agent racing on this card, exactly one gets past here;
     // the others are told what it answered, and nothing of theirs runs.
-    let _claim = agents::answer_gate::claim(
+    let _claim = agents::answer_gate::claim_from(
         agent_id,
         request_id,
         &agents::answer_gate::said(allow, always == Some(true), None),
+        source,
     )?;
     let approval = store::find_approval(agent_id, request_id)?
         .ok_or_else(|| CommandError::expected("That request no longer exists."))?;
     if approval.status != store::ApprovalStatus::Pending {
         return Err(agents::answer_gate::lost(agent_id, request_id));
     }
-    // "Needs you in its browser": Step in is the desk's button and Not now
-    // its own answer (`agents_answer_approval`), never a plain Allow here
-    // (a typed yes, an older path): that closed the card with no hold and
-    // never woke the agent.
+    // A retired "needs you in its browser" card: nothing can act on it.
     if approval.step_in.is_some() {
-        return Err(CommandError::expected(agents::step_in::ON_YOUR_MAC));
+        return Err(CommandError::expected(
+            "This sign-in used the old browser; ask again.",
+        ));
     }
     // The import connector's own cards: consent, and the staged agents.
     if approval.connector.is_some() {
@@ -2020,6 +2327,18 @@ pub(crate) fn answer_card(
         }
         return decline_secret(app, agent_id, request_id, request, note.as_deref());
     }
+    // What Bold's floor keeps asking (money, deleting for good, pushing,
+    // credentials, `sudo`…) is never kept as a standing yes.
+    if allow && always == Some(true) {
+        if let (Some(tool), Some(input)) = (&approval.tool, &approval.input) {
+            let agent = store::get(agent_id)?;
+            if let Some(why) = agents::remember::never_always(&agent, tool, input) {
+                return Err(CommandError::expected(format!(
+                    "This one can't be always allowed: {why}. Allow it once instead."
+                )));
+            }
+        }
+    }
     let scope = if allow && always == Some(true) {
         Some(approval.always.clone().ok_or_else(|| {
             CommandError::expected("This one can't be always allowed. Allow it once instead.")
@@ -2062,8 +2381,12 @@ pub(crate) fn answer_card(
                 continue;
             };
             // Someone answering it has it.
-            let Some(_covered) = agents::answer_gate::try_claim(agent_id, &id, "Always allowed")
-            else {
+            let Some(_covered) = agents::answer_gate::try_claim_from(
+                agent_id,
+                &id,
+                "Always allowed",
+                agents::answer_gate::Source::Rule,
+            ) else {
                 continue;
             };
             let Some(message) = store::allow_always(agent_id, &id, &scope)? else {
@@ -3192,6 +3515,10 @@ pub async fn agents_disk_free_up(agent_id: String) -> Result<agents::disk::Freed
     blocking(move || agents::store::get(&id).map(|_| ())).await?;
     Ok(agents::disk::free_up(&agent_id).await)
 }
+
+#[cfg(test)]
+#[path = "agents_overview_bench.rs"]
+mod overview_bench;
 
 #[cfg(test)]
 mod tests {

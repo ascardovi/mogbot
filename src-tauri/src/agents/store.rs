@@ -127,6 +127,13 @@ pub struct Agent {
     /// No OS notifications for this agent. Unread and the Dock badge still count it.
     #[serde(default)]
     pub muted: bool,
+    /// Paused: its routines are off (those this switched off are marked, so
+    /// Resume starts only them) and what it was doing was stopped; what
+    /// waited in its queue is held for Resume, and later messages follow
+    /// `runner::paused` (the user's run, others' are held). Set by the user (its ⋯ menu) or an admin
+    /// (`agents::admin::set_paused`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     /// "Save new skills": Automatically / Ask me (the default) / Off
     /// (`agents/skills_learn.rs`). Absent in registries from before it.
     #[serde(
@@ -170,6 +177,11 @@ pub struct Agent {
     /// model), `"same"` is always its own model, or one of its engine's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_model: Option<String>,
+    /// "Pause its routines once it has used this many tokens this week"
+    /// (`routine_cap`). `None` (the default, and every registry from before
+    /// it): no cap. Only unattended work stops; the user's messages run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine_cap: Option<super::routine_cap::RoutineCap>,
     /// Secrets it asked for and the user saved: names and references only.
     /// The values are in the Keychain (see `secrets`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -404,6 +416,31 @@ pub struct Approval {
     /// Status is `expired`; the card reads as a one-line receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry: Option<super::expiry::Expiry>,
+    /// Where the answer came from (`answer_gate::Source`): the desk, the
+    /// phone, a phone's lock screen, an admin agent, the app at the
+    /// independence level or under a rule. Absent while pending, and on
+    /// answers from before it was recorded or from a path that doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_from: Option<super::answer_gate::Source>,
+    /// One plain sentence on what "Always allow" on this card would cover
+    /// ("Every future `git push origin main` from this agent."), or why it
+    /// can't be ("Can't be always allowed: it spends money."). Made on the
+    /// Mac when the card is raised (`remember::always_note`); absent on
+    /// cards that never offer it, and from before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_note: Option<String>,
+    /// One plain sentence on what is at risk ("Deletes ~/Exports/2024 for
+    /// good.", "Publishes to main, which others can see."), made on the Mac
+    /// from the parsed call (`agents/risk_note.rs`); absent when nothing is
+    /// recognised, never a guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_note: Option<String>,
+    /// Always allow is refused on this card (`remember::never_always`):
+    /// money, deleting for good, `sudo`, force pushes, system changes,
+    /// credentials. `always_note` says why. A client hides or disables
+    /// Always from this, not from the note's words.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_refused: bool,
     /// "Change this agent's settings?" (`propose_settings_change`,
     /// `agents/policy_card.rs`): who, what, before and after in plain words.
     /// Nothing changes until the user allows it; the card's own text
@@ -428,13 +465,13 @@ pub struct Approval {
     /// Older clients show a plain Allow / Deny over the same summary and detail.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<super::routine_steps::Gate>,
-    /// "<Agent> needs you in its browser: <reason>" (`ask_user_to_step_in`,
-    /// `agents/step_in.rs`): Step in (desk only) brings the agent's tab
-    /// forward for the user, Hand back answers it; Deny is Not now. Older
-    /// clients show the same title and detail with a plain Allow / Deny,
-    /// and an Allow is refused with "Step in on your Mac".
+    /// A retired "<Agent> needs you in its browser" card (Step in, removed
+    /// with the agents' own browser). Kept only so an old stored card still
+    /// loads: whatever it held is not read, nothing raises one any more, and
+    /// the sweep closes it (`expiry.rs`); the desk and phone show it as one
+    /// plain line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub step_in: Option<super::step_in::StepIn>,
+    pub step_in: Option<serde_json::Value>,
     /// "All your Claude Code accounts are out until 4:00 PM. Carry on with
     /// Codex until then?" (`agents/crossover.rs`): Always (Allow + always),
     /// Just this time (Allow), Wait (Deny). Older clients show a plain
@@ -467,6 +504,11 @@ pub struct Approval {
     /// card from before this was recorded) opens in full too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk: Option<Risk>,
+    /// The Gmail account a one-email plan goes out from, when the app knows
+    /// it (what the page showed when an agent last used Gmail, `browser_profiles`).
+    /// Absent when it doesn't: the card then says only "goes out as you".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_from: Option<String>,
 }
 
 /// `Approval::risk`.
@@ -589,6 +631,11 @@ pub struct AgentMessage {
     /// Absent on lines written before there were several: the first one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
+    /// On a user message: the message it answers (`agents/reply.rs`), filled
+    /// by the Mac from the stored original. Never in what the agent reads
+    /// from the log; the turn is told it once. Older builds show the text alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<super::reply::ReplyRef>,
 }
 
 /// A fix a note offers, as a button that opens where it's done.
@@ -745,7 +792,7 @@ fn registry_path() -> Result<PathBuf, CommandError> {
 /// an atomic rename, so a new version is a new inode and mtime; a hand edit or
 /// another app's write changes the stamp too.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FileStamp {
+pub(crate) struct FileStamp {
     modified: Option<std::time::SystemTime>,
     len: u64,
     #[cfg(unix)]
@@ -753,7 +800,7 @@ struct FileStamp {
 }
 
 impl FileStamp {
-    fn of(path: &Path) -> Option<FileStamp> {
+    pub(crate) fn of(path: &Path) -> Option<FileStamp> {
         let meta = std::fs::metadata(path).ok()?;
         Some(FileStamp {
             modified: meta.modified().ok(),
@@ -975,11 +1022,22 @@ fn harden_tree(dir: &Path, depth: usize) {
 /// Written twice: the copy is what [`recover_registry`] falls back on if the
 /// main file is ever torn.
 fn write_registry(registry: &Registry) -> Result<(), CommandError> {
-    let json = serde_json::to_vec_pretty(&registry.to_value()?)
-        .map_err(|e| super::err_other(e.to_string()))?;
+    let value = registry.to_value()?;
+    let json = serde_json::to_vec_pretty(&value).map_err(|e| super::err_other(e.to_string()))?;
     let path = registry_path()?;
     *REGISTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     write_atomic(&path, &json)?;
+    // The version just written is what the next read would parse: kept, so
+    // the first `list()` after each write (a chat line's preview, an unread
+    // count) doesn't read and parse the whole file again. Built from what
+    // went to disk, not the in-memory copy, so a field that isn't saved
+    // isn't served either. Same length, else something else wrote since.
+    if let Some(stamp) = FileStamp::of(&path).filter(|s| s.len == json.len() as u64) {
+        if let Some(written) = Registry::from_value(value) {
+            *REGISTRY_CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some((path.clone(), stamp, written));
+        }
+    }
     if let Err(e) = write_atomic(&path.with_extension("json.bak"), &json) {
         tracing::warn!("[Agents] registry backup not written: {e}");
     }
@@ -1299,6 +1357,7 @@ pub fn create(new: NewAgent) -> Result<Agent, CommandError> {
 }
 
 /// [`create`]'s registry half, under the lock: nothing but the registry.
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 fn register_new(id: String, name: String, new: NewAgent) -> Result<Agent, CommandError> {
     let _guard = lock::take()?;
     let mut registry = read_registry()?;
@@ -1368,12 +1427,14 @@ fn register_new(id: String, name: String, new: NewAgent) -> Result<Agent, Comman
         away: None,
         context: None,
         routine_model: None,
+        routine_cap: None,
         learn_skills: Default::default(),
         account: None,
         template: None,
         reach: Default::default(),
         conversations: Default::default(),
         muted: false,
+        paused: false,
         check_ins: Vec::new(),
         usage: Default::default(),
         permissions: Vec::new(),
@@ -1491,6 +1552,7 @@ pub fn instructions_of(raw: &str) -> String {
 /// avatar and settings as they were there. Refused if the id or the name is
 /// already taken, or it would be a second Chief of Staff. Its home must
 /// already be in place.
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 pub fn insert_imported(mut agent: Agent) -> Result<Agent, CommandError> {
     validate_id(&agent.id)?;
     agent.name = validate_name(&agent.name)?;
@@ -1738,6 +1800,7 @@ pub fn restore(id: &str) -> Result<Agent, CommandError> {
 }
 
 /// [`restore`]'s list half, under the lock: the registry, then the trash list.
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 fn restore_entry(id: &str) -> Result<Agent, CommandError> {
     let _guard = lock::take()?;
     let mut items = read_trash();
@@ -1831,7 +1894,7 @@ fn log_path(agent_id: &str) -> Result<PathBuf, CommandError> {
 /// (`approvals.jsonl`). The log itself is only ever appended to: answering a
 /// card used to rewrite every message the agent had, under a lock every
 /// other agent's appends waited on.
-fn answers_path(agent_id: &str) -> Result<PathBuf, CommandError> {
+pub(crate) fn answers_path(agent_id: &str) -> Result<PathBuf, CommandError> {
     Ok(agent_home(agent_id)?.join("approvals.jsonl"))
 }
 
@@ -1866,6 +1929,8 @@ struct Answer {
     set_aside: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     expiry: Option<super::expiry::Expiry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answered_from: Option<super::answer_gate::Source>,
 }
 
 impl Answer {
@@ -1884,6 +1949,9 @@ impl Answer {
         }
         if self.expiry.is_some() {
             approval.expiry = self.expiry;
+        }
+        if self.answered_from.is_some() {
+            approval.answered_from = self.answered_from;
         }
     }
 }
@@ -2686,6 +2754,13 @@ fn resolve_approval_as(
             choice: choice.map(str::to_string),
             set_aside: set_aside.map(str::to_string),
             expiry,
+            // Whoever holds the card's claim says where the answer is from;
+            // closing by expiry or being set aside is nobody's answer.
+            answered_from: if status == ApprovalStatus::Expired {
+                None
+            } else {
+                super::answer_gate::source_of(request_id)
+            },
         };
         append_line(&answers_path(agent_id)?, &answer)?;
         if let Some(approval) = message.approval.as_mut() {

@@ -14,24 +14,20 @@
 import { useLinkLive } from '../lib/linkLive';
 import type { Agent, AgentMessage, Approval, ImportProposal } from '@shipstudio/companion-protocol';
 import {
+  cardTitle,
+  softBreaks,
   CROSSOVER_ALWAYS,
   CROSSOVER_ONCE,
   CROSSOVER_WAIT,
   GATE_ALLOW,
   GATE_DENY,
-  MAC_FEATURES,
   SKILL_NOT_NOW,
   SKILL_SAVE,
   skillCardNote,
   SKILL_OFFER_NOTE,
-  stepInSource,
+  cantAlwaysAllow,
 } from '@shipstudio/companion-protocol';
-import { router } from 'expo-router';
 import {
-  stepInAtComputer,
-  STEP_IN_FROM_HERE,
-  stepInOnYourComputer,
-  stepInOnPhone,
 } from '../lib/agents';
 import { highRisk } from '../lib/needsYou';
 import {
@@ -64,7 +60,7 @@ import {
 import { haptic } from '../lib/haptics';
 import { useInFlight } from '../lib/once';
 import { answerApproval, call, describeError } from '../lib/session';
-import { useApp, useServed } from '../lib/store';
+import { useApp } from '../lib/store';
 import { fonts, iconSize, radius, space, type } from '../lib/theme';
 import { makeStyles, useAppearance, useColors } from '../lib/appearance';
 import { choose } from './menu';
@@ -73,7 +69,6 @@ import { PlanList } from './planList';
 import { GateBody } from './gateBody';
 import { SkillCardBody } from './skills';
 import { ShowAll } from './ShowAll';
-import { SideScroll } from './SideScroll';
 import { Card, Line, offlineNote, TextAction, useActionShare } from './surfaces';
 import { Button, Icon, T } from './ui';
 import { useComputer } from '../lib/computer';
@@ -256,6 +251,9 @@ export function ApprovalCard({
   const large = fontScale >= LARGE_TEXT;
   const connected = useLinkLive();
   const pending = approval.status === 'pending';
+  // The title names where a copy, move or delete goes: a yes says what it says yes to.
+  // Shortened in the middle if long, and breakable only at / and - (never inside a number).
+  const heading = softBreaks(cardTitle(approval));
   const paused = pending && agent.status.state === 'idle';
   const fit = useFitDetail(pending && !full, message.id, paused);
   const compact = useShortPane();
@@ -287,26 +285,19 @@ export function ApprovalCard({
   const off = !!busy || !connected;
   // Behind ⋯: the broader answer, and a denial with a note. One row of
   // answers under the thumb, never a second line of them.
-  const alwaysOption = approval.always
-    ? [{ label: `Always allow ${approval.always.label}`, run: () => void answer(true, true) }]
-    : [];
+  const noAlways = cantAlwaysAllow(approval);
+  const alwaysOption =
+    approval.always && !noAlways
+      ? [{ label: `Always allow ${approval.always.label}`, run: () => void answer(true, true) }]
+      : [];
   const more = [...alwaysOption, { label: 'Deny with a note…', run: () => setNoting(true) }];
 
   // "<source> sent what it knows": Ignore / Save to memory, nothing else.
   const handoff = !!approval.handoff;
-  // "Needs you in its browser": Not now, and Step in here where the Mac lets
-  // the phone into the tab (`agents.stepInBegin`); else Step in is at the Mac.
-  const stepIn = approval.stepIn;
-  const stepInHere = useServed('agents.stepInBegin', MAC_FEATURES.stepInPhone);
-  const stepInFromHere = () =>
-    router.push({
-      pathname: '/signin',
-      params: { agentId: message.agentId, requestId: approval.requestId, stepIn: '1' },
-    });
   // "Save … as a skill?": Not now / Save, nothing behind ⋯.
   const skill = approval.skill;
   const consentCard =
-    approval.connector?.kind === 'consent' || !!approval.front || handoff || !!stepIn || !!skill;
+    approval.connector?.kind === 'consent' || !!approval.front || handoff || !!skill;
   // "OK to go on?" between a routine's steps: Stop here / Go ahead, nothing broader.
   const gate = approval.gate;
   // "Carry on with Codex until then?": Wait, Just this time, Always; nothing behind ⋯.
@@ -317,9 +308,7 @@ export function ApprovalCard({
   const risky = highRisk(approval);
   const [denyWord, allowWord] = approval.front
     ? ['Not now', 'Check again']
-    : stepIn
-      ? ['Not now', stepInHere ? 'Step in' : '']
-      : handoff
+    : handoff
         ? ['Ignore', 'Save to memory']
         : gate
           ? [GATE_DENY, GATE_ALLOW]
@@ -334,7 +323,7 @@ export function ApprovalCard({
 
   if (!pending) {
     return (
-      <Receipt status={approval.status} title={approval.title} outcome={outcome}>
+      <Receipt status={approval.status} title={heading} outcome={outcome}>
         {!!approval.detail &&
           (approval.connector?.kind === 'consent' ? (
             <T variant="small" color={colors.textSecondary}>
@@ -378,7 +367,7 @@ export function ApprovalCard({
       {!consent && !gate && !crossover && (
         <MoreAnswers
           disabled={off || !armed}
-          onPress={() => choose(approval.title, more, scope ?? undefined)}
+          onPress={() => choose(heading, more, scope ?? undefined)}
         />
       )}
       <Button
@@ -414,22 +403,7 @@ export function ApprovalCard({
           />
         </>
       )}
-      {stepIn && stepInHere && (
-        <Button
-          title={allowWord}
-          variant="answer"
-          disabled={off}
-          focusable={armed}
-          onPress={() => {
-            haptic.select();
-            stepInFromHere();
-          }}
-          accessibilityHint={`Its tab on ${comp.your} shows here, and you do it by touch.`}
-          testID="step-in-here"
-          style={share}
-        />
-      )}
-      {!stepIn && !crossover && (
+      {!crossover && (
         <Button
           title={allowWord}
           // An offer's yes is a choice, not a release: outlined, not solid.
@@ -447,17 +421,28 @@ export function ApprovalCard({
         found it, so every repeat read asked again). Still a deliberate second
         step: it opens the sheet that says exactly what it covers.
       */}
-      {!!approval.always && !consent && !gate && !crossover && !risky && (
+      {!!approval.always && !noAlways && !consent && !gate && !crossover && !risky && (
         <Button
           title={`Always allow ${approval.always.label}…`}
           variant="ghost"
           disabled={off}
           focusable={armed}
-          onPress={() => choose(approval.title, alwaysOption, scope ?? undefined)}
+          onPress={() => choose(heading, alwaysOption, scope ?? undefined)}
           accessibilityHint={scope ?? undefined}
           testID="always-allow"
           style={cardStyles.always}
         />
+      )}
+      {/* What Always allow would cover (or why it can't be): one sentence, under it, whatever else the note says. */}
+      {!!approval.always && !!approval.alwaysNote && !consent && !gate && !crossover && (
+        <T
+          variant="caption"
+          color={colors.textMuted}
+          style={{ textAlign: 'center' }}
+          testID="always-note"
+        >
+          {approval.alwaysNote}
+        </T>
       )}
     </Animated.View>
   );
@@ -469,10 +454,8 @@ export function ApprovalCard({
       icon={
         risky
           ? 'exclamationmark.triangle'
-          : stepIn
-            ? 'globe'
-            : skill
-              ? 'graduationcap'
+          : skill
+            ? 'graduationcap'
               : crossover
                 ? 'arrow.left.arrow.right'
                 : consent
@@ -483,17 +466,14 @@ export function ApprovalCard({
                       ? 'arrow.trianglehead.2.clockwise'
                       : 'checkmark.shield'
       }
-      title={approval.title}
+      title={heading}
       // Whose and where, as its sibling import card says it.
       source={
         consent && approval.connector
           ? `From ${approval.connector.source} · over Remote access`
           : gate
             ? `${gate.routine} · step ${gate.done} of ${gate.total} done`
-            : stepIn
-              ? // Where, as the desk's card says it: "login.example.com · Verify it's you".
-                stepInSource(stepIn)
-              : undefined
+            : undefined
       }
       // The pin above the chat shows the question while this can't fit whole.
       hideHead={fit.pinned}
@@ -502,15 +482,7 @@ export function ApprovalCard({
       note={
         !connected
           ? offlineNote()
-          : stepIn
-            ? stepIn.inSince
-              ? stepIn.onPhone
-                ? stepInOnPhone(stepIn.onPhone, comp.kind)
-                : stepInAtComputer(comp.kind)
-              : stepInHere
-                ? STEP_IN_FROM_HERE
-                : stepInOnYourComputer(comp.kind)
-            : gate
+          : gate
               ? 'It waits for you, and closes if the routine runs again first.'
               : skill
                 ? [skillCardNote(skill), SKILL_OFFER_NOTE].filter(Boolean).join(' ')
@@ -523,16 +495,14 @@ export function ApprovalCard({
                   ? 'It paused here for you. Allow it and it picks up where it left off.'
                   : undefined
       }
-      actions={answers && !stepIn?.inSince ? actions : undefined}
+      actions={answers ? actions : undefined}
     >
-      {/* A step-in card's reason is its title, and its detail is the desk's
-          ("opens on this Mac"): the note says where to step in instead. */}
       {skill ? (
         // When to use it, then the steps as they'd be saved: never in the
         // fitted scroll area, which cut the steps off on a short pane.
         <SkillCardBody skill={skill} />
       ) : (
-        !!(crossover ? approval.summary : !stepIn && approval.detail) && (
+        !!(crossover ? approval.summary : approval.detail) && (
           <FittedDetail fit={fit}>
             {crossover ? (
               <T color={colors.textBody}>{approval.summary}</T>
@@ -550,6 +520,12 @@ export function ApprovalCard({
             )}
           </FittedDetail>
         )
+      )}
+      {/* Why this one is asked, as the Mac worked it out from the call (never worked out here). */}
+      {pending && !!approval.riskNote && (
+        <T variant="small" color={colors.textSecondary} testID="approval-risk-note">
+          {approval.riskNote}
+        </T>
       )}
       {noting && (
         <Animated.View entering={FadeIn.duration(150)}>
@@ -1045,7 +1021,6 @@ export function Receipt({
     <Animated.View entering={FadeIn.duration(200)} layout={LinearTransition.duration(200)}>
       <Line
         icon={glyph}
-        tone={status === 'allowed' ? 'success' : undefined}
         lead={word}
         text={title}
         testID="receipt"
@@ -1165,7 +1140,7 @@ export function Fields({ fields, lines }: { fields: [string, string][]; lines: n
               {label}
             </T>
             <T color={colors.textPrimary} selectable numberOfLines={max}>
-              {value}
+              {softBreaks(value)}
             </T>
           </View>
         ))}
@@ -1176,40 +1151,62 @@ export function Fields({ fields, lines }: { fields: [string, string][]; lines: n
 }
 
 /**
- * The exact command, never re-wrapped: a line break inside `acme-site`
- * reads as a different path. Long lines scroll sideways instead, and what
- * is selected and copied is the command itself, character for character.
+ * The exact command, in full: monospace, breaking anywhere (a long path wraps
+ * mid-name rather than hiding its end, which is the part a yes depends on),
+ * at most `COMMAND_LINES` lines, then "Show all" opens the rest. Nothing is
+ * hidden behind a sideways scroll or a fade: what is selected and copied is
+ * the command itself, character for character.
  */
+export const COMMAND_LINES = 6;
+/** About how many monospace characters fit a card's line: a long one is capped, with Show all. */
+const COMMAND_LINE_CHARS = 34;
+
 export function Command({ text, lines }: { text: string; lines: number }) {
   const cardStyles = useCardStyles();
   const colors = useColors();
   const [all, setAll] = useState(false);
-  // Long commands are never cut silently: past `lines` they say how many
-  // more there are, and a tap shows the rest.
+  const [measured, setMeasured] = useState(0);
+  const cap = Math.min(lines, COMMAND_LINES);
+  // A command with more lines than the cap, or one line long enough to wrap
+  // past it, says so and opens on a tap (measured where the platform reports
+  // it, else by length: an unneeded Show all is harmless, a hidden end is not).
   const rows = text.split('\n');
-  const long = rows.length > lines;
+  const wrapped = rows.reduce(
+    (n, r) => n + Math.max(1, Math.ceil(r.length / COMMAND_LINE_CHARS)),
+    0
+  );
+  const long = rows.length > cap || Math.max(measured, wrapped) > cap;
   const over = long && !all;
   return (
-    <View style={cardStyles.cardDetail}>
-      <SideScroll
-        testID="command-scroll"
-        fade={colors.surfaceApp}
-        contentContainerStyle={cardStyles.cardDetailInner}
-      >
-        <T variant="mono" color={colors.textPrimary} selectable maxFontSizeMultiplier={1.5}>
-          {over ? rows.slice(0, lines).join('\n') : text}
+    <View style={cardStyles.cardDetail} testID="command-detail">
+      <View style={cardStyles.cardDetailInner}>
+        <T
+          variant="mono"
+          color={colors.textPrimary}
+          selectable
+          maxFontSizeMultiplier={1.5}
+          numberOfLines={over ? cap : undefined}
+          onTextLayout={(e) => setMeasured(e.nativeEvent.lines.length)}
+          // Break anywhere on the web too (native already breaks a word too long for the line).
+          style={BREAK_ANYWHERE}
+        >
+          {softBreaks(text)}
         </T>
-      </SideScroll>
+      </View>
       {long && (
         <ShowAll
           open={all}
           onPress={() => setAll((v) => !v)}
-          label={`Show all ${rows.length} lines`}
+          label={rows.length > cap ? `Show all ${rows.length} lines` : 'Show all'}
         />
       )}
     </View>
   );
 }
+
+// Lines break at the / and - the text gives them (`softBreaks`); only a token with none
+// wraps where it must, never by choice inside a number.
+const BREAK_ANYWHERE = { overflowWrap: 'anywhere' } as never;
 
 /** The parts of a request card the shared card doesn't draw: wells, fields, receipts, ⋯. */
 export const useCardStyles = makeStyles((colors) => ({

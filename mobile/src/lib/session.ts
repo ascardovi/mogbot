@@ -8,10 +8,12 @@ import type {
   Conversations,
   Alert,
   AgentMessage,
+  CompanionEvent,
   MemoryChange,
   MethodName,
   Params,
   Result,
+  ReplyRef,
   ResultRef,
   TeamSetupStepId,
   TeamSetupStepState,
@@ -36,7 +38,7 @@ import { FIRST_CONVERSATION } from '@shipstudio/companion-protocol';
 import { announce, replyAnnouncement } from './a11y';
 import { speakable } from './readAloud';
 import { conversationOfKey } from './conversations';
-import { needsYou } from './agents';
+import { needsYou, forgetDates } from './agents';
 import {
   badgeCount,
   clearAll,
@@ -71,7 +73,6 @@ import { getApp, setApp, update, useApp } from './store';
 import {
   addPending,
   closeCard,
-  applyEvent,
   type PendingAttachment,
   type PendingSend,
   confirmSend,
@@ -82,14 +83,23 @@ import {
 } from './sync';
 import { clearCache, http, localFiles, type PickedFile } from './files';
 import { relayImage, retryRelayImage, retryRelayImages } from './relayImages';
-import { createReads } from './reads';
+import { createIncoming } from './incoming';
+import { isAway, setAway } from './relaySocket';
+import { reportFault } from './fault';
+import { createReads, isRead, type CallOptions } from './reads';
+import { createReadTimings } from './readTimings';
 import { roomIdOf, roomKey, roomsOffered } from './rooms';
 import { registerPush } from './push';
 import { sendSecret } from './secrets';
 export { secretRouteProblem } from './secrets';
-import { DirectTransport, setTransportFaultReporter, WireFailure } from './transport';
+import {
+  DirectTransport,
+  setTransportFaultReporter,
+  WireFailure,
+  type DownloadProgress,
+} from './transport';
 import { recordCrash, sendCrashes } from './crash';
-import { asMessage, asOverview, asProjects, asRooms } from './wellFormed';
+import { asOverview, asProjects, asRooms } from './wellFormed';
 
 // A frame the phone couldn't handle is skipped (transport.ts) and logged here.
 setTransportFaultReporter((e) => void recordCrash(e, 'js', false).catch(() => {}));
@@ -215,6 +225,8 @@ let caughtUp = false;
 function connect(c: Credentials) {
   transport?.close();
   transport = null;
+  events.clear();
+  missed.overview = missed.projects = false;
   if (readsFor !== c.serverId) reads.forget();
   readsFor = c.serverId;
   if (!c.fingerprint) return refuseUnpinned();
@@ -222,7 +234,11 @@ function connect(c: Credentials) {
   // snapshot; within a run, every reconnect resumes where it left off.
   const t = isDemo(c)
     ? new DemoTransport()
-    : transportFor({ ...c, fingerprint: c.fingerprint }, () => getApp().cursor);
+    : transportFor({ ...c, fingerprint: c.fingerprint }, () => {
+        // What already came is in the cursor the Mac replays from.
+        events.flush();
+        return getApp().cursor;
+      });
   t.onState((link) => {
     // "As of" for everything shown while it's away: the moment it stopped being live.
     const was = getApp().link.kind;
@@ -233,6 +249,8 @@ function connect(c: Credentials) {
   t.onRefused((refusal) => setApp({ refusal }));
   t.onWelcome((welcome) => {
     caughtUp = false;
+    events.welcome();
+    timings.welcomed();
     retryRelayImages();
     setApp({
       welcome,
@@ -260,35 +278,86 @@ function connect(c: Credentials) {
       ).catch(() => undefined);
     }
   });
-  t.onEvent((event, cursor) => {
-    if (event.type === 'agents.message') {
-      const m = asMessage(event.message);
-      if (m) {
-        noticeMessage(m);
-        // A Mac that sends alerts decides which cards to post; an older one
-        // leaves it to this phone.
-        if (macSendsAlerts()) liveAlerts.heard(m);
-        else alertApproval(m);
-      }
-    }
-    update((s) => applyEvent(s, event, cursor));
-    if (event.type === 'alert') void notify(event.alert);
-    if (event.type === 'system.status') learnRoutes(event.status.routes);
+  t.onEvent(events.event);
+  transport = t;
+}
+
+/** Read again once caught up: an event that would have said it couldn't be applied. */
+const missed = { overview: false, projects: false };
+
+function passedEvent(event: CompanionEvent) {
+  if (event.type === 'agents.status' || event.type === 'agents.registry') missed.overview = true;
+  else if (event.type === 'projects.changed' || event.type === 'projects.removed')
+    missed.projects = true;
+  // Rooms are read at every catch-up; a message's chat is (`unloadChats`).
+  if (caughtUp) readMissed();
+}
+
+function readMissed() {
+  const { overview, projects } = missed;
+  missed.overview = missed.projects = false;
+  // Not read: the next catch-up asks again.
+  if (overview) void refreshOverview().catch(() => (missed.overview = true));
+  if (projects && canCall('projects.list'))
+    void refreshProjects().catch(() => (missed.projects = true));
+}
+
+/** The team as the Mac has it now. */
+async function refreshOverview() {
+  const fresh = asOverview(await call('agents.overview', {}));
+  if (fresh) setApp((s) => ({ overview: shareStructure(s.overview, fresh) }));
+}
+
+/** What an event sets off once it's in the store. */
+function afterEvent(event: CompanionEvent) {
+  switch (event.type) {
+    case 'alert':
+      void notify(event.alert).catch(reportFault);
+      return;
+    case 'system.status':
+      return learnRoutes(event.status.routes);
+    case 'sync.snapshot':
+      return learnRoutes(event.status.routes);
     // The Mac fires a registry event whenever setting up the team may read differently.
-    if (event.type === 'agents.registry') refreshTeamSetupSoon();
-    if (event.type === 'sync.snapshot') learnRoutes(event.status.routes);
+    case 'agents.registry':
+      return refreshTeamSetupSoon();
     // After a snapshot every chat is stale; re-fetch the one on screen now,
     // the others when they're opened. Then send what waited for the Mac.
-    if (event.type === 'sync.caughtUp') {
+    case 'sync.caughtUp': {
       caughtUp = true;
+      timings.frame('caught up');
       const open = getApp().openChat;
       if (open && !getApp().chats[open]?.loaded) void loadLatest(open);
+      readMissed();
       if (roomsOffered(getApp().welcome)) void refreshRooms().catch(() => {});
       void refreshTeamSetup().catch(() => {});
       void flushOutbox();
     }
-  });
-  transport = t;
+  }
+}
+
+/** What the Mac says, applied to the store together (`lib/incoming`). */
+const events = createIncoming(
+  {
+    get: getApp,
+    set: setApp,
+    notices: [
+      noticeMessage,
+      // A Mac that sends alerts decides which cards to post; an older one
+      // leaves it to this phone.
+      (m) => (macSendsAlerts() ? liveAlerts.heard(m) : alertApproval(m)),
+    ],
+    snapshot: () => timings.frame('snapshot'),
+    passed: passedEvent,
+    after: afterEvent,
+  },
+  { away: isAway }
+);
+
+/** A request on the link: what it caused is on screen before its answer is handled. */
+function ask<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> {
+  if (!transport) return Promise.reject(new Error('Not paired'));
+  return transport.request(method, params).finally(() => events.flush());
 }
 
 /** The Mac's routes change (a new DHCP address, Tailscale turned on); keep the latest. */
@@ -311,13 +380,28 @@ const reads = createReads();
 /** The Mac the kept reads are for. */
 let readsFor: string | null = null;
 
-export function call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> {
+/** The first frames and reads after each welcome, and any slow read, in the link's trail. */
+const timings = createReadTimings((what) =>
+  (transport as { noteTiming?: (w: string) => void } | null)?.noteTiming?.(what)
+);
+
+export function call<M extends MethodName>(
+  method: M,
+  params: Params<M>,
+  opts?: CallOptions
+): Promise<Result<M>> {
   if (!transport) return Promise.reject(new Error('Not paired'));
-  const go = () =>
-    reads.call(method, params, () => {
-      if (!transport) return Promise.reject(new Error('Not paired'));
-      return transport.request(method, params);
-    });
+  if (isRead(method)) return timings.read(method, () => callUntimed(method, params, opts));
+  return callUntimed(method, params, opts);
+}
+
+function callUntimed<M extends MethodName>(
+  method: M,
+  params: Params<M>,
+  opts?: CallOptions
+): Promise<Result<M>> {
+  if (!transport) return Promise.reject(new Error('Not paired'));
+  const go = () => reads.call(method, params, () => ask(method, params), opts);
   // A change asked for during a drop waits for the link (a card's answer, a
   // stop, a toggle) and goes when it's back, so a short drop shows nothing;
   // past QUIET_MS the bar speaks and the ask fails as before. Reads wait the
@@ -380,10 +464,7 @@ export function callFresh<M extends MethodName>(
   maxAgeMs: number
 ): Promise<Result<M>> {
   if (!transport) return Promise.reject(new Error('Not paired'));
-  return reads.fresh(method, params, maxAgeMs, () => {
-    if (!transport) return Promise.reject(new Error('Not paired'));
-    return transport.request(method, params);
-  });
+  return reads.fresh(method, params, maxAgeMs, () => ask(method, params));
 }
 
 /** Hand the Mac this phone's push token, when it may have one. Never asks. */
@@ -420,11 +501,17 @@ export function networkKey(s: {
 
 /** Foreground/background and network changes. Returns a cleanup. */
 export function watchLifecycle(): () => void {
+  setAway(AppState.currentState === 'background');
   const app = AppState.addEventListener('change', (state) => {
     const fg = state === 'active';
+    // Before anything else: frames waiting for a slice are opened, since no
+    // timer may fire from here on (`setAway`).
+    setAway(state === 'background');
+    if (fg) forgetDates();
     transport?.setForeground(fg);
     // The app may be killed from the background: put the copy on disk now.
     if (!fg) {
+      events.flush();
       void flushCache();
       void flushDrafts();
     }
@@ -467,24 +554,33 @@ export function watchLifecycle(): () => void {
 const loading = new Map<string, Promise<void>>();
 
 /** A page of an agent's chat, or (for a `room:<id>` key) a room's thread. */
-function readPage(key: string, before?: string) {
+/** A chat's page is what the user is looking at: it goes ahead of the background reads (`lib/reads`). */
+const FIRST: CallOptions = { first: true };
+/** A chat read ahead (Catch up's cards, a row's "Needs your OK"): after every other read. */
+export const AHEAD: CallOptions = { background: true };
+
+function readPage(key: string, before?: string, opts: CallOptions = FIRST) {
   const roomId = roomIdOf(key);
   const at = before ? { before } : {};
   // One conversation's chat: its own lines (`lib/conversations`).
   const conv = conversationOfKey(key);
   if (conv)
-    return call('agents.messages', {
-      agentId: conv.agentId,
-      limit: PAGE,
-      work: 'summary',
-      conversation: conv.conversation,
-      ...at,
-    });
+    return call(
+      'agents.messages',
+      {
+        agentId: conv.agentId,
+        limit: PAGE,
+        work: 'summary',
+        conversation: conv.conversation,
+        ...at,
+      },
+      opts
+    );
   return roomId
-    ? call('rooms.messages', { roomId, limit: PAGE, ...at })
+    ? call('rooms.messages', { roomId, limit: PAGE, ...at }, opts)
     : // Timelines as their folded lines: the steps were most of a page, and
       // are read as one opens (`lib/turnSteps`). An older Mac sends them anyway.
-      call('agents.messages', { agentId: key, limit: PAGE, work: 'summary', ...at });
+      call('agents.messages', { agentId: key, limit: PAGE, work: 'summary', ...at }, opts);
 }
 
 /** What the Mac holds as this socket's focus; undefined when unsure (a send failed). */
@@ -530,7 +626,9 @@ export async function refreshRooms() {
 /** "Setting up your team", read again (null on a Mac without it). */
 export async function refreshTeamSetup() {
   if (!canCall('agents.teamSetup')) return;
-  setApp({ teamSetup: await call('agents.teamSetup', {}) });
+  const teamSetup = await call('agents.teamSetup', {});
+  // The same card again is the same object: everything that reads it holds still.
+  setApp((s) => ({ teamSetup: shareStructure(s.teamSetup, teamSetup) }));
 }
 
 let teamSetupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -565,11 +663,18 @@ export const teamSetup = {
   check: () => teamSetupThen(call('agents.teamSetup.check', {})),
 };
 
-/** The newest page. Concurrent calls for one chat share the request. */
-export function loadLatest(agentId: string): Promise<void> {
+/**
+ * The newest page. Concurrent calls for one chat share the request; `AHEAD`
+ * reads it behind everything else, and a screen asking meanwhile moves it up.
+ */
+export function loadLatest(agentId: string, opts: CallOptions = FIRST): Promise<void> {
   const running = loading.get(agentId);
-  if (running) return running;
-  const run = readPage(agentId)
+  if (running) {
+    // The same read again (shared by `lib/reads`), only to move it up.
+    if (!opts.background) readPage(agentId, undefined, opts).catch(() => {});
+    return running;
+  }
+  const run = readPage(agentId, undefined, opts)
     .then((page) => update((s) => mergePage(s, agentId, page, false)))
     .finally(() => loading.delete(agentId));
   loading.set(agentId, run);
@@ -630,7 +735,8 @@ export async function send(
   clientId?: string,
   attachments: PendingAttachment[] = [],
   mentions: string[] = [],
-  revises?: ResultRef
+  revises?: ResultRef,
+  replyTo?: ReplyRef
 ) {
   const id = clientId ?? Crypto.randomUUID();
   const offline = getApp().link.kind !== 'connected';
@@ -647,6 +753,7 @@ export async function send(
         ...(attachments.length ? { attachments } : {}),
         ...(mentions.length ? { mentions } : {}),
         ...(revises ? { revises } : {}),
+        ...(replyTo ? { replyTo } : {}),
         ...(now ? { interrupt: true } : {}),
       })
     );
@@ -669,6 +776,7 @@ export async function send(
         : {}),
       ...(mentions.length ? { mentions } : {}),
       ...(revises ? { revises: revises.id } : {}),
+      ...(replyTo ? { replyTo: replyTo.id } : {}),
       // The conversation on screen; an older Mac has one and ignores it.
       ...(getApp().viewing[agentId] ? { conversation: getApp().viewing[agentId] } : {}),
     });
@@ -759,7 +867,16 @@ export async function sendToRoom(
 export const resend = (p: PendingSend) =>
   p.roomId
     ? sendToRoom(p.roomId, p.text, p.mentions ?? [], !!p.everyone, p.clientId)
-    : send(p.agentId, p.text, !!p.interrupt, p.clientId, p.attachments, p.mentions, p.revises);
+    : send(
+        p.agentId,
+        p.text,
+        !!p.interrupt,
+        p.clientId,
+        p.attachments,
+        p.mentions,
+        p.revises,
+        p.replyTo
+      );
 
 let flushing = false;
 let waitingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -893,7 +1010,9 @@ export const answerApproval = (
   always?: boolean,
   note?: string,
   /** On a session's question: the option picked, by index. */
-  choice?: number
+  choice?: number,
+  /** `lockScreen` when tapped on a notification's button. */
+  from?: 'lockScreen'
 ) =>
   call('agents.answerApproval', {
     agentId,
@@ -902,6 +1021,7 @@ export const answerApproval = (
     ...(always ? { always } : {}),
     ...(note ? { note } : {}),
     ...(choice !== undefined ? { choice } : {}),
+    ...(from ? { from } : {}),
   }).catch((e: unknown) => {
     // Closed on the Mac while this copy sat in the cache: drop it here too.
     if (ALREADY_ANSWERED.test(describeError(e))) {
@@ -1047,8 +1167,7 @@ export async function createAgent(
 ) {
   const stored = await call('agents.create', { input, clientId });
   if (!getApp().overview?.agents.some((a) => a.id === stored.id)) {
-    const fresh = asOverview(await call('agents.overview', {}));
-    if (fresh) setApp((s) => ({ overview: shareStructure(s.overview, fresh) }));
+    await refreshOverview();
   }
   return stored;
 }
@@ -1197,9 +1316,12 @@ export async function tidyDictation(
 }
 
 /** A local copy of an attachment (cached) or of a blob the Mac produced. */
-export function download(source: { blobId: string } | { agentId: string; path: string }) {
+export function download(
+  source: { blobId: string } | { agentId: string; path: string },
+  onProgress?: DownloadProgress
+) {
   if (!transport) return Promise.reject(new Error('Not paired'));
-  return transport.download(source);
+  return transport.download(source, undefined, onProgress);
 }
 
 /**
@@ -1574,7 +1696,8 @@ export function answerFromNotification(
 ): Promise<AnswerOutcome> {
   return answerFromAlert(target, allow, {
     waitLive: () => waitLive(),
-    answer: (agentId, requestId, yes) => answerApproval(agentId, requestId, yes, false),
+    answer: (agentId, requestId, yes) =>
+      answerApproval(agentId, requestId, yes, false, undefined, undefined, 'lockScreen'),
     describe: describeError,
     tell: (back: Target, body: string) => postNote(back, 'Not answered', body),
     dismiss: dismissApproval,

@@ -64,32 +64,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      - name: Brand identity matches brand.json
-        run: pnpm check:brand
-
-      - name: Type check
-        run: pnpm typecheck
-
-      - name: Lint
-        run: pnpm lint:strict
-
-      - name: Format check
-        run: pnpm format:check
-
-      - name: Run tests
-        run: pnpm test:run
-
-      - name: Run tooling tests
-        run: pnpm test:scripts
-
-      - name: Icon inventory check
-        run: pnpm icons:check
-
-      - name: Design-system docs check
-        run: pnpm docs:check
-
-      - name: UI verification baseline
-        run: pnpm check:ui-baseline
+      # The same script pre-push and release.sh run, so this Mac and CI
+      # check exactly the same things. It runs every step and lists every
+      # failure, so one round fixes them all.
+      - name: Every frontend check (scripts/ci-local.sh)
+        run: pnpm ci:frontend
+        env:
+          # The phone app's checks run as the Mobile job below, in parallel.
+          CI_NO_MOBILE: '1'
 
       - name: Coverage floor
         # Floor set at current baseline (~5% lines, 16% branches, 4% functions).
@@ -97,20 +79,48 @@ jobs:
         # thresholds as more tests land (see Block 14 follow-ups).
         run: pnpm test:coverage --coverage.thresholds.lines=4 --coverage.thresholds.functions=4 --coverage.thresholds.branches=15 --coverage.thresholds.statements=4
 
+  # The phone app (mobile/) has its own lockfile; it was never checked here.
+  # Same script as pre-push and release.sh: `scripts/ci-local.sh mobile`.
+  mobile:
+    name: Mobile App Checks
+    runs-on: ubuntu-latest
+    needs: [config-integrity]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9.15.9
+
+      # The root install brings the lint config the phone's lint script uses.
+      - name: Install root dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Phone app checks (scripts/ci-local.sh mobile)
+        run: bash scripts/ci-local.sh mobile
+
   # axe-core over every harness scenario, light and dark, with Reduce Motion
   # on. Fails on any WCAG A/AA violation (or a loop still running) beyond
   # scripts/a11y-baseline.json, so the known ones are worked down and no new
   # one lands. See docs/ui-harness.md, "Accessibility".
   a11y:
-    name: Accessibility (axe over the harness, ${{ matrix.theme }})
+    name: Accessibility (axe over the harness, ${{ matrix.theme }} ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # A full theme takes about 45 minutes; a run that hangs ends here instead
-    # of holding the whole CI run open for hours.
-    timeout-minutes: 75
+    # A full theme took about 45 minutes on one runner, so each theme is split
+    # in four by scenario (about 12 minutes each); a run that hangs ends here
+    # instead of holding the whole CI run open.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         theme: [light, dark]
+        shard: [1, 2, 3, 4]
     needs: [config-integrity]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -139,13 +149,13 @@ jobs:
           exit 1
 
       - name: axe over every scenario
-        run: pnpm check:a11y --theme ${{ matrix.theme }}
+        run: pnpm check:a11y --theme ${{ matrix.theme }} --shard ${{ matrix.shard }}/4
 
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: a11y-report-${{ matrix.theme }}
+          name: a11y-report-${{ matrix.theme }}-${{ matrix.shard }}
           path: harness/a11y/
 
   # Backend checks
@@ -198,7 +208,11 @@ jobs:
   # cut a -win release tag.
   windows-check:
     name: Windows Checks
-    runs-on: windows-latest
+    # Pinned while the VS 2026 image (windows-latest) is unproven here: on it
+    # whisper's cmake configure failed every time on its assembler lookup, which
+    # scripts/ci-msvc-asm.ps1 now answers (see that file). To unpin, change this to
+    # windows-latest and push once to prove the step.
+    runs-on: windows-2022
     needs: [config-integrity]
     # Tests alone took ~38 min in run 43497996791; the no-bundle build after
     # them was cut off at 40.
@@ -243,6 +257,15 @@ jobs:
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: './src-tauri -> target'
+          # Its own cache per image: a target dir restored from windows-latest
+          # (VS 18 2026) holds whisper's CMake cache, and CMake refuses to
+          # reconfigure it with VS 17 2022 ("Does not match the generator used previously").
+          key: windows-2022
+
+      - name: Name the MSVC assembler for CMake (whisper.cpp)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci-msvc-asm.ps1
 
       - name: Install dependencies
         run: pnpm install
@@ -267,6 +290,46 @@ jobs:
 
       - name: Check Tauri build (no bundle)
         run: pnpm tauri build --no-bundle
+
+      # The DLL search-order fix (build.rs /DEPENDENTLOADFLAG, main.rs
+      # SetDefaultDllDirectories) assumes every DLL the app imports is a
+      # system one: WebView2's loader is linked statically. Any import that
+      # isn't in System32 (or an api-ms-win-*/ext-ms-* set) fails the job.
+      - name: Only system DLLs imported
+        shell: pwsh
+        run: |
+          $exe = 'src-tauri/target/release/mogbot.exe'
+          if (-not (Test-Path $exe)) { throw "$exe not built" }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin not found' }
+          $out = & $dumpbin.FullName /dependents $exe
+          $out | Write-Output
+          $dlls = $out | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          if (-not $dlls) { throw 'no imports read from dumpbin' }
+          $bad = $dlls | Where-Object {
+            $_ -notmatch '^(api|ext)-ms-' -and -not (Test-Path (Join-Path "$env:SystemRoot/System32" $_))
+          }
+          if ($bad) { throw "Non-system DLLs imported: $($bad -join ', ')" }
+          "All $($dlls.Count) imports are system DLLs."
+
+      # The DLL fix changes where Windows looks for every library the app
+      # loads, so the proof is the app itself starting with it: alive after
+      # 30 s with WebView2 up (the window's engine, loaded after
+      # SetDefaultDllDirectories). This run is what the fix was held for
+      # (3 Dec); a build alone never shows it.
+      - name: The app starts with the DLL search order in force
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'src-tauri/target/release/mogbot.exe').Path
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          if ($p.HasExited) { throw "the app exited at start (code $($p.ExitCode))" }
+          # Only WebView2 started by our app counts (its browser process is our child).
+          $web = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' AND ParentProcessId = $($p.Id)")
+          if ($web.Count -eq 0) { Stop-Process -Id $p.Id -Force; throw 'the app runs but it never started WebView2' }
+          "The app is running after 30 s (pid $($p.Id)) and started WebView2 (pid $($web[0].ProcessId))."
+          Stop-Process -Id $p.Id -Force
 
   # Build verification (PRs and main)
   build-check:

@@ -128,6 +128,8 @@ impl H {
             None,
             None,
             conversation.map(String::from),
+            None,
+            None,
         )
         .await
         .map_err(|e| format!("send failed: {e}"))
@@ -307,11 +309,11 @@ async fn normal(h: &H) -> Check {
     .await?;
     h.turn(&a.id).await?;
     no_errors(&a.id)?;
-    // The short line before it went on working is narration: it goes in
-    // the timeline, and the chat keeps the final reply (`narration`).
+    // The short line before it went on working stays in the chat, as its own
+    // bubble (778503823: progress lines no longer fold into the timeline).
     let said = replies(&a.id);
     ensure(
-        said.len() == 1 && said[0].starts_with("Done:"),
+        said.len() == 2 && said[0] == "Looking into it." && said[1].starts_with("Done:"),
         format!("bubbles: {said:?}"),
     )?;
     ensure(h.drafting(&a.id, 5), "the reply never streamed as a draft")?;
@@ -323,16 +325,11 @@ async fn normal(h: &H) -> Check {
     let agent = store::get(&a.id).unwrap();
     let session = agent.session_id.clone().ok_or("no session kept")?;
     ensure(
-        said[0].contains(&session) && said[0].contains("turn 1"),
+        said[1].contains(&session) && said[1].contains("turn 1"),
         format!(
             "session {session} not the one the engine ran: {:?}",
-            said[0]
+            said[1]
         ),
-    )?;
-    let labels = format!("{steps:?}");
-    ensure(
-        labels.contains("Looking into it."),
-        format!("the narration isn't in \"What it did\": {labels}"),
     )?;
     ensure(agent.usage.all_time.turns >= 1, "no usage recorded")?;
 
@@ -744,12 +741,7 @@ fn accounts_have_room() {
 async fn failover(h: &H) -> Check {
     accounts_have_room();
     let spare = agents::wallet::add(Engine::Claude, "Spare").map_err(|e| e.to_string())?;
-    app_lib::commands::accounts::store_claude_token(
-        &spare.id,
-        "fake-token",
-        Some("spare@example.com"),
-    )
-    .map_err(|e| e.to_string())?;
+    // (Storing a token for the spare is gone with `store_claude_token`; the scenario runs on the account as added.)
     let a = h.agent("Thrifty");
     let result = async {
         h.send(
@@ -998,10 +990,15 @@ async fn rewind(h: &H) -> Check {
     )?;
     let lines_before = log(&a.id).len();
 
-    let list =
-        cmd::agents_conversation_rewind(h.app.clone(), a.id.clone(), first.into(), m2.id.clone())
-            .await
-            .map_err(|e| e.to_string())?;
+    let list = cmd::agents_conversation_rewind(
+        h.app.clone(),
+        a.id.clone(),
+        first.into(),
+        m2.id.clone(),
+        None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     ensure(
         list.items
             .iter()
@@ -1085,9 +1082,15 @@ async fn rewind_fallback(h: &H) -> Check {
     h.turn(&a.id).await?;
     let m2 = h.send(&a.id, &fake(json!([{"say": "b {turn}"}]))).await?;
     h.turn(&a.id).await?;
-    cmd::agents_conversation_rewind(h.app.clone(), a.id.clone(), first.into(), m2.id.clone())
-        .await
-        .map_err(|e| e.to_string())?;
+    cmd::agents_conversation_rewind(
+        h.app.clone(),
+        a.id.clone(),
+        first.into(),
+        m2.id.clone(),
+        None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     std::env::set_var("FAKE_CLAUDE_NO_RESUME_AT", "1");
     let sent = h
         .send(&a.id, &fake(json!([{"say": "c {session} {turn}"}])))
@@ -1198,8 +1201,6 @@ async fn brief(h: &H) -> Check {
 async fn failover_after_acting(h: &H) -> Check {
     accounts_have_room();
     let spare = agents::wallet::add(Engine::Claude, "Second").map_err(|e| e.to_string())?;
-    app_lib::commands::accounts::store_claude_token(&spare.id, "fake-token-2", None)
-        .map_err(|e| e.to_string())?;
     let a = h.agent("Doer");
     let result = async {
         h.send(&a.id, &fake(json!([{"say": "warming up {turn}"}])))
@@ -2057,6 +2058,8 @@ async fn revise(h: &H) -> Check {
         None,
         None,
         Some(first.id.clone()),
+        None,
+        None,
         None,
     )
     .await

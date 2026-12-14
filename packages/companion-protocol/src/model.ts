@@ -134,6 +134,8 @@ export interface LiveCall {
   output?: string[];
   /** The engine streams this call's output; when false it appears only once it finishes. */
   streams: boolean;
+  /** "3 of 8": only when the step itself reports it (a test run, a batch); never worked out. */
+  progress?: { done: number; total: number };
   /** Its process was using the CPU at the last look; absent when not found. */
   busy?: boolean;
   /** "Stop this step" can find its process. */
@@ -261,6 +263,12 @@ export interface Agent {
   effort?: AgentEffort;
   /** What its routines run on; omitted when automatic. */
   routineModel?: string;
+  /**
+   * Its routines cap (`agents/routine_cap.rs`): tokens this week at which its
+   * scheduled and "When…" routines stop starting; omitted is none. Set on the
+   * desk or by the Chief; the phone has no control for it yet.
+   */
+  routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agents.templates`), if any. */
   template?: string;
   /**
@@ -268,7 +276,15 @@ export interface Agent {
    * welcome, until the user sends anything. Older Macs never send it.
    */
   starters?: AgentStarter[];
+  /**
+   * The header's quiet line ("Drafting intros · 5 to do · 1 waits"), counted
+   * once on the Mac (`agents/tasks.rs`). Absent when the agent has nothing
+   * open and isn't working. Older Macs never send it.
+   */
+  tasks?: TaskCounts;
   muted: boolean;
+  /** Paused from its ⋯ menu: routines off, work stopped; messages still reach it (`agents.pause`). Newer Macs only. */
+  paused?: boolean;
   /** "Save new skills" (`agents/skills_learn.rs`); absent is `ask`. */
   learnSkills?: LearnSkills;
   checkIns?: CheckIn[];
@@ -739,26 +755,32 @@ export interface AgentRef {
 }
 
 /**
- * A step-in card (desktop `agents/step_in.rs`): an agent in its own browser
- * needs a person for one step (SSO, a passkey, a 2FA code, a CAPTCHA). Never
- * anything typed: the reason and the page it was on.
+ * LEGACY. A step-in card from when agents had their own browser. Nothing
+ * raises one any more; an old one is stored closed and both apps draw it as
+ * one muted line (`STEP_IN_RETIRED_LINE`), never as a card with answers.
+ * Every field is optional: only its presence matters.
  */
 export interface StepInCard {
-  /** The agent's words: what the user needs to do there. */
-  reason: string;
-  /** The page's host, for the card. */
-  site: string;
-  url: string;
+  reason?: string;
+  site?: string;
+  url?: string;
   pageTitle?: string;
-  /** The agent's tab number. */
-  tab: number;
-  /** The user is in the tab now, since (ms). Laid over by the Mac, never stored. */
-  inSince?: number;
-  /** When it is handed back by itself (ms). */
-  until?: number;
-  /** The user is in it from a phone (its name), not at the Mac. Laid over, never stored. */
-  onPhone?: string;
+  tab?: number;
 }
+
+/**
+ * Where a card's answer came from, recorded by the Mac with the answer:
+ * the desk, the phone, a phone's lock screen, a plan the user allowed, the
+ * app at the user's independence level, an admin agent, or an "Always" rule.
+ */
+export type AnsweredFrom =
+  | 'desk'
+  | 'phone'
+  | 'phoneLockScreen'
+  | 'plan'
+  | 'auto'
+  | 'admin'
+  | 'rule';
 
 export interface Approval {
   requestId: string;
@@ -771,6 +793,14 @@ export interface Approval {
   input?: unknown;
   always?: PermissionScope;
   alwaysAllowed?: boolean;
+  /** Where the answer came from; absent while pending and on answers that didn't say. */
+  answeredFrom?: AnsweredFrom;
+  /** One sentence on what "Always allow" would cover, or why it can't be; made on the Mac. Absent when the card never offers it. */
+  alwaysNote?: string;
+  /** One sentence on what is at risk (deletes, publishes, installs, sends data, spends), from the parsed call; absent when nothing is recognised. */
+  riskNote?: string;
+  /** Always allow is refused on this card (money, deleting for good, sudo, force pushes, system changes, credentials); `alwaysNote` says why. */
+  alwaysRefused?: boolean;
   note?: string;
   /** A secure input card: what the agent asked for. */
   secret?: SecretRequest;
@@ -794,11 +824,7 @@ export interface Approval {
   handoff?: HandoffCard;
   /** "OK to go on?" between a routine's steps: Allow is Go ahead, Deny is Stop here. */
   gate?: RoutineGate;
-  /**
-   * "<Agent> needs you in its browser: <reason>" (`ask_user_to_step_in`).
-   * Step in happens only at the Mac; the phone offers Not now (Deny), and a
-   * plain Allow is refused with "Step in on your Mac". Older Macs never send it.
-   */
+  /** LEGACY: an old "needs you in its browser" card (see `StepInCard`). Drawn as one muted line. */
   stepIn?: StepInCard;
   /** "Carry on with Codex until then?": Always (allow + always), Just this time (allow), Wait (deny). */
   crossover?: CrossoverAsk;
@@ -809,7 +835,16 @@ export interface Approval {
    * Allow / Deny over the same summary; Allow posts them as the user. Older
    * Macs never send it.
    */
-  slackReply?: { channel: string; threadTs: string; place: string; text: string };
+  slackReply?: {
+    channel: string;
+    threadTs: string;
+    place: string;
+    text: string;
+    /** The connected Slack account's name ("robin · Acme"), only when the Mac knows it. */
+    accountName?: string;
+  };
+  /** The Gmail account a one-email plan goes out from, only when the Mac knows it (never guessed). */
+  sendFrom?: string;
   /** "Save “…” as a skill?": the skill as it would be saved; Allow is Save, Deny is Not now. Nothing waits on it. */
   skill?: SkillCard;
   /**
@@ -936,8 +971,6 @@ export interface SigninBegun {
   via?: SigninVia;
   /** How long to wait between pictures. */
   frameGapMs?: number;
-  /** `agents.stepInBegin`: the agent's own tab; Done is Hand back. */
-  stepIn?: boolean;
 }
 
 /**
@@ -1538,6 +1571,8 @@ export interface AgentMessage {
   result?: ResultCard;
   /** On a user message: "Ask for changes" on this result. */
   revises?: ResultRef;
+  /** On a user message: the message it replies to, filled by the Mac from its own log. */
+  replyTo?: ReplyRef;
   /** On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure. */
   takeover?: boolean;
   /**
@@ -1816,6 +1851,11 @@ export interface UpdateAgentInput {
   account?: string;
   /** "Save new skills", from a Mac that serves `agents.skills`. */
   learnSkills?: LearnSkills;
+  /**
+   * Its routines cap in tokens this week; 0 clears it. The desk's own
+   * `agents_update` takes it; the phone's `agents.update` doesn't yet.
+   */
+  routineCap?: number;
 }
 
 /** What `agents.create` / `agents.update` return: the stored agent, no live state. */
@@ -1850,6 +1890,8 @@ export interface UsageTotals {
   checks?: number;
   /** Checks that reported a cost. */
   pricedChecks?: number;
+  /** The end-of-turn task-list keeper's calls: the "Task list" usage line. Newer Macs only. */
+  listChecks?: number;
 }
 
 export interface UsageSummary {
@@ -1857,6 +1899,25 @@ export interface UsageSummary {
   allTime: UsageTotals;
   /** Each routine that ran on its own this week. Newer Macs only. */
   routines?: RoutineUsage[];
+  /** Its routines cap against this week, when one is set. Newer Macs only. */
+  routineCap?: RoutineCapStatus;
+}
+
+/** An agent's routines cap, as stored (`agents/routine_cap.rs`). */
+export interface RoutineCap {
+  /** Tokens this week (today and the six days before) at which its routines stop. */
+  tokens: number;
+  /** When the Mac saw it reached and said so in the chat. */
+  reachedAt?: number;
+}
+
+/** The cap against this week: tokens as the engines reported them. */
+export interface RoutineCapStatus {
+  tokens: number;
+  used: number;
+  reached: boolean;
+  /** Reached: the day (`YYYY-MM-DD`) it falls back under if nothing more runs. */
+  liftsOn?: string;
 }
 
 /** One routine's week, from turns that ran nothing but it. */
@@ -2498,4 +2559,31 @@ export interface AgentReachSettings {
   browserSites?: string[];
   /** Claude Code apps kept from its turns, by name there. */
   blockedApps?: string[];
+}
+
+/** What kind of thing a reply answers; the clients word it ("Attachment · name", "Link · domain"). */
+export type ReplyKind = 'message' | 'attachment' | 'file' | 'link' | 'card';
+
+/**
+ * The message a reply answers, as it was when the reply was sent
+ * (`agents/reply.rs`): the Mac fills it from the stored original.
+ */
+export interface ReplyRef {
+  /** The original's id. */
+  id: string;
+  /** "you" for the user's own message, otherwise the agent's name. */
+  name: string;
+  /** The original's text (at most 200 characters, cut on a word); an attachment, file or link's name or domain; a card's title. */
+  excerpt: string;
+  kind: ReplyKind;
+}
+
+/** What the header's quiet line says of one agent (`agents/tasks.rs`, `Counts`). */
+export interface TaskCounts {
+  /** What it is doing now: its status line while a turn runs, else the line marked Doing. */
+  doing?: string;
+  /** Lines still to do (next and stuck; the one in progress is `doing`). */
+  toDo: number;
+  /** Lines waiting on the user. */
+  waits: number;
 }

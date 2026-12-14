@@ -36,33 +36,23 @@ import {
   type WireError,
 } from '@shipstudio/companion-protocol';
 import { checkMac, macReset, notYourMac, updateMac, type Pinned } from './identity';
-import { queuedRelayRequest, relayRequest, type RelayHttpAnswer } from './relayHttp';
+import {
+  queuedRelayDownload,
+  queuedRelayRequest,
+  relayRequest,
+  type RelayHttpAnswer,
+} from './relayHttp';
 import { RELAY_NOT_YOUR_MAC, RelaySocket } from './relaySocket';
 import { pairedComputer } from './computer';
+import { guarded, reportFault } from './fault';
 
-/**
- * Where a frame this phone couldn't handle is reported (the session sends it
- * to the crash log). A throw out of a socket callback is fatal in a release
- * build, so a frame from a Mac of another version, or a listener that trips
- * on one, is reported and skipped, never let through.
- */
-let reportFault: (error: unknown) => void = () => {};
-export function setTransportFaultReporter(report: (error: unknown) => void) {
-  reportFault = report;
-}
+/** A frame from a Mac of another version, or a listener that trips on one (`fault.ts`). */
+export { setFaultReporter as setTransportFaultReporter } from './fault';
 
 /** Call each listener; one that throws is reported and the rest still run. */
 function each<A extends unknown[]>(listeners: Set<(...a: A) => void>, ...args: A) {
   for (const l of listeners) {
-    try {
-      l(...args);
-    } catch (e) {
-      try {
-        reportFault(e);
-      } catch {
-        // Reporting is best effort.
-      }
-    }
+    guarded(() => l(...args));
   }
 }
 
@@ -156,8 +146,24 @@ export interface HttpAdapter {
   download(
     url: string,
     headers: Record<string, string>,
-    key: string
+    key: string,
+    onProgress?: DownloadProgress
   ): Promise<{ status: number; uri: string }>;
+}
+
+/** A download that ended before the length the Mac gave: said as itself, not as "not connected". */
+export class ShortDownload extends Error {}
+
+/** Bytes downloaded so far, and the whole file's when the Mac said. */
+export type DownloadProgress = (received: number, total: number | null) => void;
+
+/** A download written to disk as it arrives: its `.part` until `commit`. */
+export interface FileSink {
+  append(piece: Uint8Array): Promise<void>;
+  /** Closes it and moves it into the cache under its key; resolves its URI. */
+  commit(): Promise<string>;
+  /** Closes it and deletes the `.part`. */
+  abort(): Promise<void>;
 }
 
 /**
@@ -171,6 +177,8 @@ export interface LocalFiles {
   cached(key: string): Promise<string | null>;
   /** Keep `bytes` under `key`; resolves its file URI. */
   write(key: string, bytes: Uint8Array): Promise<string>;
+  /** A file under `key` to write piece by piece (absent: `write` the whole). */
+  stream?(key: string): Promise<FileSink>;
 }
 
 /** Downloads over the relay give up after this long with nothing arriving. */
@@ -234,10 +242,7 @@ export const MAX_TRY_MS = 60_000;
  * the next starts after a short backoff, instead of hanging a minute.
  */
 export const welcomeBudgetMs = (attempt: number, tookMs: number, handshakeMs = 0) =>
-  Math.min(
-    MAX_TRY_MS,
-    Math.max(6000 + 1000 * Math.min(attempt, 2), 3 * tookMs, 2 * handshakeMs)
-  );
+  Math.min(MAX_TRY_MS, Math.max(6000 + 1000 * Math.min(attempt, 2), 3 * tookMs, 2 * handshakeMs));
 
 export const tryBudgetMs = (attempt: number, handshakeMs = 0) =>
   Math.min(MAX_TRY_MS, Math.max(connectTimeoutMs(attempt), 2 * handshakeMs));
@@ -484,7 +489,8 @@ export class DirectTransport implements Transport {
 
   async download(
     source: { blobId: string } | { agentId: string; path: string },
-    width?: number
+    width?: number,
+    onProgress?: DownloadProgress
   ): Promise<string> {
     const w = width ? Math.round(width) : 0;
     const [path, key] =
@@ -498,11 +504,39 @@ export class DirectTransport implements Transport {
       const files = this.files();
       const kept = await files.cached(key);
       if (kept) return kept;
+      // Straight to disk as it comes, never whole in memory (any size).
+      if (files.stream) {
+        const sink = await files.stream(key);
+        try {
+          // A range at a time, each written before the next is asked for.
+          const res = await queuedRelayDownload(
+            this.route.url,
+            {
+              fingerprint: this.opts.pinned.fingerprint,
+              random: this.random,
+              WebSocketImpl: this.opts.WebSocketImpl,
+            },
+            {
+              path,
+              headers: this.authHeaders,
+              idleMs: RELAY_HTTP_IDLE_MS,
+              onBody: (piece) => sink.append(piece),
+              onReceived: onProgress,
+            }
+          ).catch((e: unknown) => Promise.reject(e instanceof WireFailure ? e : notConnected()));
+          if (res.status !== 200 && res.status !== 206) throw httpFailure(res.status);
+          return await sink.commit();
+        } catch (e) {
+          await sink.abort().catch(() => {});
+          throw e;
+        }
+      }
       const res = await this.relayHttp({
         method: 'GET',
         path,
         headers: this.authHeaders,
         idleMs: RELAY_HTTP_IDLE_MS,
+        onReceived: onProgress,
       });
       if (res.status === 200) return files.write(key, res.body);
       throw httpFailure(res.status);
@@ -510,8 +544,8 @@ export class DirectTransport implements Transport {
     const http = this.http();
     const url = this.baseUrl + path;
     const res = await http
-      .download(url, this.authHeaders, key)
-      .catch(() => Promise.reject(notConnected()));
+      .download(url, this.authHeaders, key, onProgress)
+      .catch((e: unknown) => Promise.reject(e instanceof ShortDownload ? e : notConnected()));
     if (res.status === 200) return res.uri;
     throw httpFailure(res.status);
   }
@@ -571,7 +605,7 @@ export class DirectTransport implements Transport {
       }
       this.send({ t: 'presence', foreground });
       // A socket that sat in the background may be dead without knowing it.
-      if (cameForward) this.probe();
+      if (cameForward) this.retryNow();
     } else if (foreground) {
       // Someone is looking now: the calm moment starts over, and so do the tries.
       if (cameForward && this.troubleSince) {
@@ -592,7 +626,11 @@ export class DirectTransport implements Transport {
    */
   retryNow() {
     if (this.closed || this.refused) return;
-    if (this.ready) return this.probe();
+    if (this.ready) {
+      // A relay session waiting out its own backoff goes now too.
+      (this.ws as unknown as { nudge?: () => void } | null)?.nudge?.();
+      return this.probe();
+    }
     if (this.ws) {
       if (Date.now() - this.triedAt < FRESH_TRY_MS) return;
       // The try in flight is stuck on its route: the next one goes elsewhere.
@@ -697,6 +735,7 @@ export class DirectTransport implements Transport {
     // channel's handshake; from there it's the same frames as on Tailscale.
     const ws = (relay
       ? new RelaySocket(url, {
+          session: true,
           fingerprint: this.opts.pinned.fingerprint,
           random: this.random,
           WebSocketImpl: Impl,
@@ -1055,6 +1094,11 @@ export class DirectTransport implements Transport {
   private note(what: string) {
     this.trail.push({ at: Date.now(), what });
     if (this.trail.length > TRAIL_KEPT) this.trail.splice(0, this.trail.length - TRAIL_KEPT);
+  }
+
+  /** A timing from the session layer (a read's wait and answer), kept in the same trail. */
+  noteTiming(what: string) {
+    this.note(what);
   }
 
   /** The link's recent trail, for the phone's own diagnostics. */

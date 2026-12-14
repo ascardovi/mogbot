@@ -1190,7 +1190,7 @@ pub const AGENTS_BROWSER_OPTION: &str = "agents_browser";
 
 /// What the agent is told to use once a site is signed in there.
 pub fn agents_browser_told(site: &str) -> String {
-    format!("use {site} in the agents' browser (the mcp__browser__* tools), where the user just signed in. Every send, post or payment asks them on a card; never type a password, and if a page asks you to sign in again, call request_login for it with signed_out: true")
+    format!("use {site} in the agents' browser (the mcp__browser__* tools), where the user just signed in. Sends and posts ask them on a card unless their Independence setting covers them, and a payment always does; never type a password, and if a page asks you to sign in again, call request_login for it with signed_out: true")
 }
 
 /// Signed in to `r`'s site in the agents' browser (from the phone or at the
@@ -2097,6 +2097,10 @@ fn card_message(agent: &Agent, r: LoginRequest) -> AgentMessage {
         login: Some(r),
         set_aside: None,
         expiry: None,
+        answered_from: None,
+        always_note: None,
+        risk_note: None,
+        always_refused: false,
         from_outside: None,
         front: None,
         settings: None,
@@ -2109,6 +2113,7 @@ fn card_message(agent: &Agent, r: LoginRequest) -> AgentMessage {
         skill: None,
         slack_reply: None,
         risk: None,
+        send_from: None,
     });
     card
 }
@@ -2219,6 +2224,10 @@ pub fn migrate_pending(app: Option<&AppHandle>) -> usize {
                 login: Some(login),
                 set_aside: None,
                 expiry: None,
+                answered_from: None,
+                always_note: None,
+                risk_note: None,
+                always_refused: false,
                 from_outside: None,
                 front: None,
                 settings: None,
@@ -2231,6 +2240,7 @@ pub fn migrate_pending(app: Option<&AppHandle>) -> usize {
                 skill: None,
                 slack_reply: None,
                 risk: None,
+                send_from: None,
             });
             let new = match app {
                 Some(app) => runner::record_own(app, card).map(|_| ()),
@@ -2346,6 +2356,7 @@ fn card_state(a: &Approval) -> CardState {
 /// Every login card waiting (and, with `since`, those answered since then,
 /// for the progress line), one row per service: the screen that gives the
 /// whole team what it needs in one place.
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 pub fn team(since: Option<i64>) -> TeamLogins {
     let flows: HashMap<String, Flow> = FLOWS
         .lock()
@@ -3192,6 +3203,10 @@ mod tests {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -3204,6 +3219,7 @@ mod tests {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         // Written the way an older build wrote it: no `login` key at all.
         let line = serde_json::to_string(&card).unwrap();
@@ -3445,6 +3461,10 @@ mod tests {
             login: Some(r),
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -3457,6 +3477,7 @@ mod tests {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         store::append_message(&card).unwrap();
         store::refresh_pending(&a.id);

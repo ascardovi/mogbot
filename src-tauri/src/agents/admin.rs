@@ -164,7 +164,7 @@ pub fn classify_in(
         return (Kind::Login, "it's a login or key");
     }
     if card.step_in.is_some() {
-        return (Kind::Yours, "only you can step into its browser");
+        return (Kind::Yours, "it's a retired card only you can close");
     }
     if card.prompt.is_some() || card.connector.is_some() {
         return (Kind::Yours, "it's a question only you can answer");
@@ -1301,7 +1301,7 @@ fn answer_request(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value
         return error(why);
     }
     let done = match answer {
-        Answer::Allow | Answer::Deny => crate::commands::agents::answer_card(
+        Answer::Allow | Answer::Deny => crate::commands::agents::answer_card_from(
             app,
             &target.id,
             &card.request_id,
@@ -1309,6 +1309,7 @@ fn answer_request(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value
             None,
             note.clone(),
             None,
+            Some(super::answer_gate::Source::Admin),
         ),
         Answer::NotNeeded => put_away(app, &target.id, &card, NOT_NEEDED, false),
         Answer::MaybeLater => put_away(
@@ -1338,7 +1339,12 @@ fn put_away(
 ) -> Result<(), CommandError> {
     // One answer per card (`answer_gate`): the user's own answer at the
     // same moment wins or loses as a whole.
-    let _claim = super::answer_gate::claim(agent_id, &card.request_id, line)?;
+    let _claim = super::answer_gate::claim_from(
+        agent_id,
+        &card.request_id,
+        line,
+        Some(super::answer_gate::Source::Admin),
+    )?;
     if card.login.is_some() {
         super::logins::clear_flow(&card.request_id);
     }
@@ -1465,6 +1471,70 @@ fn admin_switches(check_ins: &[super::schedule::CheckIn], on: bool) -> Vec<Strin
         .collect()
 }
 
+/// What a pause or resume does to the queue, once its flag is (or isn't) saved.
+#[derive(Debug, PartialEq, Eq)]
+enum PauseAction {
+    StopKeepingQueue,
+    Release,
+    Nothing,
+}
+
+/// Pure. A pause stops the turn and keeps the queue (never the plain Stop,
+/// which drops it) only when the flag saved: else the menu still says Pause
+/// while the queue would be held, so nothing is held. A resume releases what
+/// was held only when the unpause was saved (else the agent is still paused
+/// and would hold it again).
+fn pause_action(on: bool, saved: bool) -> PauseAction {
+    match (on, saved) {
+        (true, true) => PauseAction::StopKeepingQueue,
+        (true, false) => PauseAction::Nothing,
+        (false, true) => PauseAction::Release,
+        (false, false) => PauseAction::Nothing,
+    }
+}
+
+/// Pause (`on`) or resume an agent, for the user (its ⋯ menu) or an admin:
+/// its routines (the ones this switches are marked, so Resume starts only
+/// them, never one the user paused or an import left for review), what it is
+/// doing now when pausing, and its `paused` flag. Returns how many routines
+/// changed and whether running work was stopped.
+pub fn set_paused(app: &AppHandle, target: &store::Agent, on: bool) -> (usize, bool) {
+    let mut switched = Vec::new();
+    for id in admin_switches(&target.check_ins, on) {
+        if super::schedule::set_paused(&target.id, &id, on).is_ok() {
+            switched.push(id);
+        }
+    }
+    let changed = switched.len();
+    let saved = store::update(&target.id, |a| {
+        a.paused = on;
+        for c in a.check_ins.iter_mut() {
+            // Only the routines this pause switched off are the admin's to
+            // switch back on: never one the user paused, or one an import
+            // paused for the user's review.
+            if on && switched.contains(&c.id) {
+                c.extra.insert(PAUSED_BY_ADMIN.into(), Value::Bool(true));
+            } else if !on {
+                c.extra.remove(PAUSED_BY_ADMIN);
+            }
+        }
+    })
+    .or_log("which routines an admin paused")
+    .is_some();
+    let stopped = match pause_action(on, saved) {
+        // Not a plain stop: what waited in the queue is kept for Resume.
+        PauseAction::StopKeepingQueue => runner::stop_for_pause(app, &target.id),
+        // Resume: what other agents sent meanwhile runs now.
+        PauseAction::Release => {
+            runner::release_held(app, &target.id);
+            false
+        }
+        PauseAction::Nothing => false,
+    };
+    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+    (changed, stopped)
+}
+
 fn pause(app: &AppHandle, caller: &store::Agent, args: &Value, on: bool) -> Value {
     let Some(name) = arg(args, "agent") else {
         return error("`agent` is required.");
@@ -1479,28 +1549,7 @@ fn pause(app: &AppHandle, caller: &store::Agent, args: &Value, on: bool) -> Valu
     if target.is_main {
         return error("The Chief of Staff can't be paused by another agent.");
     }
-    let mut switched = Vec::new();
-    for id in admin_switches(&target.check_ins, on) {
-        if super::schedule::set_paused(&target.id, &id, on).is_ok() {
-            switched.push(id);
-        }
-    }
-    let changed = switched.len();
-    store::update(&target.id, |a| {
-        for c in a.check_ins.iter_mut() {
-            // Only the routines this pause switched off are the admin's to
-            // switch back on: never one the user paused, or one an import
-            // paused for the user's review.
-            if on && switched.contains(&c.id) {
-                c.extra.insert(PAUSED_BY_ADMIN.into(), Value::Bool(true));
-            } else if !on {
-                c.extra.remove(PAUSED_BY_ADMIN);
-            }
-        }
-    })
-    .or_log("which routines an admin paused");
-    let stopped = on && runner::stop(app, &target.id);
-    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+    let (changed, stopped) = set_paused(app, &target, on);
     let routines = format!("{changed} routine{}", if changed == 1 { "" } else { "s" });
     let (theirs, mine) = if on {
         (

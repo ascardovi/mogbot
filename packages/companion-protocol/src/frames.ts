@@ -178,6 +178,8 @@ export interface WelcomeFrame {
 export const MAC_FEATURES = {
   /** `agents.send` takes `revises`: a result card's "Ask for changes". */
   reviseResults: 'results.revise',
+  /** `agents.send` takes `replyTo` and messages carry `replyTo`: reply to a message. */
+  replyToMessage: 'messages.reply',
   /** Agents carry their "When…" routines as `watches`, shown read-only. */
   whenRoutines: 'routines.when',
   /** Rooms: the `rooms.*` methods and `rooms.changed`. */
@@ -214,11 +216,6 @@ export const MAC_FEATURES = {
    */
   signinPhone: 'signin.phone',
   signinConnect: 'signin.connect',
-  /**
-   * Stepping into an agent's own tab for its step-in card from the phone:
-   * `agents.stepInBegin`, then the `agents.signin*` frames and input.
-   */
-  stepInPhone: 'stepIn.phone',
   /**
    * `agents.watchLive` takes `link`: Watch live on a dev server an agent's
    * reply linked to (`localLinks` on the message), not only on a card.

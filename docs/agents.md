@@ -321,7 +321,7 @@ claude --print --output-format stream-json --verbose --include-partial-messages
        --permission-prompt-tool mcp__app__approve
        --mcp-config <app support>/agent-bridge/mcp-<random>.json   (0600; see below)
        --allowedTools mcp__app
-       --append-system-prompt <voice + role + team rules>
+       --append-system-prompt-file <file: voice + role + team rules>
        --add-dir <projects root> --add-dir <each external project>
        --disallowedTools 'Edit(**/.git/**)' 'Edit(**/.shipstudio/**)'
                          'Edit(/<each added dir>/**/.git/**)' …
@@ -640,7 +640,40 @@ carries the same conversation on from just before it.
 - **What isn't undone** is said in the confirm and the line: files the agent
   changed and anything it sent. A project-bound agent's copy keeps its
   changes; the confirm points at its changes card's Discard.
-- Commands: `agents_conversation_rewind`, `agents_conversation_fork`; phone
+- **Going back in the code too** (`agents/rewind_code.rs`, desk only). The
+  Rewind confirm and the Edit bar offer **Also undo the code changes since
+  then**, unticked, with a line saying what goes back ("Its copy of
+  acme-site goes back to how it was before this message (2 saved changes).
+  What's undone is kept in git, not deleted. Anything it sent isn't
+  undone."). Ticked, the line in the chat says so in place of "Files it
+  changed… aren't undone". Where it comes from: at the start of every turn
+  in a copy (before any attempt, not again on a pick-up) the app notes the
+  copy's commit with the turn's messages and conversation
+  (`code_points.jsonl`, at most 400), and only when that commit *is* the
+  copy: on its own branch, nothing in progress, and the working tree's
+  snapshot (the change card's) the same tree. A turn that started with
+  unsaved work notes no commit; turns from before this build noted nothing;
+  a commit is never guessed by time. It is offered
+  (`agents_conversation_code_offer`) only for the turn whose batch starts
+  with that message (as `rewind::plan`), in the copy it was noted in (still
+  the conversation's open copy: not kept, discarded or remade), when no
+  other conversation has worked in that copy since (they share it), and
+  when something changed since. Restoring (`restore`, under the project's
+  lock, refused while a turn runs or the user drives the agent, like Keep
+  and Discard) checks again that the copy is still a worktree locked as this
+  agent's, on its own branch, with no merge or rebase in progress and the
+  noted commit still in its history; then commits what's unsaved (the turn's
+  end commit: secrets and big files stay out), keeps the copy's latest
+  commit under `refs/rewound/<copy id>/<ms>` (no branch list shows it), and
+  resets the copy's branch to the noted commit. Files git never had stay as
+  they are, and the line names them. Discard removes those refs with the
+  copy; Keep and cleanup leave them. Any refusal changes nothing, the chat
+  included: the rewind's own checks run first (`rewind::check`). Fork never
+  undoes code: the conversation it leaves stays as it was, and shares the
+  copy. The phone sends no `undoCode`, so its rewind keeps the code as
+  before.
+- Commands: `agents_conversation_rewind` (`undoCode`, optional),
+  `agents_conversation_code_offer`, `agents_conversation_fork`; phone
   `agents.conversationRewind`, `agents.conversationFork`.
 
 **Context meter.** `agents/context.rs` stores one reading per agent
@@ -678,13 +711,16 @@ on its first turn, Codex's own default threshold. These also reach a
 take-over (its command line is the turn's).
 
 *Between turns* (`runner::maybe_tidy`). After a turn that **finished**, with
-nothing queued, no card waiting on the user, not taken over, not a turn
-answering outside text (it can't write its memory), and not a bound agent
-with no copy open (its turn would run in the user's own folder), when the
+nothing queued, no card waiting on the user, not taken over and not a turn
+answering outside text (it can't write its memory), when the
 reading is ≥ 70% of the window or ≥ 200k tokens (`tidy::TIDY_PERCENT`,
 `tidy::TIDY_TOKENS`): two quiet turns in the same conversation, whose words never
 reach the chat (`tidy::QuietTurn`; no drafts, no bubbles, no vanished-session
-retry, no "Interrupted" note):
+retry, no "Interrupted" note). A bound agent with no copy open tidies in its
+own home, its project left out and only read (`project::layout`), never in
+the user's folder. It used to be skipped instead, and since a copy that
+changed nothing is dropped after its turn, bound agents were never tidied
+and grew to 400-800k tokens (21 Nov):
 
 1. **Memory first.** An app-owned prompt (`tidy::memory_prompt`) asks the
    agent to update `## Memory` in its CLAUDE.md with durable facts, and to
@@ -1945,7 +1981,7 @@ fetch.py`), a library not listed, a compiled program, `xh` / `httpie`, or
 outside-text cap and the network-write asks are what hold when it misses.
 
 **Notes the app queues are not the user asking.** A late Allow, a card
-answered (login, settings, hand-off, secret), a step-in handed back, a
+answered (login, settings, hand-off, secret), a
 crossover's run again, a preview fix, spare capacity: each is queued as
 `runner::From::App`. The turn runs (it owes no agent and starts the hop chain
 over) but never counts as the user's own request: no `answering_user` (so no
@@ -2021,7 +2057,7 @@ answer a card (`useCardGuard`). Deny is never held back.
 from several places at the same moment: the desk and the phone, a typed
 "approve it" and a tap, an admin agent and the user, a sign-in finishing as
 the user declines. Every answer path (`answer_card` and each kind behind it,
-Not now / Step in / Hand back, Check again, Save on a secret, a login's
+Check again, Save on a secret, a login's
 Connect, Decline, Not needed and a sign-in completing, Import and the
 playback on an import, an admin's put-away) first takes the card's
 **claim**: one compare-and-set under one lock, keyed by request id, that
@@ -2660,15 +2696,15 @@ budget by trimming two examples from "Getting access".
 
 ### Your browser (`agents/browser.rs`)
 
-The mechanism is Claude Code's **Claude in Chrome**: `claude --chrome` loads
-the `claude-in-chrome` MCP server into a turn, which drives the Claude in
-Chrome extension in the user's own Chrome (open tabs, navigate, read text or
-the accessibility tree, screenshots, click, type, fill forms). The extension
-must be signed in to the **same claude.ai account** as Claude Code, and Claude
-Code must be signed in with claude.ai (an API key keeps it off). Codex has no
-equivalent here: Codex agents never get the browser and ask instead.
+The only way agents reach the user's Chrome is the app's own extension,
+**Mogbot for Chrome** (`user_chrome/`), on any engine and any account; see
+"Mogbot for Chrome is the only browser route" below. Claude Code's Claude in
+Chrome is not a route: every turn runs `--no-chrome`
+(`chrome_route::decide`). Its guided card and team switch
+(`agents/browser.rs`) are still in the app, so "Set up once", "Who gets it"
+and "The way that works right now" below describe that older route.
 
-**Or the app's own extension, for any engine** ("Your Chrome",
+**The app's own extension, for any engine** ("Your Chrome" in older text,
 `user_chrome/`, off by default): Settings → Chrome sets up a
 native host (the app's own binary) and the app's MV3 extension, and every
 turn, on any engine and any account, gets `mcp__user_chrome__*` with the
@@ -2676,7 +2712,7 @@ agents' browser's tool names. The same gate decides it (below), outside text
 never gets it, and a turn that has it runs `--no-chrome`. **It wins whenever
 it's connected** (`agents/chrome_route.rs`): every engine, every account, so
 switching Claude accounts never needs the Claude extension signed in again;
-Claude in Chrome is only the fallback. Settings → Chrome says which way
+there is no other browser route since 1.0.23 ("Mogbot for Chrome is the only browser route", below). Settings → Chrome says which way
 agents use now and why, and each agent's "What it can reach" says its own. A
 Chrome profile managed by work (Developer mode off) is detected and the page
 offers a personal profile instead (`user_chrome/managed.rs`). On macOS and
@@ -2967,7 +3003,7 @@ their own, and the person signs in to it from the phone.
   agent's browser is off ("What it can reach" or its settings) or the turn
   answers outside text. Tools: `tabs`, `open`, `navigate`, `read_page`
   (the accessibility tree with `ref_N`), `find`, `get_text`, `screenshot`,
-  `click`, `type`, `press`, `scroll`, `wait_for`, `close_tab`, and `ask_user_to_step_in` ("Step in", below). No script,
+  `click`, `type`, `press`, `scroll`, `wait_for`, `close_tab`. No script,
   upload or download tool; `type` refuses password and one-time-code
   fields; an agent sees its own tabs only.
 - **Seeing it work.** Every step in "What it did" reads "Used its own
@@ -3041,99 +3077,17 @@ their own, and the person signs in to it from the phone.
   Observed: an import's denied Gmail card told the Chief to "carry on
   without Gmail" while Gmail was open and signed in in the user's Chrome.
 
-#### Step in (`agents/step_in.rs`, `agent_browser/step_in.rs`)
+#### Step in (retired)
 
-Grok Bot lets the user take over its computer for SSO, passkeys and
-CAPTCHAs. Here: an agent in its own browser that hits a step only a person
-can pass calls **`ask_user_to_step_in`** (`reason`, optional `tab`) on the
-`browser` server, instead of failing or asking for a password. Its tool
-description and one sentence in the server's instructions say when: SSO or
-"verify it's you", a passkey, a 2FA or emailed code, a CAPTCHA; a plain
-sign-in on a site it's signed out of is still `request_login` with
-`signed_out: true`. Nothing was added to the system prompt (its budget).
+Step in (an agent asking the user to take over its own browser tab, at the
+desk or from the phone) was removed with the agents' own browser: nothing
+raises one, `ask_user_to_step_in` and `agents.stepInBegin` are gone, and the
+phone's sign-in screen with them. A card stored before that keeps its
+`step_in` field only so it still loads; the sweep closes it at once and both
+apps draw it as one muted line, "This sign-in used the old browser; ask
+again".
 
-- **One card**: "<Agent> needs you in its browser: <reason>", the site and
-  page title, and a line that the tab opens on this Mac and the agent never
-  sees what's typed. **Not now** and **Step in** (neutral, never the
-  accent). The tool returns at once; the agent stops and is woken later.
-  One per agent at a time; asked again while one waits, it's told so.
-- **Step in** at the desk (`agents_step_in`; the phone's is below) brings that tab's real Chrome
-  window on screen and in front (`Service::show`), so the keyboard, the
-  mouse and macOS's own passkey and Touch ID sheets work as in any Chrome:
-  nothing is relayed through the app. If Chrome closed meanwhile (15 idle
-  minutes), the card's page opens again in a new tab of the agent's.
-- **While you're in it** the tab is **held** (`agent_browser::step_in`):
-  every browser call of the agent's that resolves to that tab is refused,
-  reading included (`tools::tab_of`), `tabs` names it without reading it,
-  and the chat's live picture of it stops (`live::frame_on`). Its other tabs
-  and `open` still work. Chrome's idle close waits. The chat shows the bar
-  "You're in <Agent>'s browser" (pinned, with the site, when it hands back
-  by itself, **Show window** (`agents_step_in_show`) and **Hand back**); in
-  that chat the card only says so and points at the bar, so the two buttons
-  aren't shown twice with opposite weights. Drawn anywhere else (the team
-  view, another chat's requests) the card keeps both; ⌘K "Hand <Agent> its
-  browser back". The live state is laid over the card on read (`step_in::apply`),
-  never stored.
-- **Hand back** (`agents_step_in_hand_back`) parks the window, answers the
-  card ("Handed back"), leaves a line ("You handed Finance its browser back
-  after 4 min · billing.acme.example") and wakes the agent with
-  `step_in::resume_note`: the tab, the reason, how long, and where the page
-  was and is (the address without its query, fragment or credentials),
-  never anything typed nor the page's title: the note is queued as from the
-  user, the site writes its title, and a sign-in leaves codes in the query.
-  A `wait_for` already waiting when the user steps in stops at the hold.
-- **By itself**: the tab closing ("The tab closed while you were in …"), or
-  15 minutes with no hand-back (the card reads "Handed back by itself after
-  15 min", and the agent is told the user may not have finished and not to
-  ask again for the same wall). Checked every 2 s.
-- **Not now** (desk or phone, through `agents_answer_approval`) ends any
-  hold and wakes the agent with "don't ask again for this", and the same
-  site can't be asked about again by that agent for an hour
-  (`step_in::ask_again`), so neither it nor a page steering it puts up card
-  after card. A typed "approve it" never answers a step-in card
-  (`typed_answer::the_card`), and `answer_card` refuses one: a plain Allow
-  used to close it with no hold and the agent never woken. A Not now racing
-  Hand back wakes the agent once.
-- **Never for outside text**: the `browser` server isn't given to those
-  turns, the gate refuses the tool for them (`gate_agents_with`), and
-  `step_in::check_ask` refuses it again. Not in a take-over, and not with no
-  app to put a card in (`tools::dispatch`). An admin can't answer it
-  (`admin::classify`: "only you can step into its browser"); the sweep puts
-  an unanswered one away like a login card, never while the user is in it.
-- **From the phone** (Mac feature `stepIn.phone`): **Step in** on the
-  phone's card opens its sign-in screen on the agent's own tab
-  (`agents.stepInBegin` → `phone_signin::begin_step_in`). The tab is held
-  exactly as at the desk (`step_in::begin_from_phone`, the same answer
-  gate), but its window stays parked; the phone gets its screencast and
-  sends taps, typing, keys and scrolls through the same `agents.signin*`
-  calls, lent the tab by `SigninWindow::borrow` (ending it stops the
-  pictures and leaves the tab open). Same rules as a phone sign-in: only the
-  paired device that began it, one session per Mac, the card's site and the
-  sign-in providers only (`Scope`; elsewhere the phone sees nothing and may
-  go Back or Hand back), typed text never logged, audited or kept, frames
-  only over the verified Tailscale route. No "another way in": it's the
-  agent's tab. **Done is Hand back**; Stop, leaving the screen, the session's
-  five idle minutes (handed back by itself, with the minutes) and a
-  replaced session all hand back too (`finish_live`), so the agent is always
-  woken. Hand back, Not now, the tab closing or the 15-minute limit on the
-  Mac end the phone's session (`end_step_in`), never twice. While a phone is
-  in it, the desk's card and bar name the phone ("Sam's iPhone is in
-  Finance's browser", `onPhone`, laid over like `inSince`) without Show
-  window; Hand back there works. Stepping in from the phone while the user
-  is in it at the desk is refused ("Hand it back there first"). The chat's
-  live picture of a held tab stays off, and its lapsing lease no longer stops
-  the phone's screencast (`live::stop_session`). An older Mac: the phone
-  shows "Step in on your Mac: its tab opens there." and **Not now** only; a
-  plain Allow is refused with "Step in on your Mac".
-- **Not verified**: a real SSO, passkey, 2FA or CAPTCHA page; a live turn
-  calling the tool on either engine; the window coming forward in a built
-  app (tested against the fake Chrome only, `step_in_tests.rs`). From the
-  phone: the hold, the borrowed screencast and the end paths are tested
-  against the fake Chrome and the companion stub; no real phone has stepped
-  into a real tab, and a passkey or Touch ID prompt can't be answered from
-  the phone (it's the Mac's own sheet).
-
-**Signing in from the phone** (`agents/phone_signin.rs`, `Via::AgentsBrowser`):
+**Signing in from the phone** (`agents/phone_signin.rs`, `Via::AgentsBrowser`). *The phone app no longer has this screen (removed with Step in); the Mac side below stays until the agents' browser is removed too.*
 
 1. A card for a site offers **Sign in here** first (method
    `agent_browser`, either engine). On the phone that button is **Sign in
@@ -3670,7 +3624,7 @@ the agent has a conversation on its engine (`sessionId`, not `newEngine`).
     `--print`, `--output-format`, `--verbose`, `--include-partial-messages`,
     `--permission-prompt-tool` (it asks in the terminal, to you): `--chrome
     --resume <session> --permission-mode acceptEdits --mcp-config …
-    --allowedTools mcp__app --append-system-prompt … --add-dir …`.
+    --allowedTools mcp__app --append-system-prompt-file … --add-dir …`.
     Its secret is granted with no turn (and revoked at hand-back), so anything
     that reaches `approve` is refused; the agent's other tools (message an
     agent, share a file) work.
@@ -5905,6 +5859,74 @@ older Mac doesn't list it in `welcome.methods`). Wording lives once in
 - Not verified against live accounts: a real nudge firing near a real
   reset, Codex's `planType` on a signed-in account, LM Studio's model list.
 
+## A routines cap per agent (`agents/routine_cap.rs`)
+
+Answers: **can a routine quietly eat the week's limit?** Not past a cap the
+user set. Per agent, off by default: "Pause its routines once it has used
+2M tokens this week".
+
+**The unit is tokens, as the engines reported them**, because that is the
+only per-agent figure every engine reports for every turn and "When…" check
+(Claude Code, Codex and OpenCode; `usage`). Not a dollar figure (Codex and
+OpenCode report none, and Claude Code's is at API list prices, not a plan's
+bill), and not a share of a plan's weekly limit: engines report limits per
+account in percent, never per agent, and what a token is worth of a limit is
+only learned, an upper-side estimate that often isn't known at all
+(`forecast::rate`). So the cap is never offered or said as a percentage. The
+Chief, asked for "20% of my weekly limit", says so and suggests a token figure
+from `usage_overview`.
+
+**"This week" is the agent's own week as its Usage tab counts it**: today and
+the six days before, turns and checks together (`AgentUsage::summary`), the
+same figure shown beside the control. It has no refill moment of its own: it
+falls back under the cap as each day's use leaves the week, and
+`routine_cap::lifts_on` names the day that happens if nothing more runs (the
+Usage tab: "They start again on Tue if nothing more runs"). The plan's own
+limits refill on the engine's clock; that is what the Saver holds for, a
+separate thing.
+
+**What it stops** (`routine_cap::stops`, `Work`): only unattended work.
+
+- A repeating routine coming due (`schedule::skip_over_cap`, from the minute
+  tick): it moves on to its next time with a "Skipped" row ("Skipped: past
+  its routines cap (2.1M of 2M tokens this week)."), as a routine due while
+  the user drives the agent does; a pending retry is moot. A routine past the
+  cap isn't held by the Saver: it is skipped, not waited.
+- A "When…" routine: not checked meanwhile (a check can be a model call),
+  so nothing fires; one "Skipped" row each time the cap is reached
+  (`watch::note_capped`, from `RoutineCap::reached_at`), and whatever arrived
+  is found by its first check after.
+- Still run: the user's own messages (desk, phone, Slack), Run now, Check
+  now, and a one-time check-in (a reminder the user set for a moment). The
+  control says so.
+
+**Said once each way** (`routine_cap::settle`, from the schedule tick): when
+it is reached, one line in the agent's chat with the week's figure, the cap,
+when it lifts on its own, that raising or clearing it lifts it now (its
+settings, Usage), and that the user's messages still run; when it is back
+under (a day left the week, or the cap was raised), one line that its
+routines run again. `reached_at` remembers that it was said and is kept
+across a change of the cap, so raising it past the week says "back under" and
+a change that leaves it reached says nothing new. An agent with no active
+repeating or "When…" routine gets no line.
+
+**Where it is set.** The agent's editor, Usage tab, "Routines cap" (desk;
+`AgentRoutineCap`): Off and a few token presets (a cap set from chat that
+isn't one is listed too), applied at once through `agents_update`
+`routineCap` (0 clears), with where it stands this week under it
+(`UsageSummary.routine_cap`: `used`, `reached`, `liftsOn`). From chat: the
+Chief's `update_agent` `routine_cap` (tokens, "2M", "500k", or "off");
+setting or lowering it applies at once, raising or clearing it is a card
+unless the user's own message asked (more room for unattended work; see
+"Settings from chat"). The phone receives `routineCap` with the agent but has
+no control for it yet, and `agents.update` from the phone doesn't take it.
+
+Tests: `agents/routine_cap_tests.rs` (off by default and old entries load;
+reached stops routines but never the user's messages, Run now or one-time
+reminders; the scheduled skip and its row on a scratch registry; said once
+each way; lifts as days leave the week), `AgentRoutineCap.test.tsx`. Looking
+at it: `pnpm harness` scenario `agents-edit-routine-cap`.
+
 ## Apps agents can use (`src-tauri/src/agents/apps.rs`)
 
 Every turn is a `claude` process, and Claude Code loads the user's MCP servers
@@ -6610,6 +6632,7 @@ are `agents/settings_tools.rs`. Tests: `agents/settings_chat_tests.rs`,
 | When every account of an engine is out | `set_engine_fallback` (Chief) | carry on with the other engine yes; wait / ask first no |
 | Which account turns use now | `use_account` (Chief) | no on the user's own message alone; a standing card otherwise |
 | Account order, rename, add one | `manage_account` (Chief, the user's own message only) | no on their message alone, a card when another agent's request rode with it or the conversation read outside content; adding opens the engine's sign-in on the Mac (`agents-open-settings`), finished by the user there |
+| One agent's routines cap (its Usage tab) | `update_agent` `routine_cap` (Chief): tokens ("2M", 2000000) or "off" | setting or lowering it no; raising or clearing it (more room for unattended work) no on the user's own message alone, a card otherwise |
 | One agent's Runs on | `update_agent` `account` (Chief) | no on the user's own message alone (the editor's "Runs only on Work" line); a card otherwise: which of their accounts it spends |
 | Quiet hours | `set_quiet_hours` (any agent); also Settings → Notifications and the phone (`agents.quietHours` / `agents.setQuietHours`) | no when they hold back as much or more (a check-in setting them from memory); turning them off or leaving part of the current window out is a card unless the user's own message asked |
 | Morning brief | `set_morning_brief` (Chief only); also Settings → Notifications and the phone (`agents.morningBrief` / `agents.setMorningBrief`) | no for its time, on/off and quiet days; adding a read-only check is a card unless the user's own message asked; never from outside text |
@@ -6722,7 +6745,7 @@ cards.
   toggle, which counts what waits on you) is ordered by attention
   (docs/design/in-flight-board-2026-11-10.md), each heading with its count
   ("Needs you · 5") and present even when empty: **Needs you** (pending
-  approval, login, question and step-in cards, answerable in place with the
+  approval, login and question cards, answerable in place with the
   card's own buttons, and turns that didn't finish, with Retry or Sign in;
   the first two agents open with their cards, the rest wait one line each in
   the order they asked and open as the ones above are answered; empty, one
@@ -6773,7 +6796,7 @@ cards.
   (`folders::file` refuses it). Each folder is a folding header (chevron,
   name, count) with its rows in the attention order; a dragged row or the
   row's menu (Move to …, Remove from folder) files an agent; an empty folder
-  says "Drag agents here"; a header's menu has Rename…, New folder…, the
+  holds one agent-sized place (a dashed key, "Drag an agent here", one row tall; with an agent dragged over the folder, header and row share the selected fill, the key turns solid and it says "Drop to move here"); a header's menu has Rename…, New folder…, the
   pinned choice and Remove folder (its agents go to "Not in a folder").
   **Pinned agents** sit in a "Pinned" section above the folders, or first in
   their own folder (the header menu or ⌘K → Show pinned agents in their
@@ -7708,6 +7731,109 @@ aren't pruned (only the floor's card stops them); a room turn doesn't get the
 low-disk note. The card wiring in `mcp::decide_inner` is covered by
 `disk::floor_asks` unit tests, not by an end-to-end approval test.
 
+## Task lists and the Chief as manager (`agents/tasks.rs`)
+
+Observed on the 18 Nov calls: an ask given to an agent was gone once it got busy, two agents with
+near-identical jobs (Apollo PM, Apollo Finances) both got the same update, and nobody could see who
+was overloaded.
+
+- **One list per agent**, `<home>/tasks.jsonl` (one line per task), kept by the app. A request from another agent
+  (`message_agent`) lands on the helper's list as it is delivered, deduped (the same ask from the
+  same sender is bumped, never doubled); the helper's turn answering it marks it done, ending in an
+  error marks it stuck. The agent adds the user's asks it can't finish in one reply with `task_add` and moves them with
+  `task_update` (doing one at a time, next, waiting on the user, done, dropped with a reason); `tasks`
+  reads (`list`, `board`). Every turn's briefing ends
+  with the agent's own open list, so a restart never loses one.
+- **Busy** is a plain rule: 10 or more to do, or one open line over a day with no movement (a line
+  waiting on the user doesn't count). Never a model's judgement.
+- **The board.** The Chief's briefing carries every agent's job (its role in a few words), open
+  count, oldest age, overloaded or stuck flag, what it is doing now and its first ask, capped at
+  1,400 characters, plus who has nothing open. `message_agent` tells the sender when another agent
+  already has a like ask open (word overlap of 70% of the shorter), so it tells that agent instead
+  of doing it twice.
+- **Chasing.** The scheduler tick (every 5 minutes at most) nudges an ask still open after 3 hours
+  (8 for the user's own asks on a list), as a request from whoever asked, twice at most and a line at most once a day. Never while
+  the agent is busy, has a message queued, is being driven (Take over), in quiet hours or in "Save my
+  limits". After the second nudge goes unanswered for another wait, it is marked stuck and the Chief's
+  chat says so in one line (nothing goes silent).
+- **Desk.** What's in flight has an "Team tasks" section: each agent with something open, an
+  Busy or "N stuck" pill, its first asks and how old (`agents_task_board`). Harness:
+  `agents-inflight-asks`.
+- **Honest asking** (every agent's prompt, "Do you have what you need?"): check memory, the team
+  record, files and tools first; ask one specific question for what only the user or a teammate has,
+  and put the task on `wait`; never fill a gap with invented numbers, names, links or filler.
+- **End-of-day check-in** (`agents/eod.rs`): on by default at 18:00; the scheduler tick posts one
+  message in the Chief's chat composed from the task lists (closed today, still open, stuck,
+  busy) ending in "Did anything today miss the mark?". No model turn. Waits an hour after the user's last message
+  to the Chief, skipped when more than 3 hours late or when nothing ran. One `choices` block: All good /
+  Something missed / Not tonight. `set_end_of_day` (Chief only, never in a turn
+  answering outside text) and Settings → Notifications change it; `agents_end_of_day` /
+  `agents_set_end_of_day`. The phone reads and sets it with `agents.endOfDay` / `agents.setEndOfDay`
+  (Settings → Notifications; audited), and the agent sheet's Open asks reads `agents.tasks`
+  (`tasks::load_of`, read-only; `mobile/src/components/OpenAsks.tsx`). Harness: `settings-agents-brief`, `settings-agents-end-of-day-off`.
+- **Interviews** (Chief prompt, "Interviews"; ⌘K `agents.interviewMe`, `agents.train.<id>`): no new
+  engine. A palette command sends the Chief a plain message; its prompt runs one question at a time
+  (six at most), summarises, asks for one yes, then saves: "me" into its memory (and offers agents),
+  "train" via `read_agent` then `update_agent` with a merged "## Job description" and routines. Works
+  by voice through Talk. The Chief offers the "me" interview once after the user's first ask when it
+  knows nothing of their work.
+- Not yet: the phone's view of the lists; the user adding a task by hand.
+
+## Missions (`agents/missions.rs`, `missions_run.rs`, `missions_judge.rs`)
+
+A goal with a contract and a share of the user's usage (Julian, 18 Nov 2026; like Replit Missions,
+but the budget is a share of the user's own engines, not dollars).
+
+- **Record.** `missions.json` beside the registry: goal, 2–5 criteria (count, reduce or check, each
+  with its own source), shares per engine, state (starting, running, paused at a share, paused,
+  blocked, ready, done, stopped), end date, asks first, updates, events, the agents on it and what
+  waits on the user. The Chief starts one with the `mission` tool only on the user's own yes in this
+  chat; agents' and outside text's say never starts, adds, stops or accepts one.
+- **Shares are "about".** A usage share is points of one engine account's weekly window as the engine
+  reported it (`inventory`, about every 10 minutes). What a mission has used is what that window rose
+  by since it started, carried across a refill (`missions::observe`); the first reading is only the
+  baseline. An engine with no reading shows "not read yet"; OpenCode's free models report none, so
+  they take a time cap. Nothing is estimated.
+- **Soft stop.** The scheduler tick (`missions_run::tick`) reads at most every 9 minutes while a
+  mission is live. At a share or the end date the mission pauses, an event is kept, and the Chief's
+  chat gets one card (Add 10% of X / Finish with the other engine / Stop here). A running turn is
+  never killed; the Chief's briefing says the mission is paused so it hands out no more. Adding more
+  is the user's call.
+- **The judge** (`missions_judge`). `mission judge` starts a sealed no-tools call (the same as
+  "Describe the agent you want") on an engine that did none of the work where there is one, given
+  only the criteria and the mission's recorded evidence, fenced as data. It answers Met / Not met /
+  Couldn't check per criterion (a skipped one is Couldn't check; an unreadable answer is an error,
+  never a pass). Where it differs from the agents' own record it is counted and said ("disagreed on
+  N"). The mission becomes ready for review; only the user accepts.
+- **Desk.** What's in flight lists open missions; the page (`MissionPage`) is built to Designer's
+  rules in `lib/missions.ts` (hero tick/bar/down/criteria, share rows, asks strip, banners, +N more,
+  status overrides, bottom note), tested against the eight cases; harness `mission-<case>` and
+  `mission-<case>-phone`.
+- **Asleep.** Each scheduler beat stamps a live mission (`heartbeat_at`, `missions::beat`); time-capped
+  shares are charged only the awake step (3 minutes at most per beat), and a gap of 10 minutes or more
+  adds a line ("Your Mac was asleep for 6 hours. Nothing ran and nothing was spent."). A live record
+  whose beat is older than 5 minutes is shown as "Paused while your Mac sleeps" (`isAsleep`), which is
+  how a cached read on the phone stays honest.
+- **Reconnect.** A blocked mission can name its `app`; the banner's Reconnect sends the Chief a plain
+  message ("Reconnect Native OS: …"), and the Chief raises the login card it already has.
+- **Phone.** `agents.missions` (read) and `agents.missions.act` (pause, resume, stop, add_more, accept;
+  audited; never start). The record's types and every presentation rule live in
+  `packages/companion-protocol/src/missions.ts`, shared by the desk page and the phone card
+  (`MissionCard`, `app/missions.tsx`, a "Missions" line on the Agents list). qa:web:
+  `probe-mission-{running,over-cap,asleep,blocked,done}`.
+- **Day N of about M.** The Mac logs each new reading of the headline number (`progress_log`) and fixes
+  `estimated_days` the first time there are two readings and 15% done (elapsed over the share done,
+  rounded up, never below today); `dayLabel` says "of about M" only then, and "running longer than
+  expected" past it. Never invented.
+- **Set-up** (`MissionSetup`, `app/mission-new.tsx`): a draft is a mission in the `draft` state
+  (nothing runs or is spent). `agents_mission_setup` / `agents.missions.setup` save, start
+  (`start_draft`, checked as any start is) or discard it. Start is off until a goal, a criterion and a
+  share exist (`setupGate`, the reason shown as a muted line); a chosen engine with no reading is one
+  inline "Start anyway?". ⌘K `missions.new`; drafts are rows in What's in flight with "Draft · date".
+  The phone asks one question per screen, then a summary card.
+- **Not built:** Finish with the other engine as a button that acts; Weekdays-style schedules for
+  updates.
+
 ## Known limits / next
 
 - Three engines: Claude Code, Codex and OpenCode (see "Engines"). Another
@@ -7915,3 +8041,29 @@ and resuming a killed turn (it ends honestly instead).
 ## Draft cards (sends as the user)
 
 A card holding exactly one message with its exact words draws as a draft (`AgentDraftCard`, `lib/draftCard.ts`): a Slack reply card (`slackReply`), or an `ask_plan` card of one `send` or `post` action with `text`. An email is a plan action whose target is an address; its `text` starts with `Subject: …` and optionally `CC: …` lines, a blank line, then the body. Edit changes subject, CC and body; Discard denies; Send allows; "Draft in Gmail" opens Gmail's compose window (`mail.google.com/mail/?view=cm`) filled in and sends nothing. A Slack reply's edit travels in the answer's `note` (up to 4000 characters, only honoured on a Slack card's Allow: `slack::with_edit`) and the posted words are quoted in the line that follows. A plan draft's edit is a deny whose note holds the final words, telling the agent to put exactly them on a new card, so the exact-text rule still holds. Send is neutral, never accent.
+
+The draft card's title and account line are read, never guessed (`draftTitle`, `draftFrom` in `packages/companion-protocol/src/draftCard.ts`): a plan action's `target` may be `Name <address>` (the name is the agent's); "· Gmail" and "From <account>" appear only when the Mac knows the Gmail account an agent last used (`approval.sendFrom`, `plan_grant::send_from` over `browser_profiles::remembered("mail.google.com")`), or, for a Slack reply, the connected account (`slackReply.accountName`). Layout: one recessed block (72px label column, 11px row padding, hairlines, the words scrolling past 320px: `--draft-*` in `tokens-components.css`; `draft` in the phone's `theme.ts`), real buttons (Discard ghost, Edit and Draft in Gmail secondary, Send strong); harness scenarios `agents-draft-*` (`src/harness/scenarios/agentsDrafts.ts`).
+
+## The working indicator
+
+One row at the end of the chat (`AgentWorkingIndicator`; the phone's `LiveStep`): the agent's key and one phrase from the step the Mac observed, never a new model call (`indicatorWords` in `packages/companion-protocol/src/workIndicator.ts`, shared). "Working on it" only before any step; the step's own words otherwise; "3 of 8" only when the step reports `progress` (a newer Mac field, not computed here); the timer from 8s (`formatDuration`); no new step or sign of life for a minute reads "Still working" without the shimmer; a chat with a waiting card says "Needs your OK on N" with a real Review (`needsOkLine`, `okWhat`) and the bar above the composer stands down. 40px tall (`--agents-working-height`), 10px under the last bubble or card (`--agents-working-gap`), phrases swap in over 150ms (`--agents-working-swap`). Harness scenarios `agents-working-*` (and `-390`). Bubbles: yours `--surface-inverse`/`--text-on-inverse`, the agent's `color-mix(text-primary 7%)`, `--radius-bubble` 18 with a 6px tail (`--radius-bubble-tail`); the phone's `surfaceBubbleUser`, `textOnBubbleUser`, `surfaceBubbleAgent`, `composer.tail`.
+
+### Reply to a message (`agents/reply.rs`)
+
+`agents.send` / `agents_send` take an optional `replyTo`: the id of the message being answered. The Mac fills `replyTo` `{ id, name, excerpt, kind }` on the stored user message from its own log (name "you" for the user's, else the agent's; excerpt at most 200 characters cut on a word, or the name/domain of an attachment, file or link, or a card's title; kind `message`, `attachment`, `file`, `link` or `card`). An unknown id sends with no reply. The turn is told `Replying to <name>: "<excerpt>"` above the user's words, never in the chat log text. Rewind and fork keep the lines (and their `replyTo`); Edit and resend sends the stored `replyTo.id` again. `welcome.features` lists `messages.reply`.
+
+### Task tools between agents (`agents/tasks.rs`)
+
+`task_assign(agent, title, note?)` puts a line on a teammate's list: it lands in their Next as "from <you> · <time>", their chat gets one centred note ("Mail added a task for Lead Gen · title"), and **no turn starts** (it is in their next briefing; the nudge tick chases it). It carries none of the caller's grants, is refused when the agent-to-agent hop cap is already spent (it spends no hop itself), is capped at 5 open lines per assigner on one teammate, can't be aimed at yourself, and is refused in a turn answering outside text. The assignee hands a line back with `task_update` (`dropped` with the reason, or `waiting`): the reason goes to the assigner as a message. Each agent in the overview carries `tasks` `{ doing?, toDo, waits }` (the header's quiet line, counted once: `toDo` = Next + Stuck).
+
+### Keeping the list at the end of a turn (`agents/tasks_keep.rs`)
+
+After a finished turn that began with the user's own words (never one answering outside text, a routine or another agent) one sealed, no-tools call reads the turn and how it ended and answers JSON: asks the agent missed, each with a short title of its own (at most 8 words), and open lines that now wait on the user. The app only adds lines (linked to the message that asked, `askMsg`) and parks Next or Doing lines as Waiting; it never marks anything Done or Dropped, whatever is answered. Cost, as an estimate: about 1,500 tokens in and under 200 out per turn, on Claude Code's small model (`haiku`) or the agent's Codex model, at most 30 a day per agent and a minute apart. Every line carries a `version` (shown in `tasks list`); `task_update` may name the version it read and a changed line refuses the update. A line marked Done records the agent message that delivered it (`doneMsg`). The engine's own plan (TodoWrite, update_plan) stays in "What it did", not in Tasks.
+
+**Task lines, after review (19 Nov).** A `task_assign` line has its own source, `assigned`: answering the assigner never closes it, a failed turn never sticks it, `message_agent` asks never count toward its cap of 5, and an assignment never merges into an ask. The cap and the write are one step under the list's lock. The outside-text refusal reads `from_outside` alone. A hand-back goes only for an assigned line, only on a real change, and is refused (line unchanged) when the hop cap is spent. The end-of-turn keeper skips routine turns, never re-adds an ask the turn just closed, and parks a line only if its version is the one it read. A line carries `askedMsg`, `deliveredMsg` (`task_update` may name it), `seen` (only the user sets it) and `archived` (`task_update archived:true`, a finished line, never from outside text); `tasks list` shows versions and how many finished lines are unseen. The keeper's calls are counted as `listChecks` (the "Task list" usage line). A reply's quote names the line's real sender and escapes quotes; the original is found by reading the log back a page at a time.
+
+**The list's own actions (desk and phone).** `agents.taskAdd { agentId, title }` puts a line in Next in the user's words; `agents.taskMove { agentId, taskId, direction: up|down }` swaps a line with its neighbour in the same group (Next, Waiting, …) and answers false at the end; `agents.taskDrop { agentId, taskId, reason? }` closes it as Dropped with the reason (else "Dropped by you"), kept for the day. Each is audited, changes the line's version, and refreshes the desk's tasks row and the header counts. The desk calls the same commands (`agents_task_add`, `agents_task_move`, `agents_task_drop`).
+
+**Pause and Resume one agent (its ⋯ menu).** `agents.pause { agentId, paused }` (desk: `agents_agent_pause`) pauses or resumes one agent: its routines switch off (resume starts only the ones this switched, never one the user paused or an import left for review), running work stops on pause (what already waited in its queue is kept, not dropped: see "A paused agent only hears you"), and the agent's `paused` flag says so (in the overview, for the menu's Pause/Resume row). Answers `{ paused, routines, stopped }`; audited as "<agent>: pause" / "resume". An admin's `pause_agent` uses the same code.
+
+**A paused agent only hears you.** While an agent is paused, a message another agent sends it (or outside text) is held, on disk too (`<home>/held.json`), and runs when you resume it; a routine or "When…" firing is refused, not queued. Your own messages still run. The gate is at the one place every message enters a turn (`runner::push`). **Pausing keeps the queue** (`runner::stop_for_pause`): the turn in progress stops, but your words and other agents' messages (rooms too) that were already waiting behind it move, in order, to the same held list and run on Resume, once; a queued routine or "When…" run is refused and settled as stopped, as a Stop does. Order: what you say after the pause runs at once, so it goes ahead of the held messages, which run after Resume in the order they came. A plain Stop leaves held messages alone (they wait for Resume); deleting the agent drops them and tells whoever asked, and a room's Stop drops that room's held asks. What the engine already read mid-turn is part of the stopped turn and is not held. Held words are written before the queue's copy is emptied; if the write fails they live only in memory until a retry works (tried again on the next touch), and the inbox file keeps just what was kept (not refused routines, not what the engine read). If the app is closed in that state, a paused agent at launch holds again what the gate would have held (another agent's words, outside text), refuses a routine, and runs the user's own words, as it would had they been sent after the pause. A message held just as a Resume finishes is looked at again after it is held, and released if the agent is no longer paused; a Resume whose unpause didn't save releases nothing, and one whose queue didn't save keeps them held. Resume is one step under the queue's lock: it checks the agent is no longer paused, appends the held messages to the queue (a message twice is once), saves the queue, and only then clears the held list, so two Resumes at once (a double tap, the phone, an admin) can't run a message twice, and a crash repeats one at most once (launch drops the inbox copy of a held id, or runs it once if the agent is no longer paused). A damaged `held.json` is set aside and the Chief told, never read as empty. A room ask another member brought in with an @mention is another agent's and is held too. If the pause flag didn't save, nothing is held. Held messages count as on their way for the recap, as owed for Start fresh and as waiting in their room, also after a restart.

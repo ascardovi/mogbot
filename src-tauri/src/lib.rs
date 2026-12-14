@@ -40,6 +40,7 @@ pub mod remote_access;
 pub mod state;
 pub mod static_server;
 mod stray_browsers;
+pub mod timing;
 pub mod types;
 pub mod user_chrome;
 pub mod utils;
@@ -143,6 +144,9 @@ fn raise_open_file_limit() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Launch to the first overview is timed from here (`timing`).
+    timing::launch();
+
     // A Mac app launched from Finder gets 256 open files. Agents' turns, the
     // phone's sockets and a git status per project at once ran past that
     // (a phone pairing logged hundreds of "Too many open files"): raise it.
@@ -152,6 +156,10 @@ pub fn run() {
     // included): carry state over from the app's previous name, once
     // (`brand.json` `previous`). Logged below, once logging is up.
     let renamed = brand_migration::run_at_startup();
+
+    // An app opened from an agent's shell inherits that shell's account folder
+    // as "This Mac"; drop it before anything reads the environment.
+    let inherited = commands::accounts::drop_inherited_account_env();
 
     // Sentry must init before the tracing subscriber so its layer can attach.
     logging::init_sentry();
@@ -168,6 +176,9 @@ pub fn run() {
     tracing::info!("{} starting up", brand::NAME);
     for line in &renamed {
         tracing::info!("{line}");
+    }
+    for line in &inherited {
+        tracing::warn!("{line}");
     }
     // Whether agents get a browser of their own, and if not why: a build
     // without it once sent every agent to the user's Chrome unnoticed.
@@ -220,7 +231,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(navigation_guard::init())
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_pty::init())
         .plugin(tauri_plugin_screenshots::init())
         .plugin(tauri_plugin_fs::init())
@@ -371,7 +381,7 @@ pub fn run() {
             agents::tray_accounts::spawn(_app.handle().clone());
             agents::disk::spawn(_app.handle().clone());
             // The engines' CLIs, asked now rather than when Agents first opens.
-            agents::engine::look_early();
+            agents::engine::look_early(_app.handle().clone());
 
             // Start the agent preview bridge (global loopback MCP server) at
             // launch so it's listening before any agent session spawns —
@@ -637,6 +647,16 @@ pub fn run() {
             commands::projects::list_projects,
             // Workflows & Inbox
             commands::agents::agents_overview,
+            commands::agents::agents_task_board,
+            commands::agents::agents_agent_pause,
+            commands::agents::agents_task_add,
+            commands::agents::agents_task_move,
+            commands::agents::agents_task_drop,
+            commands::agents::agents_missions,
+            commands::agents::agents_mission_act,
+            commands::agents::agents_mission_setup,
+            commands::agents::agents_end_of_day,
+            commands::agents::agents_set_end_of_day,
             commands::agents::agents_with_projects,
             commands::agents::agents_messages,
             commands::agents::agents_turn_work,
@@ -705,6 +725,7 @@ pub fn run() {
             commands::agents::agents_open_attachment,
             commands::agents::agents_files,
             commands::agents::agents_open_path,
+            commands::agents::agents_check_paths,
             commands::agents::agents_create,
             commands::agents::agents_draft,
             commands::agents::agents_update,
@@ -739,9 +760,6 @@ pub fn run() {
             commands::agents::quick_entry_capture,
             commands::agents::quick_entry_resize,
             commands::agents::agents_answer_approval,
-            commands::agents::agents_step_in,
-            commands::agents::agents_step_in_show,
-            commands::agents::agents_step_in_hand_back,
             commands::agents::agents_interrupt,
             commands::agents::agents_stop_step,
             commands::agents::agents_check_on,
@@ -789,6 +807,7 @@ pub fn run() {
             commands::agents::agents_conversation_for_project,
             commands::agents::agents_conversation_rename,
             commands::agents::agents_conversation_rewind,
+            commands::agents::agents_conversation_code_offer,
             commands::agents::agents_conversation_fork,
             commands::agents::agents_conversation_routine,
             commands::agents::agents_take_over,

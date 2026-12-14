@@ -25,6 +25,7 @@ import {
   conversationTitle,
   othersWaiting,
   type Conversations,
+  MAC_FEATURES,
 } from '@shipstudio/companion-protocol';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
@@ -76,7 +77,6 @@ import {
   pendingApprovalIds,
 } from '../lib/agents';
 import { messageActions, plainText, type Action, type MessageAction } from '../lib/actions';
-import { canReadAloud, readAloud, stopReading, useReading } from '../lib/readAloud';
 import { announce } from '../lib/a11y';
 import { addQuote, setComposer } from '../lib/drafts';
 import { TALK_OFFERED } from '../lib/talk';
@@ -100,7 +100,13 @@ import {
 } from '../lib/session';
 import { useAccent } from '../lib/accent';
 import { chatKeyFor, conversationsOffered, jumpStep } from '../lib/conversations';
-import { getApp, useApp } from '../lib/store';
+import { getApp, useApp, useServed } from '../lib/store';
+import { replyRefFor } from '../lib/reply';
+import { TASK_WORDS, taskMenuLine } from '@shipstudio/companion-protocol';
+import { onJumpToFirstCard } from '../lib/chatJump';
+import { headerHint, headerHintLabel } from '../lib/headerHint';
+import { ReplyContext, ScrollGuardContext, type ReplyActions } from './Reply';
+import { chipLabel } from '../lib/agentControls';
 import { SETUP_KEY, chatItems, isRowFor, sentAt, withSetupCard, type Item } from '../lib/timeline';
 import { setupAnchor, shows as showsSetup } from '../lib/teamSetup';
 import {
@@ -290,6 +296,7 @@ export function ChatView({
   const [target, setTarget] = useState<string | null>(null);
   // The rows on screen: "Needs your OK ↓" says nothing while its card is one of them.
   const [inView, setInView] = useState<ReadonlySet<string>>(NO_KEYS);
+  // eslint-disable-next-line react-hooks/refs -- a ref the render owns, read and written outside React state on purpose (gesture and arrival bookkeeping)
   const onViewable = useRef<NonNullable<FlatListProps<Item>['onViewableItemsChanged']>>(
     ({ viewableItems }) => setInView(new Set(viewableItems.map((v) => v.key)))
   ).current;
@@ -590,6 +597,38 @@ export function ChatView({
     [lift]
   );
 
+  // Reply: the Mac fills the quote from its own log (`messages.reply`); a Mac without it offers none.
+  const canReply = useServed('agents.send', MAC_FEATURES.replyToMessage);
+  // A swipe to reply never starts while the list scrolls (Reply.tsx, lib/reply swipeDecision).
+  const scrollMoving = useSharedValue(false);
+  const scrollMovedAt = useSharedValue(0);
+  const scrollGuard = useMemo(
+    () => ({ moving: scrollMoving, movedAt: scrollMovedAt }),
+    [scrollMoving, scrollMovedAt]
+  );
+  const replyActions = useMemo<ReplyActions | null>(() => {
+    if (!canReply) return null;
+    return {
+      onReply: (messageId) => {
+        const m = getApp().chats[chatKey ?? id]?.messages.find((x) => x.id === messageId);
+        const ref = m
+          ? replyRefFor(m, getApp().overview?.agents.find((a) => a.id === id)?.name ?? '')
+          : null;
+        if (!ref) return;
+        setComposer(id, { replying: ref });
+        setFocusKey((k) => k + 1);
+      },
+      onJump: (messageId) => {
+        if (!itemsRef.current.some((i) => isRowFor(i, messageId))) return false;
+        haptic.select();
+        setTarget(messageId);
+        setTimeout(() => setTarget((t) => (t === messageId ? null : t)), 2000);
+        return true;
+      },
+      has: (messageId) => !!getApp().chats[chatKey ?? id]?.messages.some((x) => x.id === messageId),
+    };
+  }, [canReply, chatKey, id]);
+
   const onMessageAction = useCallback(
     (m: AgentMessage) => {
       haptic.select();
@@ -611,9 +650,17 @@ export function ChatView({
       // The time it was sent lives here, not under every bubble.
       showActions(
         sentAt(m.ts),
-        messageActions(m, remember, canReadAloud(), canGoBack() && m.kind === 'user'),
+        messageActions(
+          m,
+          remember,
+          canGoBack() && m.kind === 'user',
+          canReply && !!replyRefFor(m, state.agentName)
+        ),
         (action: MessageAction) => {
           switch (action) {
+            case 'reply':
+              replyActions?.onReply(m.id);
+              break;
             case 'edit':
               if (blocked('edit')) break;
               setComposer(id, {
@@ -631,7 +678,7 @@ export function ChatView({
                   {
                     label: c.confirm,
                     run: () =>
-                      rewindConversation(id, here, m.id).catch((e: unknown) =>
+                      void rewindConversation(id, here, m.id).catch((e: unknown) =>
                         showError(describeError(e))
                       ),
                   },
@@ -648,7 +695,7 @@ export function ChatView({
                   {
                     label: c.confirm,
                     run: () =>
-                      forkConversation(id, here, m.id).catch((e: unknown) =>
+                      void forkConversation(id, here, m.id).catch((e: unknown) =>
                         showError(describeError(e))
                       ),
                   },
@@ -665,9 +712,6 @@ export function ChatView({
               void Clipboard.setStringAsync(m.text);
               haptic.success();
               break;
-            case 'listen':
-              if (!readAloud(id, m.id, m.text)) showError('This phone can’t read aloud right now.');
-              break;
             case 'quote':
               addQuote(id, m.kind === 'agent' ? plainText(m.text) : m.text);
               break;
@@ -681,15 +725,7 @@ export function ChatView({
         }
       );
     },
-    [id, router, showError, viewing]
-  );
-
-  // A reply read aloud stops when its chat closes.
-  useEffect(
-    () => () => {
-      if (useReading.getState().reading?.agentId === id) stopReading();
-    },
-    [id]
+    [id, router, showError, viewing, canReply, replyActions]
   );
 
   const openPath = useCallback(
@@ -710,6 +746,21 @@ export function ChatView({
     [connected, id, macName, showError]
   );
 
+  const controlsNow = useControlsNow(agent);
+  const tasksNow = agent?.tasks ? taskMenuLine(agent.tasks) : undefined;
+
+  // The working row's Review: the first waiting card, its answers in reach.
+  const reviewNeeds = useCallback(() => {
+    const card = messages.find((m) => m.approval?.status === 'pending');
+    if (!card) return;
+    const index = items.findIndex((i) => i.key === card.id);
+    if (index < 0) return;
+    wantedPosition.current = 0;
+    list.current?.scrollToIndex({ index, viewPosition: 0, animated: true });
+  }, [messages, items]);
+  // The header sheet's Review lands here once the sheet is down.
+  useEffect(() => onJumpToFirstCard(id, reviewNeeds), [id, reviewNeeds]);
+
   if (!agent) {
     // Only a live overview can say an agent is gone; a saved one may predate it.
     if (hasOverview && connected) {
@@ -725,17 +776,24 @@ export function ChatView({
   }
 
   // Embedded (beside the list) the title takes the row's flex, not the bar's budget.
-  const header = <Header agent={agent} buttons={0} />;
   const openSheet = () => router.push({ pathname: '/agent/[id]', params: { id } });
+  const openNow = () => router.push({ pathname: '/agent-now', params: { id } });
+  const header = <Header agent={agent} buttons={0} onOpen={openNow} />;
   const openUsage = () => router.push({ pathname: '/usage', params: { id } });
   const openConversations = () => router.push({ pathname: '/conversations', params: { id } });
-  // Which conversation this is lives in the ⋯ menu, as Conversations' subtitle
-  // (Julian, 2026-11-11: a row under the header for it was always in the way).
-  const conversationNow = conversationLine(conversations, viewing, offered);
-  const moreActions = headerActions(agent.name, ring?.percent, offered, conversationNow);
+  const openControls = () => router.push({ pathname: '/controls', params: { id } });
+  const moreActions = headerActions(agent.name, ring?.percent, controlsNow, tasksNow);
   const openMore = () =>
     showActions(undefined, moreActions, (a) =>
-      a === 'usage' ? openUsage() : a === 'conversations' ? openConversations() : openSheet()
+      a === 'tasks'
+        ? router.push({ pathname: '/tasks', params: { id } })
+        : a === 'usage'
+          ? openUsage()
+          : a === 'conversations'
+            ? openConversations()
+            : a === 'controls'
+              ? openControls()
+              : openSheet()
     );
   const urgentBelow =
     !follow.pinned &&
@@ -747,13 +805,7 @@ export function ChatView({
     <View style={{ flex: 1 }}>
       {embedded ? (
         <View style={styles.embeddedHeader}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={openSheet}
-            style={({ pressed }) => [{ flex: 1 }, pressed && PRESSED]}
-          >
-            {header}
-          </Pressable>
+          <View style={{ flex: 1 }}>{header}</View>
           {TALK_OFFERED && (
             <IconButton
               name="waveform"
@@ -764,13 +816,7 @@ export function ChatView({
           <IconButton name="ellipsis.circle" label="More" fallback="⋯" onPress={openMore} />
         </View>
       ) : (
-        <ChatHeader
-          agent={agent}
-          ringPercent={ring?.percent}
-          ringTone={ring?.tone}
-          offered={offered}
-          conversationNow={conversationNow}
-        />
+        <ChatHeader agent={agent} ringPercent={ring?.percent} ringTone={ring?.tone} />
       )}
       {/* This conversation's living page, kept current by the agent (`agents/page.rs`). */}
       <ConversationPage
@@ -795,149 +841,165 @@ export function ChatView({
             }}
           />
         )}
-        <BlockRepliesContext.Provider value={blockReplies}>
-          <PathContext.Provider value={openPath}>
-            <GalleryContext.Provider value={gallery}>
-              <PaneContext.Provider value={pane}>
-                <Animated.FlatList
-                  ref={list}
-                  inverted
-                  data={items}
-                  keyExtractor={(i) => i.key}
-                  // No itemLayoutAnimation: on iOS a row's glide left the pictures
-                  // inside it unpainted (result cards drew as blank space, never
-                  // on the web build, where it was always off). docs/mobile.md.
-                  onLayout={(e: LayoutChangeEvent) => setListHeight(e.nativeEvent.layout.height)}
-                  // Let go to read back: the rows on screen hold still while the
-                  // newest grows or arrives below them. Following: none, so the
-                  // inverted list keeps the newest line on the composer.
-                  maintainVisibleContentPosition={holdFor(follow)}
-                  renderItem={({ item, index }) => (
-                    <ItemView
-                      item={item}
-                      // Lines one after another sit at the Line gap, not a paragraph apart.
-                      afterLine={
-                        index + 1 < items.length
-                          ? isLineItem(items[index + 1])
-                          : !!chat?.loaded && !chat.more
+        <ReplyContext.Provider value={replyActions}>
+          <ScrollGuardContext.Provider value={scrollGuard}>
+            <BlockRepliesContext.Provider value={blockReplies}>
+              <PathContext.Provider value={openPath}>
+                <GalleryContext.Provider value={gallery}>
+                  <PaneContext.Provider value={pane}>
+                    <Animated.FlatList
+                      ref={list}
+                      inverted
+                      data={items}
+                      keyExtractor={(i) => i.key}
+                      // No itemLayoutAnimation: on iOS a row's glide left the pictures
+                      // inside it unpainted (result cards drew as blank space, never
+                      // on the web build, where it was always off). docs/mobile.md.
+                      onLayout={(e: LayoutChangeEvent) =>
+                        setListHeight(e.nativeEvent.layout.height)
                       }
-                      agent={agent}
-                      liveCopyCard={liveCopyCard}
-                      newestResult={newestResult}
-                      latestFailure={latestFailure}
-                      onError={showError}
-                      onLongPress={onMessageAction}
-                      onToggleFold={toggleFold}
-                      lit={!!target && isRowFor(item, target)}
-                      arrived={arrived.has(item.key)}
+                      // Let go to read back: the rows on screen hold still while the
+                      // newest grows or arrives below them. Following: none, so the
+                      // inverted list keeps the newest line on the composer.
+                      maintainVisibleContentPosition={holdFor(follow)}
+                      renderItem={({ item, index }) => (
+                        <ItemView
+                          item={item}
+                          // Lines one after another sit at the Line gap, not a paragraph apart.
+                          afterLine={
+                            index + 1 < items.length
+                              ? isLineItem(items[index + 1])
+                              : !!chat?.loaded && !chat.more
+                          }
+                          agent={agent}
+                          liveCopyCard={liveCopyCard}
+                          newestResult={newestResult}
+                          latestFailure={latestFailure}
+                          onError={showError}
+                          onLongPress={onMessageAction}
+                          onToggleFold={toggleFold}
+                          onReview={reviewNeeds}
+                          lit={!!target && isRowFor(item, target)}
+                          arrived={arrived.has(item.key)}
+                        />
+                      )}
+                      onScrollToIndexFailed={(info) => {
+                        // Not measured yet: get near it, then try again once it's laid out,
+                        // where it was wanted. Always centring here put a tall card's
+                        // Deny · Allow below the pane: the chat "scrolled above the card".
+                        const viewPosition = wantedPosition.current;
+                        list.current?.scrollToOffset({
+                          offset: info.averageItemLength * info.index,
+                          animated: false,
+                        });
+                        setTimeout(
+                          () =>
+                            list.current?.scrollToIndex({
+                              index: info.index,
+                              viewPosition,
+                              animated: true,
+                            }),
+                          120
+                        );
+                      }}
+                      renderScrollComponent={renderScroll}
+                      contentContainerStyle={[
+                        styles.content,
+                        { paddingLeft: space.lg + side.left, paddingRight: space.lg + side.right },
+                      ]}
+                      keyboardDismissMode="interactive"
+                      keyboardShouldPersistTaps="handled"
+                      onEndReached={older}
+                      onEndReachedThreshold={0.6}
+                      onViewableItemsChanged={onViewable}
+                      viewabilityConfig={VIEWABILITY}
+                      onScrollBeginDrag={() => {
+                        scrollGuard.moving.set(true);
+                        touch.current = touched(touch.current, 'dragStart');
+                      }}
+                      onScrollEndDrag={() => {
+                        scrollGuard.moving.set(false);
+                        scrollGuard.movedAt.set(Date.now());
+                        touch.current = touched(touch.current, 'dragEnd');
+                      }}
+                      onMomentumScrollBegin={() => {
+                        scrollGuard.moving.set(true);
+                        touch.current = touched(touch.current, 'momentumStart');
+                      }}
+                      onMomentumScrollEnd={() => {
+                        scrollGuard.moving.set(false);
+                        scrollGuard.movedAt.set(Date.now());
+                        touch.current = touched(touch.current, 'momentumEnd');
+                      }}
+                      onScroll={(e) => {
+                        scrollGuard.movedAt.set(Date.now());
+                        // The offset and its inset from the same instant (lib/follow).
+                        const inset = insetFor(
+                          e.nativeEvent.contentInset?.top,
+                          insetTop.current,
+                          Platform.OS === 'ios'
+                        );
+                        insetTop.current = inset;
+                        const d = fromEnd(e.nativeEvent.contentOffset.y, inset);
+                        distance.current = d;
+                        const byUser = byFinger(touch.current);
+                        // Bail-outs keep these from re-rendering on every event.
+                        setFollow((now) => scrolled(now, d, newestRef.current, byUser));
+                        setFar(d > FAR);
+                      }}
+                      scrollEventThrottle={32}
+                      initialNumToRender={16}
+                      maxToRenderPerBatch={12}
+                      windowSize={13}
+                      // Inverted: the header sits at the newest end, under the welcome.
+                      ListHeaderComponent={
+                        firstOpen && agent.starters ? (
+                          <Starters
+                            starters={agent.starters}
+                            onSend={(text) => {
+                              haptic.light();
+                              send(agent.id, text).catch((e: unknown) =>
+                                showError(describeError(e))
+                              );
+                            }}
+                          />
+                        ) : chiefFirst ? (
+                          <ChiefStarters
+                            onPick={(idea) => {
+                              haptic.select();
+                              // Typed in for you to finish: nothing goes until you press Send.
+                              setComposer(agent.id, { text: idea.text });
+                              setFocusKey((k) => k + 1);
+                            }}
+                          />
+                        ) : undefined
+                      }
+                      ListFooterComponent={
+                        chat?.loaded && !chat.more ? (
+                          <Line text={`Start of your conversation with ${agent.name}`} />
+                        ) : chat?.loaded ? (
+                          <View style={styles.start}>{loadingOlder && <Spinner />}</View>
+                        ) : undefined
+                      }
+                      ListEmptyComponent={
+                        chat?.loaded ? undefined : (
+                          <View style={[styles.start, { transform: [{ scaleY: -1 }] }]}>
+                            {live ? (
+                              <Spinner />
+                            ) : (
+                              // Nothing saved for this chat and the Mac away: why, and what to do.
+                              <LinkProblem what="Your conversations" macName={macName} />
+                            )}
+                          </View>
+                        )
+                      }
                     />
-                  )}
-                  onScrollToIndexFailed={(info) => {
-                    // Not measured yet: get near it, then try again once it's laid out,
-                    // where it was wanted. Always centring here put a tall card's
-                    // Deny · Allow below the pane: the chat "scrolled above the card".
-                    const viewPosition = wantedPosition.current;
-                    list.current?.scrollToOffset({
-                      offset: info.averageItemLength * info.index,
-                      animated: false,
-                    });
-                    setTimeout(
-                      () =>
-                        list.current?.scrollToIndex({
-                          index: info.index,
-                          viewPosition,
-                          animated: true,
-                        }),
-                      120
-                    );
-                  }}
-                  renderScrollComponent={renderScroll}
-                  contentContainerStyle={[
-                    styles.content,
-                    { paddingLeft: space.lg + side.left, paddingRight: space.lg + side.right },
-                  ]}
-                  keyboardDismissMode="interactive"
-                  keyboardShouldPersistTaps="handled"
-                  onEndReached={older}
-                  onEndReachedThreshold={0.6}
-                  onViewableItemsChanged={onViewable}
-                  viewabilityConfig={VIEWABILITY}
-                  onScrollBeginDrag={() => {
-                    touch.current = touched(touch.current, 'dragStart');
-                  }}
-                  onScrollEndDrag={() => {
-                    touch.current = touched(touch.current, 'dragEnd');
-                  }}
-                  onMomentumScrollBegin={() => {
-                    touch.current = touched(touch.current, 'momentumStart');
-                  }}
-                  onMomentumScrollEnd={() => {
-                    touch.current = touched(touch.current, 'momentumEnd');
-                  }}
-                  onScroll={(e) => {
-                    // The offset and its inset from the same instant (lib/follow).
-                    const inset = insetFor(
-                      e.nativeEvent.contentInset?.top,
-                      insetTop.current,
-                      Platform.OS === 'ios'
-                    );
-                    insetTop.current = inset;
-                    const d = fromEnd(e.nativeEvent.contentOffset.y, inset);
-                    distance.current = d;
-                    const byUser = byFinger(touch.current);
-                    // Bail-outs keep these from re-rendering on every event.
-                    setFollow((now) => scrolled(now, d, newestRef.current, byUser));
-                    setFar(d > FAR);
-                  }}
-                  scrollEventThrottle={32}
-                  initialNumToRender={16}
-                  maxToRenderPerBatch={12}
-                  windowSize={13}
-                  // Inverted: the header sits at the newest end, under the welcome.
-                  ListHeaderComponent={
-                    firstOpen && agent.starters ? (
-                      <Starters
-                        starters={agent.starters}
-                        onSend={(text) => {
-                          haptic.light();
-                          send(agent.id, text).catch((e: unknown) => showError(describeError(e)));
-                        }}
-                      />
-                    ) : chiefFirst ? (
-                      <ChiefStarters
-                        onPick={(idea) => {
-                          haptic.select();
-                          // Typed in for you to finish: nothing goes until you press Send.
-                          setComposer(agent.id, { text: idea.text });
-                          setFocusKey((k) => k + 1);
-                        }}
-                      />
-                    ) : undefined
-                  }
-                  ListFooterComponent={
-                    chat?.loaded && !chat.more ? (
-                      <Line text={`Start of your conversation with ${agent.name}`} />
-                    ) : chat?.loaded ? (
-                      <View style={styles.start}>{loadingOlder && <Spinner />}</View>
-                    ) : undefined
-                  }
-                  ListEmptyComponent={
-                    chat?.loaded ? undefined : (
-                      <View style={[styles.start, { transform: [{ scaleY: -1 }] }]}>
-                        {live ? (
-                          <Spinner />
-                        ) : (
-                          // Nothing saved for this chat and the Mac away: why, and what to do.
-                          <LinkProblem what="Your conversations" macName={macName} />
-                        )}
-                      </View>
-                    )
-                  }
-                />
-              </PaneContext.Provider>
-            </GalleryContext.Provider>
-          </PathContext.Provider>
-        </BlockRepliesContext.Provider>
+                  </PaneContext.Provider>
+                </GalleryContext.Provider>
+              </PathContext.Provider>
+            </BlockRepliesContext.Provider>
+          </ScrollGuardContext.Provider>
+        </ReplyContext.Provider>
         {/* Under the header: older words fade up into it. */}
         <EdgeFade edge="top" color={colors.surfaceApp} />
       </View>
@@ -954,7 +1016,7 @@ export function ChatView({
           exiting={ZoomOut.duration(120)}
           style={[
             styles.jumpWrap,
-            { bottom: composerHeight + space.md, right: space.lg + side.right },
+            { bottom: composerHeight + space.lg, right: space.lg + side.right },
             overKeyboard,
           ]}
         >
@@ -1056,6 +1118,7 @@ const ItemView = memo(function ItemView({
   onError,
   onLongPress,
   onToggleFold,
+  onReview,
   lit,
   afterLine,
   arrived,
@@ -1088,7 +1151,12 @@ const ItemView = memo(function ItemView({
     ) : item.kind === 'setup' ? (
       <TeamSetupCard chief={agent.name} onError={onError} />
     ) : (
-      <WorkingRow label={item.label} agent={agent} onError={onError} />
+      <WorkingRow
+        label={item.label}
+        agent={agent}
+        onError={onError}
+        needsOk={item.needsOk && onReview ? { onReview } : undefined}
+      />
     );
   // One row that can't be drawn says so in a Line; the chat goes on.
   const body = <RowBoundary resetKey={rowResetKey(item)}>{drawn}</RowBoundary>;
@@ -1123,6 +1191,8 @@ const ItemView = memo(function ItemView({
         grouped && styles.itemGrouped,
         attached && styles.itemAttached,
         tight && styles.itemAfterLine,
+        // The working line sits 10 under the last bubble, as on the desk, not a paragraph away.
+        item.kind === 'working' && styles.itemWorking,
         // An opened fold reads as past: one rule down the left, from the
         // "Rewound" row to "End of what was rewound", its lines muted.
         (item.past || item.kind === 'rewound-end' || (item.kind === 'rewound' && item.open)) &&
@@ -1148,6 +1218,8 @@ interface ItemProps {
   onLongPress: (m: AgentMessage) => void;
   /** A "Rewound" row tapped: its lines shown or folded again. */
   onToggleFold: (rewindId: string) => void;
+  /** The working row's Review ("Needs your OK on N"): brings the first waiting card up. */
+  onReview?: () => void;
   lit?: boolean;
 }
 
@@ -1304,32 +1376,41 @@ const ChatHeader = memo(function ChatHeader({
   agent,
   ringPercent: percent,
   ringTone: tone,
-  offered,
-  conversationNow,
 }: {
   agent: Agent;
   ringPercent?: number;
   ringTone?: UsageTone;
-  offered: boolean;
-  /** Conversations' subtitle in the ⋯ menu: which one is on screen. */
-  conversationNow?: string;
 }) {
   const styles = useStyles();
   const router = useRouter();
   const accent = useAccent();
+  const colors = useColors();
   const id = agent.id;
   const buttons = (TALK_OFFERED ? 1 : 0) + 1;
-  const header = <Header agent={agent} buttons={buttons} />;
   const openSheet = () => router.push({ pathname: '/agent/[id]', params: { id } });
+  const openNow = () => router.push({ pathname: '/agent-now', params: { id } });
+  const header = <Header agent={agent} buttons={buttons} onOpen={openNow} />;
   const openUsage = () => router.push({ pathname: '/usage', params: { id } });
   const openConversations = () => router.push({ pathname: '/conversations', params: { id } });
   const openTalk = () => router.push({ pathname: '/talk', params: { id } });
   // Usage, Conversations and About live behind one ⋯ so the title has room
   // (Julian, 2026-11-10: the 17% pill crowded the bar). The figure rides along
   // as the Usage row's subtitle; a usage line in the chat still says when it's low.
-  const moreActions = headerActions(agent.name, percent, offered, conversationNow);
+  const controlsNow = useControlsNow(agent);
+  const tasksNow = agent?.tasks ? taskMenuLine(agent.tasks) : undefined;
+  const openControls = () => router.push({ pathname: '/controls', params: { id } });
+  const moreActions = headerActions(agent.name, percent, controlsNow, tasksNow);
+  const openTasks = () => router.push({ pathname: '/tasks', params: { id } });
   const run = (a: HeaderAction) =>
-    a === 'usage' ? openUsage() : a === 'conversations' ? openConversations() : openSheet();
+    a === 'tasks'
+      ? openTasks()
+      : a === 'usage'
+        ? openUsage()
+        : a === 'conversations'
+          ? openConversations()
+          : a === 'controls'
+            ? openControls()
+            : openSheet();
   void tone;
   return (
     <>
@@ -1337,16 +1418,7 @@ const ChatHeader = memo(function ChatHeader({
         options={{
           // Back and the header's controls in this agent's colour, not the Chief's.
           headerTintColor: accent.accent,
-          headerTitle: () => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="Instructions, memory, files and routines"
-              onPress={openSheet}
-              style={({ pressed }) => pressed && PRESSED}
-            >
-              {header}
-            </Pressable>
-          ),
+          headerTitle: () => header,
           // On iOS the system's own bar button (below): a view of ours in its
           // glass got the bar's side padding, so the circle came out wider than tall.
           ...(NATIVE_HEADER_BUTTONS
@@ -1378,10 +1450,14 @@ const ChatHeader = memo(function ChatHeader({
             hidden={!TALK_OFFERED}
             icon="waveform"
             accessibilityLabel={`Talk to ${agent.name}`}
-            tintColor={accent.accent}
+            tintColor={colors.textPrimary}
             onPress={openTalk}
           />
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" tintColor={accent.accent}>
+          <Stack.Toolbar.Menu
+            icon="ellipsis"
+            accessibilityLabel="More"
+            tintColor={colors.textPrimary}
+          >
             {moreActions.map((m) => (
               <Stack.Toolbar.MenuAction
                 key={m.id}
@@ -1399,15 +1475,39 @@ const ChatHeader = memo(function ChatHeader({
   );
 });
 
-function Header({ agent, buttons }: { agent: Agent; buttons: number }) {
+/**
+ * The quiet header (spec-header-dropdown, Julian's pick, 20 Nov): only who
+ * you're talking to. Key, name (one line), ⌄ and one hint dot are a single
+ * button that opens the agent's sheet: Now, tasks, what needs your OK,
+ * conversations. Nothing else sits here.
+ */
+function Header({ agent, buttons, onOpen }: { agent: Agent; buttons: number; onOpen: () => void }) {
   const colors = useColors();
   const styles = useStyles();
   const { width } = useWindowDimensions();
-  // The role alone, across the whole title: which account a turn ran on is
-  // desk detail, not something to read on the phone (Julian, 2026-11-10).
-  const role = agent.role?.trim();
+  const hint = headerHint(agent);
+  const hintColor =
+    hint === 'waits'
+      ? colors.accentWarning
+      : hint === 'failed'
+        ? colors.accentErrorLight
+        : hint === 'working'
+          ? colors.statusRunning
+          : null;
+  const hintWords = headerHintLabel(hint);
   return (
-    <View style={[styles.header, { maxWidth: headerTitleWidth(width, buttons) }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={hintWords ? `${agent.name}, ${hintWords}` : agent.name}
+      accessibilityHint="What it's doing, its tasks and conversations"
+      onPress={onOpen}
+      testID="chat-header-name"
+      style={({ pressed }) => [
+        styles.header,
+        { maxWidth: headerTitleWidth(width, buttons) },
+        pressed && PRESSED,
+      ]}
+    >
       <AgentKey
         id={agent.id}
         name={agent.name}
@@ -1415,27 +1515,18 @@ function Header({ agent, buttons }: { agent: Agent; buttons: number }) {
         state={agentKeyState(agent)}
         size={keySize.md}
       />
-      <View style={{ flexShrink: 1 }}>
-        <T
-          variant="headline"
-          color={colors.textStrong}
-          numberOfLines={1}
-          maxFontSizeMultiplier={chromeScale}
-        >
-          {agent.name}
-        </T>
-        {!!role && (
-          <T
-            variant="caption"
-            color={colors.textSecondary}
-            numberOfLines={1}
-            maxFontSizeMultiplier={chromeScale}
-          >
-            {role}
-          </T>
-        )}
-      </View>
-    </View>
+      <T
+        variant="headline"
+        color={colors.textStrong}
+        numberOfLines={1}
+        maxFontSizeMultiplier={chromeScale}
+        style={styles.headerName}
+      >
+        {agent.name}
+      </T>
+      <Icon name="chevron.down" size={iconSize.micro} color={colors.textMuted} />
+      {hintColor && <View style={[styles.hintDot, { backgroundColor: hintColor }]} />}
+    </Pressable>
   );
 }
 
@@ -1484,9 +1575,10 @@ function EdgeFade({
   /** Rides the keyboard with the composer. */
   lifted?: ComponentProps<typeof Animated.View>['style'];
 }) {
-  const bands = Array.from({ length: chatFade.bands }, (_, i) => {
+  const count = edge === 'top' ? chatFade.topBands : chatFade.bands;
+  const bands = Array.from({ length: count }, (_, i) => {
     // i = 0 at the edge. Eased, so the last steps into the words are gentlest.
-    const t = 1 - i / chatFade.bands;
+    const t = 1 - i / count;
     return t * t;
   });
   return (
@@ -1496,7 +1588,9 @@ function EdgeFade({
       importantForAccessibility="no-hide-descendants"
       style={[
         fadeStyles.wrap,
-        edge === 'top' ? fadeStyles.top : [fadeStyles.bottom, { bottom }],
+        edge === 'top'
+          ? [fadeStyles.top, { height: chatFade.top }]
+          : [fadeStyles.bottom, { bottom }],
         lifted,
       ]}
     >
@@ -1539,18 +1633,20 @@ const useStyles = makeStyles((colors) => ({
   content: {
     paddingHorizontal: space.lg,
     paddingTop: space.md + chatFade.height,
-    paddingBottom: space.md + chatFade.height,
+    paddingBottom: space.md + chatFade.top,
   },
   // Each cell is drawn upright, so paddingTop is the space between a row and
   // the older one above it: a grouped row (same side, same run) trims it.
   // A new speaker gets clear room; consecutive items from the same speaker
   // (a change summary, a reply, a file, an approval card) are separate blocks
   // and still need air between them.
-  item: { paddingTop: space.xl + space.xs },
-  itemGrouped: { paddingTop: space.lg },
+  item: { paddingTop: space.xl },
+  itemGrouped: { paddingTop: space.tight },
   itemAttached: { paddingTop: space.tight },
   // A Line under a Line: their own padding is the gap.
   itemAfterLine: { paddingTop: space.xs },
+  // 8 here and 2 inside `WorkingRow`: 10 from the bubble above.
+  itemWorking: { paddingTop: space.sm },
   glow: {
     position: 'absolute',
     top: 0,
@@ -1560,7 +1656,10 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: alpha(colors.accentFocus, 0.14),
   },
   start: { alignItems: 'center', paddingVertical: space.xl },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, maxWidth: 260 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.tight, maxWidth: 260 },
+  headerName: { flexShrink: 1, marginLeft: space['2xs'] },
+  // The hint: 6px, right after the ⌄ (spec-header-dropdown).
+  hintDot: { width: space.tight, height: space.tight, borderRadius: radius.pill },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   // Shrinks ten times faster than the account beside it.
   embeddedHeader: {
@@ -1583,10 +1682,11 @@ const useStyles = makeStyles((colors) => ({
     borderBottomColor: colors.borderDefault,
   },
   jumpWrap: { position: 'absolute', right: space.lg },
+  // Neutral, 36pt, never over a row: the chat's list ends above it (right-aligned 16pt over the composer).
   jump: {
-    minWidth: 44,
-    height: 44,
-    paddingHorizontal: space.md,
+    minWidth: 36,
+    height: 36,
+    paddingHorizontal: space.sm,
     borderRadius: radius.pill,
     flexDirection: 'row',
     gap: space.tight,
@@ -1594,11 +1694,7 @@ const useStyles = makeStyles((colors) => ({
     justifyContent: 'center',
     backgroundColor: colors.surfaceControl,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.cardBorder,
-    shadowColor: colors.black,
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
+    borderColor: colors.borderStrong,
   },
   toast: {
     position: 'absolute',
@@ -1617,7 +1713,22 @@ const useStyles = makeStyles((colors) => ({
   },
 }));
 
-type HeaderAction = 'usage' | 'conversations' | 'about';
+type HeaderAction = 'tasks' | 'usage' | 'conversations' | 'controls' | 'about';
+
+/**
+ * What it runs on, for the ⋯ menu's Model and controls row ("Opus 5.5 · High"):
+ * only on a Mac that lists its engines and lets this phone change the model,
+ * the effort or the level. Never a name guessed here.
+ */
+function useControlsNow(agent: Agent | undefined): string | undefined {
+  const engines = useApp((s) => s.overview?.engines);
+  const switchable = useServed('agents.update', MAC_FEATURES.engine);
+  const effortable = useServed('agents.update', MAC_FEATURES.effort);
+  const levelable = useServed('agents.setAgentIndependence');
+  if (!agent || !engines || !(switchable || effortable || levelable)) return undefined;
+  const chip = chipLabel(agent, engines);
+  return chip.effort ? `${chip.main} · ${chip.effort}` : chip.main;
+}
 
 /** "Now: Launch plan · another needs you": once there are several, for the ⋯ menu. */
 export function conversationLine(
@@ -1631,31 +1742,45 @@ export function conversationLine(
   return othersWaiting(list, id) ? `Now: ${now} · another needs you` : `Now: ${now}`;
 }
 
-/** The chat header's ⋯ menu: Usage (with the figure, once an engine reported it),
- *  Conversations, About. Same rows on iOS's native menu and the sheet elsewhere. */
+/** The chat header's ⋯ menu: Tasks, Model and controls, Usage (with the figure,
+ *  once an engine reported it), About. Conversations are in the name's sheet. Same rows on iOS's native menu and the sheet elsewhere. */
 export function headerActions(
   name: string,
   percent: number | undefined,
-  offered: boolean,
-  conversationNow?: string
+  /** What it runs on ("Opus 5.5 · High"); present only when the Mac lets this phone change it. */
+  controlsNow?: string,
+  /** "1 waits · 5 to do": present once the Mac serves the task list. */
+  tasksNow?: string
 ): (Action<HeaderAction> & { subtitle?: string })[] {
   return [
+    ...(tasksNow !== undefined
+      ? [
+          {
+            id: 'tasks' as const,
+            title: TASK_WORDS.title,
+            icon: 'checklist' as const,
+            subtitle: tasksNow || TASK_WORDS.nothing,
+          },
+        ]
+      : []),
+    ...(controlsNow
+      ? [
+          {
+            id: 'controls' as const,
+            title: 'Model and controls',
+            icon: 'slider.horizontal.3' as const,
+            subtitle: controlsNow,
+          },
+        ]
+      : []),
     {
       id: 'usage',
       title: 'Usage',
       icon: 'gauge.with.dots.needle.33percent',
       subtitle: percent != null ? `${Math.round(percent)}% of the 5-hour limit used` : undefined,
     },
-    ...(offered
-      ? [
-          {
-            id: 'conversations' as const,
-            title: 'Conversations',
-            icon: 'bubble.left' as const,
-            subtitle: conversationNow,
-          },
-        ]
-      : []),
+    // Conversations moved to the name's sheet: it's the only switcher now
+    // (spec-header-dropdown).
     { id: 'about', title: `About ${name}`, icon: 'info.circle' },
   ];
 }

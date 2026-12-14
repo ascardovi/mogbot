@@ -46,7 +46,7 @@ The macOS menu bar (`src-tauri/src/app_menu.rs`), the Dock menu
 | | Capture Preview | ⇧⌘S | a project with its web preview showing |
 | | Crop Preview… | ⇧⌘C | the same |
 | Edit | Undo … Select All | ⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A | always (in a project, ⌘Z outside a text field undoes the agent's last snapshot) |
-| | Search Conversations… | ⌘F | Agents |
+| | Search Conversations… / Find in Terminal… | ⌘F | Agents: search every conversation; a project: find in the showing terminal's scrollback (Enter / ⇧Enter for next / previous, Esc to close) |
 | View | Command Palette… | ⌘K | the app |
 | | Workspace Mode ▸ Preview / Focus / Code | ⌃⌘1–3 | a project |
 | | Edit Mode | ⌘E | a project |
@@ -67,6 +67,13 @@ The macOS menu bar (`src-tauri/src/app_menu.rs`), the Dock menu
 macOS adds the search field to Help and the window list to Window.
 
 ## Page-only keys
+
+The map's page-level keys (designs/keyboard, `lib/designedShortcuts`), none bare, so typing never fires one:
+
+- **⌃⌥⇧1–9** opens the Nth project in `projectShortcutOrder`, from anywhere (`useProjectNumberShortcuts`).
+- **⌃⌥C** is Catch up, or **⌃⌥⇧C** when an agent holds the key C (`useDesignedShortcuts`).
+- **⌘↩ / ⌘⌫** press Allow / Deny on the first card still waiting, only when no text box or terminal has focus; the card's own guard still holds (Allow waits for it to arm). Mac only: elsewhere ⌃↩ sends a message.
+- **⇧⌘A** switches Agents and Projects (the Go menu's `toggle_mode`).
 
 Not in the menu bar, so they never fire through the preview iframe:
 

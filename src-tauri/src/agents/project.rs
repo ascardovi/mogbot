@@ -48,9 +48,23 @@ pub fn layout(agent: &Agent, home: &Path, work_dirs: Vec<String>) -> Layout {
             copy: None,
         },
         Some(project) => {
+            let copy = super::task::active(agent).cloned();
+            // The app's tidy between turns (memory, then compact) with no
+            // copy open: in the agent's own home, never the user's folder,
+            // the project only read (`policy::turn_dirs`). Before, such a
+            // tidy was skipped, and a bound agent's copy is dropped after
+            // any turn that changed nothing, so bound agents grew past the
+            // 200k cap to 800k (21 Nov).
+            if copy.is_none() && super::tidy::is_quiet(&agent.id) {
+                return Layout {
+                    cwd: home.to_path_buf(),
+                    add_dirs: work_dirs.into_iter().filter(|d| d != project).collect(),
+                    project: None,
+                    copy: None,
+                };
+            }
             let mut add_dirs = vec![home.to_string_lossy().to_string()];
             add_dirs.extend(work_dirs.into_iter().filter(|d| d != project));
-            let copy = super::task::active(agent).cloned();
             Layout {
                 cwd: copy
                     .as_ref()
@@ -383,6 +397,25 @@ mod tests {
     }
 
     #[test]
+    fn a_tidy_with_no_copy_open_runs_in_its_home_never_the_users_folder() {
+        let mut bound = agent(Some("/u/ShipStudio/acme"));
+        bound.id = "tidy-layout-test".into();
+        let home = Path::new("/u/agents/tidy-layout-test");
+        let dirs = || vec!["/u/ShipStudio/acme".to_string(), "/u/lib".to_string()];
+        // A normal turn with no copy names the project (the runner makes a copy first).
+        let normal = layout(&bound, home, dirs());
+        assert_eq!(normal.project, Some(PathBuf::from("/u/ShipStudio/acme")));
+        // The app's tidy: in its home, the project left out of its folders.
+        let quiet = super::super::tidy::QuietTurn::begin(&bound.id, false);
+        let tidy = layout(&bound, home, dirs());
+        assert_eq!(tidy.cwd, home);
+        assert_eq!(tidy.project, None);
+        assert_eq!(tidy.add_dirs, vec!["/u/lib".to_string()]);
+        drop(quiet);
+        assert_eq!(layout(&bound, home, dirs()).project, normal.project);
+    }
+
+    #[test]
     fn an_unbound_agent_runs_in_its_home_as_before() {
         let dirs = vec!["/u/ShipStudio".to_string(), "/ext/site".to_string()];
         let home = Path::new("/u/ShipStudio/.shipstudio/agents/a");
@@ -432,7 +465,7 @@ mod tests {
 
     #[test]
     fn parses_numstat_and_status_by_path() {
-        let numstat = "3\t1\tsrc/a b.ts\0-\t-\tlogo.png\0010\t0\tnew.md\0";
+        let numstat = "3\t1\tsrc/a b.ts\0-\t-\tlogo.png\x00010\t0\tnew.md\0";
         let names = "M\0src/a b.ts\0A\0logo.png\0A\0new.md\0";
         let files = parse(numstat, names);
         assert_eq!(files.len(), 3);
@@ -443,6 +476,7 @@ mod tests {
         assert_eq!(files[2].added, Some(10));
     }
 
+    #[allow(clippy::disallowed_methods)] // a local process in a test or a bounded local read; no network
     fn sh(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
             .current_dir(dir)

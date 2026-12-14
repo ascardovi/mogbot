@@ -22,24 +22,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
-import {
-  AgentsSidebar,
-  AgentsSidebarActions,
-  CatchUpRow,
-  InFlightBell,
-  RoutinesRow,
-} from './AgentsSidebar';
+import { AgentsSidebar, AgentsSidebarActions, CatchUpRow, InFlightBell } from './AgentsSidebar';
+import { SideBySideToggle } from '../workspace/SideBySideToggle';
+import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
+import { PhoneMenuItem } from '../phone/PhoneIndicator';
 import { AgentsCatchUp } from './AgentsCatchUp';
 import { AgentsSearchPopover, AgentsTopSearch } from './AgentsSearchBox';
 import { EngineSignInModal, type EngineSetup } from './EngineSignInModal';
 import { AgentChat } from './AgentChat';
 import { PaneBoundary, SidebarBoundary } from './AgentsErrorBoundary';
 import { AgentsTeamView } from './AgentsTeamView';
+import { MissionPage, useMissions } from './MissionPage';
+import { getMissions, missionIdOf, reconnectMessage } from '../../lib/missions';
 import { AgentBriefingModal } from './AgentWorkDetail';
 import { AgentsRoutinesView, type BulkAsk } from './AgentsRoutinesView';
 import { ROUTINES_ID } from '../../lib/agentDesk';
-import { menuOwnsShortcuts, onMenuAction, reportMenuContext } from '../../lib/nativeMenu';
+import {
+  lastMenuView,
+  menuOwnsShortcuts,
+  onMenuAction,
+  reportMenuContext,
+} from '../../lib/nativeMenu';
 import { AgentEditorModal, type EditorTab } from './AgentEditorModal';
+import { NewAgentDialog } from './NewAgentDialog';
 import { AgentProjectsProvider } from './AgentProject';
 import { TakeoverProvider, useTakeover } from './AgentTakeover';
 import { OpenReachContext } from './openReach';
@@ -67,6 +72,7 @@ import {
   needsAttention,
   needsYou,
   noEngineInstalled,
+  sendAgentMessage,
   sortAgents,
   stopAgent,
   TEAM_ID,
@@ -85,8 +91,8 @@ import {
   refreshAgents,
   refreshRooms,
   startConversation,
-  useAgentsList,
   useAgentsSelector,
+  useAgentsShape,
   useRoomsList,
 } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
@@ -114,6 +120,7 @@ import {
   LockedIcon,
   PinIcon,
   PlusIcon,
+  RoutineIcon,
   ShieldCheckIcon,
   TrashIcon,
   UploadIcon,
@@ -144,7 +151,7 @@ import {
   type Room,
 } from '../../lib/agentRooms';
 import { kbd } from '../../lib/shortcuts';
-import { needsYouCount as countNeedsYou } from '../../../packages/companion-protocol/src/attention';
+import { agentsNeedingYou } from '../../../packages/companion-protocol/src/attention';
 import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../lib/teamSetup';
 import { THIS_COMPUTER } from '../../lib/computer';
 
@@ -154,7 +161,13 @@ function readSelected(): string | null {
   try {
     // "What's in flight" (the sidebar’s bell, or ⌘K) is a detour, never where Agents reopens.
     const id = localStorage.getItem(SELECTED_KEY);
-    return id === TEAM_ID || id === CATCHUP_ID || id === USAGE_ID || id === ROUTINES_ID ? null : id;
+    return id === TEAM_ID ||
+      id === CATCHUP_ID ||
+      id === USAGE_ID ||
+      id === ROUTINES_ID ||
+      missionIdOf(id) !== null
+      ? null
+      : id;
   } catch {
     return null;
   }
@@ -194,8 +207,9 @@ function focusComposer() {
 }
 
 function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewProps) {
-  // Slices, not the whole store: a reply streaming anywhere must not re-render the view.
-  const agents = useAgentsList();
+  // Slices, not the whole store: a reply streaming anywhere must not re-render the view,
+  // nor a step of any working agent (what shows a turn's progress reads it live).
+  const agents = useAgentsShape();
   const loaded = useAgentsSelector((s) => s.loaded);
   const error = useAgentsSelector((s) => s.error);
   const engines = useAgentsSelector((s) => s.engines);
@@ -210,6 +224,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     focus?: 'skills' | 'reach';
     /** Creating: the ready-made agent it opens on. */
     template?: string;
+    /** Creating: the full editor, not the simple first screen. */
+    full?: boolean;
   }>({
     open: false,
     agent: null,
@@ -247,6 +263,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
   // "What's in flight" (the sidebar’s bell or ⌘K), else the last agent you had open, else the Chief of Staff.
   const teamOpen = selectedId === TEAM_ID;
+  // A mission's page (`mission:<id>`), opened from What's in flight.
+  const missions = useMissions(getMissions);
+  const openMissionId = missionIdOf(selectedId);
+  const openMission = openMissionId ? (missions.find((m) => m.id === openMissionId) ?? null) : null;
   // Catch up (the sidebar's top row, the bell, ⌘K): what waits on you, one at a time.
   const catchUpOpen = selectedId === CATCHUP_ID;
   // Usage (the sidebar's usage row, ⌘K, a chat's account chip): a detour too.
@@ -301,7 +321,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   useEffect(() => {
     if (!selected) {
       // On "What's in flight" no conversation is on screen, so replies still count as unread.
-      if (teamOpen || catchUpOpen || usageOpen) void focusAgent(null);
+      if (teamOpen || catchUpOpen || usageOpen || openMissionId) void focusAgent(null);
       return;
     }
     writeSelected(selected.id);
@@ -312,7 +332,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   // is: its reads start now, beside the list's, rather than after it.
   useEffect(() => {
     const id = readSelected();
-    if (id && roomIdOf(id) === null) readChat(id);
+    if (id && roomIdOf(id) === null && missionIdOf(id) === null) readChat(id);
   }, []);
 
   // Leaving Agents mode: nothing is on screen any more, so new replies count as unread.
@@ -577,7 +597,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         if (action === 'next_needing_you') goNextNeedingYou();
         else if (action === 'prev_agent') stepAgent(-1);
         else if (action === 'next_agent') stepAgent(1);
-        else if (action === 'find') searchKeys.current.focusSearch();
+        else if (action === 'find' && lastMenuView() !== 'workspace')
+          searchKeys.current.focusSearch();
         else if (action === 'new_conversation') newConversationRef.current?.();
       }),
     [goNextNeedingYou, stepAgent]
@@ -592,7 +613,12 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   // (the review bar, the phone's Home bar and tab badge, the Dock badge).
   // An agent whose only requests are the checklist's logins is counted once, there.
   const teamSetup = useTeamSetup();
-  const needsYouCount = useMemo(() => countNeedsYou(agents, teamSetup), [agents, teamSetup]);
+  // Who is waiting on you (Catch up names them) and how many: one count everywhere.
+  const waitingNames = useMemo(
+    () => sortAgents(agentsNeedingYou(agents, teamSetup)),
+    [agents, teamSetup]
+  );
+  const needsYouCount = waitingNames.length;
 
   // The oldest card waiting on you, on the first agent (sidebar order) with one.
   const waitingOn = sortAgents(listed).find((a) => !a.hidden && needsYou(a)) ?? null;
@@ -631,6 +657,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         void run(() => markAgentUnread(a.id));
       },
       onEdit: (a: Agent) => setEditor({ open: true, agent: a }),
+      onEditMemory: (a: Agent) => setEditor({ open: true, agent: a, tab: 'memory' }),
       onDelete: setDeleting,
       // A new conversation leaves nothing behind (the others stay in the
       // switcher), so it needs no confirm, and never waits on a turn.
@@ -1106,12 +1133,18 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               activeNav="agents"
               // Home belongs to the Projects side; here the one control is
               // What's in flight, with how many need you.
+              // The split-view button sits with the toggle and the bell: one
+              // for the window (Agents is always the left side), not one per
+              // side.
               navContent={
-                <InFlightBell
-                  count={needsYouCount}
-                  current={teamOpen || catchUpOpen}
-                  onOpen={needsYouCount > 0 ? openCatchUp : openInFlight}
-                />
+                <>
+                  <InFlightBell
+                    count={needsYouCount}
+                    current={teamOpen || catchUpOpen}
+                    onOpen={needsYouCount > 0 ? openCatchUp : openInFlight}
+                  />
+                  <SideBySideToggle />
+                </>
               }
               searchContent={
                 <AgentsTopSearch
@@ -1125,40 +1158,49 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               // New room as its second half) under the list it adds to, then
               // Usage, then Routines sharing the last row with the phone,
               // remote and Settings.
+              // The foot, two rows: New agent (with New folder and New room
+              // beside it), then usage and the gear on one line. Routines and
+              // Pair your phone live behind the gear.
               footerContent={
-                <>
-                  {(query.trim().length === 0 || popoverSearch) && (
-                    <AgentsSidebarActions
-                      agentCount={listed.length}
-                      collapsed={sidebarProps.isSidebarHidden ?? false}
-                      onNew={() => openNew()}
-                      onNewRoom={openNewRoom}
-                    />
-                  )}
-                  <SidebarBoundary part="accounts" message="Accounts couldn’t be shown.">
-                    <AccountSwitcher
-                      collapsed={sidebarProps.isSidebarHidden ?? false}
-                      open={usageOpen}
-                      onOpen={openUsage}
-                    />
-                  </SidebarBoundary>
-                </>
+                (query.trim().length === 0 || popoverSearch) && (
+                  <AgentsSidebarActions
+                    agentCount={listed.length}
+                    collapsed={sidebarProps.isSidebarHidden ?? false}
+                    onNew={() => openNew()}
+                    onNewRoom={openNewRoom}
+                  />
+                )
               }
               footerLead={
-                <RoutinesRow
-                  open={routinesOpen}
+                <SidebarBoundary part="accounts" message="Accounts couldn’t be shown.">
+                  <AccountSwitcher
+                    collapsed={sidebarProps.isSidebarHidden ?? false}
+                    open={usageOpen}
+                    onOpen={openUsage}
+                    line
+                  />
+                </SidebarBoundary>
+              }
+              settingsMenuItems={
+                <>
+                  <DropdownItem icon={<RoutineIcon size={14} />} onSelect={() => openRoutines()}>
+                    Routines
+                  </DropdownItem>
+                  <PhoneMenuItem />
+                  <DropdownDivider />
+                </>
+              }
+              pinnedContent={
+                <CatchUpRow
+                  count={needsYouCount}
+                  waiting={waitingNames}
+                  open={catchUpOpen}
                   collapsed={sidebarProps.isSidebarHidden ?? false}
-                  onOpen={() => openRoutines()}
+                  onOpen={openCatchUp}
                 />
               }
               listContent={
                 <SidebarBoundary>
-                  <CatchUpRow
-                    count={needsYouCount}
-                    open={catchUpOpen}
-                    collapsed={sidebarProps.isSidebarHidden ?? false}
-                    onOpen={openCatchUp}
-                  />
                   <AgentsSidebar
                     agents={listed}
                     selectedId={room ? roomKey(room.id) : (selected?.id ?? null)}
@@ -1167,6 +1209,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                     onSelect={setSelectedId}
                     rooms={roomRows}
                     roomActions={roomActions}
+                    onNew={() => openNew()}
                     actions={actions}
                     query={popoverSearch ? '' : query}
                     searchRef={searchRef}
@@ -1193,15 +1236,17 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               resetKey={
                 room
                   ? roomKey(room.id)
-                  : teamOpen
-                    ? TEAM_ID
-                    : catchUpOpen
-                      ? CATCHUP_ID
-                      : usageOpen
-                        ? USAGE_ID
-                        : routinesOpen
-                          ? ROUTINES_ID
-                          : (shown?.id ?? null)
+                  : openMission
+                    ? selectedId
+                    : teamOpen
+                      ? TEAM_ID
+                      : catchUpOpen
+                        ? CATCHUP_ID
+                        : usageOpen
+                          ? USAGE_ID
+                          : routinesOpen
+                            ? ROUTINES_ID
+                            : (shown?.id ?? null)
               }
             >
               {error && !loaded ? (
@@ -1220,6 +1265,31 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   compact={pageCompact}
                   {...roomActions}
                 />
+              ) : openMission ? (
+                <div className="agent-chat agents-mission-pane">
+                  <div
+                    className="agent-chat__scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Mission"
+                  >
+                    <MissionPage
+                      mission={openMission}
+                      onReconnect={() => {
+                        const chief = agents.find((x) => x.isMain);
+                        if (!chief) return;
+                        void sendAgentMessage(chief.id, reconnectMessage(openMission)).catch(
+                          () => {}
+                        );
+                        openAgent(chief.id);
+                      }}
+                      onOpenChief={() => {
+                        const chief = agents.find((x) => x.isMain);
+                        if (chief) openAgent(chief.id);
+                      }}
+                    />
+                  </div>
+                </div>
               ) : usageOpen ? (
                 <AgentsUsageView compact={pageCompact} onOpenAgent={openAgent} />
               ) : routinesOpen ? (
@@ -1277,13 +1347,28 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           {!isCompact && preview}
         </div>
 
+        {/* New agent opens on the simple screen; a template, "More options" or an
+            edit uses the full editor. */}
+        <NewAgentDialog
+          key={editor.open && !editor.agent ? 'new-simple' : 'closed-simple'}
+          isOpen={editor.open && !editor.agent && !editor.template && !editor.full}
+          onClose={() => setEditor({ open: false, agent: null })}
+          onCreated={(id) => {
+            void refreshAgents();
+            openAgent(id);
+          }}
+          onMoreOptions={() => setEditor({ open: true, agent: null, full: true })}
+        />
         <AgentEditorModal
           key={
             editor.open
               ? `${editor.agent?.id ?? 'new'}-${editor.tab ?? ''}-${editor.focus ?? ''}-${editor.template ?? ''}`
               : 'closed'
           }
-          isOpen={editor.open}
+          isOpen={
+            editor.open &&
+            (Boolean(editor.agent) || Boolean(editor.template) || Boolean(editor.full))
+          }
           agent={editor.agent}
           initialTab={editor.tab}
           initialFocus={editor.focus}
@@ -1295,6 +1380,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             openAgent(id);
           }}
           onDelete={setDeleting}
+          onWhatItWasTold={(a) => {
+            setEditor({ open: false, agent: null });
+            setBriefingFor(a);
+          }}
           onOpenApps={() => openApps(editor.agent?.id)}
           onAskChief={
             editor.agent

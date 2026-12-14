@@ -11,7 +11,7 @@ was closed runs once when you reopen it, marked late. It never runs once per mis
 ## On a schedule
 
 Ask in plain words, to the agent or the Chief: "Every weekday at 8am, send me a summary of X".
-Or use the **Routines** button in the chat header, then **New routine**:
+Or open the agent's **⋯** menu (top of its chat), choose **Routines**, then **New routine**:
 
 - **How often:** Every day, Weekdays, Weekly, Monthly, Every few hours, or Once.
 - **At:** the time.
@@ -27,7 +27,7 @@ than every 30 minutes.
 Each routine can be paused, edited, cancelled, or run now with **Run now** (which doesn't move its
 next time). **Past runs** shows what came of the last 10.
 
-To see every agent's routines in one list, use **Routines** in the sidebar. **Pause all
+To see every agent's routines in one list, open the **gear** at the foot of the sidebar and choose **Routines**. **Pause all
 routines…** and **Resume all routines…** are there too.
 
 If a run fails for a temporary reason (a usage limit, the network), it's tried again a few times
@@ -70,6 +70,24 @@ Full Disk Access). The app shows you the way there and checks again until it's o
 What arrives through a "When…" routine (an email, a text, a comment) counts as text from outside,
 so the agent works on it carefully: see [Independence](independence.md).
 
+## A cap per agent
+
+So routines can't quietly use up your week, you can cap what one agent's routines may use: "pause
+its routines once it has used 2M tokens this week". It's off until you set it.
+
+- Set it in the agent's settings (**Edit agent → Usage → Routines cap**), or tell the Chief: "pause
+  Research's routines after 2M tokens a week".
+- It's counted in **tokens**, as the engine reports them. Engines don't report a per-agent share of
+  your plan's limit or a price you pay, so the cap isn't a percent or a dollar figure.
+- "This week" is today and the 6 days before, the same figure as **This week** on its Usage tab.
+- Past the cap, its scheduled and "When…" routines don't start. Each skipped run says so in **Past
+  runs**, and one line in the agent's chat tells you, with how to lift it.
+- **Your own messages to it still run**, and so do **Run now** and one-time reminders. The cap is
+  only for work nobody started.
+- It lifts by itself as older days leave the week (the Usage tab says which day), or straight away
+  if you raise or clear it. The Chief can lower it any time; raising or clearing it asks you first
+  unless you asked for it yourself.
+
 ## Quiet hours
 
 Tell the Chief "quiet hours 10pm to 7am". Inside them, nothing scheduled fires, except a routine
@@ -89,3 +107,19 @@ records, so it doesn't use any of your plan.
   brief is skipped.
 - You can add up to four of your own checks, like today's calendar events, through apps you've
   connected. These checks do use a small model call each.
+
+## End-of-day check-in
+
+Once a day, at 6:00 PM, the Chief posts a short message in its chat: "Today · 7 done, 1 waits on
+you", what is still open, and one question with three buttons: **All good**, **Something missed** or
+**Not tonight**. Say something missed and the Chief asks what, at most three times, and puts any
+fix to an agent on a card rather than changing it quietly. It's built from the agents' task lists,
+so it doesn't use any of your plan.
+
+- On by default. Change the time or turn it off by telling the Chief ("stop the end-of-day
+  check-in", "check in at 7"), or in **Settings → Notifications**, on the desk or on the phone (the
+  phone offers the common evenings, 4:30 to 7:00 PM, and Off, on a 12-hour clock).
+- A day with nothing done and nothing open posts nothing. If you talked to the Chief in the last
+  hour, it waits.
+- If your computer was asleep or the app was closed for more than 3 hours past the time, that day's
+  check-in is skipped.

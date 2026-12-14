@@ -27,6 +27,8 @@ interface HomeSidebarProps {
   listActions?: ReactNode;
   /** Agents mode's page row (Routines), sharing the foot's last row with Settings. */
   footerLead?: ReactNode;
+  /** Agents mode's pages behind the foot's gear (Routines, Pair your phone). */
+  settingsMenuItems?: ReactNode;
   onGoHome: () => void;
   /** The Projects | Agents toggle: back to wherever you were on each side. */
   onGoProjects: () => void;
@@ -35,6 +37,8 @@ interface HomeSidebarProps {
   navContent?: ReactNode;
   /** Agents mode's conversation search, in the palette trigger's place. */
   searchContent?: ReactNode;
+  /** Agents mode's Catch up, under the search panel, never scrolled away. */
+  pinnedContent?: ReactNode;
   isSidebarHidden: boolean;
   onToggleSidebar: () => void;
   onOpenProjectPicker: () => void;
@@ -57,11 +61,13 @@ export function HomeSidebar({
   onGoProjects,
   onGoAgents,
   searchContent,
+  pinnedContent,
   navContent,
   listContent,
   footerContent,
   listActions,
   footerLead,
+  settingsMenuItems,
   isSidebarHidden,
   onToggleSidebar,
   onOpenProjectPicker,
@@ -86,11 +92,13 @@ export function HomeSidebar({
       onGoProjects={onGoProjects}
       onGoAgents={onGoAgents}
       searchContent={searchContent}
+      pinnedContent={pinnedContent}
       navContent={navContent}
       listContent={listContent}
       footerContent={footerContent}
       listActions={listActions}
       footerLead={footerLead}
+      settingsMenuItems={settingsMenuItems}
       onOpenProjectPicker={onOpenProjectPicker}
       isSidebarHidden={isSidebarHidden}
       onToggleSidebar={onToggleSidebar}

@@ -1,7 +1,7 @@
 /**
  * What's in flight as a board ordered by attention (docs/design/in-flight-board-2026-11-10.md):
  * twenty agents, with nothing, one or five needing you (an email to send, a
- * login, a step-in, a session's question, a failed turn), three working,
+ * login, a session's question, a failed turn), three working,
  * three unread results, one paused by a usage limit, the rest idle. And the
  * same board at a narrow window. Fictional team. Capture with `--theme light` too.
  */
@@ -109,26 +109,18 @@ const ASKS: Record<string, { lines: unknown[]; row: Record<string, unknown> }> =
   },
   finance: {
     row: {
-      status: status('waiting', 'Waiting for you in its browser'),
+      status: status('waiting', 'Waiting for your OK'),
       pendingApprovals: 1,
-      preview: 'Needs you in its browser: approve the Microsoft sign-in',
+      preview: 'Needs your OK: send October’s invoice summary to Acme',
     },
     lines: [
       msg('approval', '', 2, {
         ...at('finance'),
         approval: {
           requestId: 'iq-step',
-          title: 'Finance needs you in its browser: approve the Microsoft sign-in on your phone',
-          detail:
-            'Its tab on login.microsoftonline.com opens on this Mac for you to do this yourself; Hand back when you’re done.',
+          title: 'Send October’s invoice summary to Acme’s billing contact?',
+          detail: 'One email, from your Gmail, with the 14 invoices attached.',
           status: 'pending',
-          stepIn: {
-            reason: 'approve the Microsoft sign-in on your phone',
-            site: 'login.microsoftonline.com',
-            url: 'https://login.microsoftonline.com/common/oauth2/authorize',
-            pageTitle: 'Verify your identity',
-            tab: 2,
-          },
         },
       }),
     ],
@@ -266,7 +258,78 @@ function board(needing: number) {
 const LOOK =
   'Keys keep their look (colourway, legend, lit states) but the page is ordered by attention: Needs you first, Working now, Finished recently, then everyone else as a quieter grid of smaller keys, names only (the last line on hover or focus). Each heading carries its count. No wall of “…” previews. Answers are neutral, never accent.';
 
+const ask = (id: string, title: string, hoursAgo: number, from = 'Chief of Staff', extra = {}) => ({
+  id,
+  title,
+  source: 'agent' as const,
+  from: { id: 'chief', name: from },
+  state: 'next' as const,
+  createdAt: now - hoursAgo * 60 * MIN,
+  updatedAt: now - hoursAgo * 60 * MIN,
+  chased: 0,
+  ...extra,
+});
+
+const load = (agentId: string, name: string, role: string, open: unknown[], extra = {}) => ({
+  agentId,
+  name,
+  role,
+  doing: null,
+  open,
+  recent: [],
+  overloaded: false,
+  overloadedWhy: null,
+  stuck: 0,
+  ...extra,
+});
+
+/** Who has what open: one overloaded, one stuck, one light. */
+function asksBoard() {
+  return {
+    ...board(0),
+    agents_task_board: [
+      load(
+        'finance',
+        'Finance',
+        'Keeps the books',
+        [
+          ask('a1', 'Reconcile October against the bank', 30, 'Chief of Staff', { state: 'doing' }),
+          ask('a2', 'Chase the Globex invoice', 26),
+          ask('a3', 'Update the Apollo budget sheet', 20),
+          ask('a4', 'Draft the Q4 tax estimate', 9),
+          ask('a5', 'Send Northwind the payment link', 5),
+          ask('a6', 'Categorise the card spend', 2),
+        ],
+        { overloaded: true, overloadedWhy: 'one open 1d with no movement' }
+      ),
+      load(
+        'recruiter',
+        'Recruiter',
+        'Screens candidates',
+        [
+          ask('b1', 'Reply to the three candidates from overnight', 7, 'Chief of Staff', {
+            state: 'stuck',
+          }),
+        ],
+        { stuck: 1 }
+      ),
+      load('research', 'Research', 'Watches competitors', [
+        ask('c1', 'Pull the two pricing changes into one table', 1),
+      ]),
+    ],
+  };
+}
+
 export const agentsInFlightScenarios: Scenario[] = [
+  {
+    id: 'agents-inflight-asks',
+    title: 'Agents — What’s in flight, open asks per agent',
+    looksRightWhen: `${LOOK} “Team tasks · 3 agents” sits right after Needs you, before Working now: Finance first with an amber Busy pill, its first ask and “+5 more”, “6 open · oldest 30h” at the right; Recruiter with an amber “1 stuck” pill; Research with its one ask. No red.`,
+    command: 'agents.team',
+    requires: '.agents-team__section[aria-label^="Team tasks"]',
+    viewport: { width: 1440, height: 1000 },
+    commands: asksBoard(),
+  },
   {
     id: 'agents-inflight-none',
     title: 'Agents — What’s in flight, twenty agents, nothing needs you',
@@ -326,5 +389,47 @@ export const agentsInFlightScenarios: Scenario[] = [
     requires: '.agents-team .agent-approval',
     viewport: { width: 720, height: 1100 },
     commands: board(5),
+  },
+  {
+    id: 'agents-inflight',
+    title: 'Agents — What’s in flight, the header on the content edges (1440)',
+    looksRightWhen:
+      'The header’s title sits on the same left edge as the section labels and rows below it; Close-style right items on the right edge; the bar’s bottom border runs the full pane width.',
+    command: 'agents.team',
+    requires: '.agents-team .agent-approval',
+    viewport: { width: 1440, height: 900 },
+    commands: board(5),
+  },
+  {
+    id: 'agents-inflight-narrow-400',
+    title: 'Agents — What’s in flight at 400px: the header on the list’s left edge',
+    looksRightWhen:
+      'At 400px wide: the view toggle and the title start at the same x as the section labels and the rows (x 44 in the 2x shot), the bar’s bottom border spans the whole window.',
+    command: 'agents.team',
+    requires: '.agents-team .agent-approval',
+    viewport: { width: 400, height: 900 },
+    commands: board(5),
+  },
+  {
+    id: 'agents-inflight-narrow-400-long',
+    title: 'Agents — What’s in flight at 400px: a long agent name and a tag',
+    looksRightWhen:
+      'At 400px: a long name keeps its width up to 14 characters, then ends in an ellipsis; “Didn’t finish” stays whole; the task text ellipsises before the age; no Open chat link, the chevron stays.',
+    command: 'agents.team',
+    requires: '.agents-team .agent-approval',
+    viewport: { width: 400, height: 900 },
+    commands: (() => {
+      const base = board(5);
+      const ov = base.agents_overview as { agents: { id: string; name: string }[] };
+      return {
+        ...base,
+        agents_overview: {
+          ...ov,
+          agents: ov.agents.map((a) =>
+            a.id === 'inbox' ? { ...a, name: 'Inbox Triage And Follow-up Assistant' } : a
+          ),
+        },
+      };
+    })(),
   },
 ];

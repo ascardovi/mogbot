@@ -340,6 +340,10 @@ pub const FEATURE_LIVE_WORK: &str = "work.live";
 /// for changes", `agents/results.rs`).
 pub const MAC_FEATURE_REVISE_RESULTS: &str = "results.revise";
 
+/// `welcome.features`: `agents.send` takes `replyTo` (a message's id) and
+/// a message carries `replyTo` (`agents/reply.rs`).
+pub const MAC_FEATURE_REPLY: &str = "messages.reply";
+
 /// `welcome.features`: agents carry their "When…" routines as `watches`
 /// (`agents/watch.rs`), which the phone shows read-only.
 pub const MAC_FEATURE_WHEN_ROUTINES: &str = "routines.when";
@@ -401,11 +405,6 @@ pub const MAC_FEATURE_SIGNIN_PHONE: &str = "signin.phone";
 /// (`phone_signin::begin_connect`).
 pub const MAC_FEATURE_SIGNIN_CONNECT: &str = "signin.connect";
 
-/// `welcome.features`: stepping into an agent's own tab for its step-in
-/// card from the phone (`agents.stepInBegin`, then the `agents.signin*`
-/// frames and input; `agents/phone_signin.rs`, `agents/step_in.rs`).
-pub const MAC_FEATURE_STEP_IN_PHONE: &str = "stepIn.phone";
-
 /// `welcome.features`: `agents.watchLive` takes `link`, one of a message's
 /// `localLinks` (`agents/local_links.rs`).
 pub const MAC_FEATURE_WATCH_LINKS: &str = "watch.links";
@@ -436,6 +435,7 @@ pub const MAC_FEATURE_DICTATION: &str = "dictation.transcribe";
 /// Everything `welcome.features` lists.
 pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_REVISE_RESULTS,
+    MAC_FEATURE_REPLY,
     MAC_FEATURE_WHEN_ROUTINES,
     MAC_FEATURE_ROOMS,
     MAC_FEATURE_LOGINS,
@@ -445,7 +445,6 @@ pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_AGENT_KEYS,
     MAC_FEATURE_SIGNIN_PHONE,
     MAC_FEATURE_SIGNIN_CONNECT,
-    MAC_FEATURE_STEP_IN_PHONE,
     MAC_FEATURE_WATCH_LINKS,
     MAC_FEATURE_ENGINE,
     MAC_FEATURE_EFFORT,

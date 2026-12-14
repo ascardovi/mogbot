@@ -24,7 +24,7 @@ import {
   ShieldCheckIcon,
   TerminalIcon,
   TrashIcon,
-  UndoIcon,
+  HistoryIcon,
 } from '@/components/icons';
 import { ContextMenuItem, ContextMenuSeparator } from '../primitives/ContextMenu';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
@@ -38,6 +38,8 @@ export interface AgentActions {
   onToggleMuted: (agent: Agent) => void;
   onMarkUnread: (agent: Agent) => void;
   onEdit: (agent: Agent) => void;
+  /** The editor open on its memory (the ⌄ panel's "Instructions and memory"). */
+  onEditMemory?: (agent: Agent) => void;
   onDelete: (agent: Agent) => void;
   /** A new conversation, memory kept (asks first). */
   onStartFresh: (agent: Agent) => void;
@@ -147,7 +149,9 @@ export function AgentActionItems({
     },
     ...withDivider([
       ...takeoverItems(agent, onTakeOver, onHandBack),
-      ...(onGoBack ? [{ label: GO_BACK_MENU, icon: <UndoIcon size={12} />, run: onGoBack }] : []),
+      ...(onGoBack
+        ? [{ label: GO_BACK_MENU, icon: <HistoryIcon size={12} />, run: onGoBack }]
+        : []),
       {
         // How full this one is, only when its engine said. Never waits on a
         // turn: the turn stays in its own conversation.
@@ -207,7 +211,7 @@ function withDivider(group: Item[]): Item[] {
 }
 
 /** Take over, or Hand back while you're driving; nothing before its first conversation. */
-function takeoverItems(
+export function takeoverItems(
   agent: Agent,
   onTakeOver: ((agent: Agent) => void) | undefined,
   onHandBack: ((agent: Agent) => void) | undefined

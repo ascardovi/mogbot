@@ -32,7 +32,6 @@ import {
   failureLine as sharedFailureLine,
   failurePill,
   previewText,
-  stepInOutcome,
 } from '@shipstudio/companion-protocol';
 import { drivenLine } from './bars';
 import { diffLineKind } from './diff';
@@ -396,12 +395,31 @@ export function formatAgo(ts: number, now = Date.now()): string {
  */
 export function formatDate(ts: number, now = Date.now()): string {
   const d = new Date(ts);
-  return d.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    ...(d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}),
-  });
+  const withYear = d.getFullYear() !== new Date(now).getFullYear();
+  const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${withYear}`;
+  let words = dates.get(key);
+  if (words === undefined) {
+    // 0.4 ms each on Hermes (a formatter is made every time), and every row
+    // more than a day old says one each time it draws.
+    words = d.toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+      ...(withYear ? { year: 'numeric' } : {}),
+    });
+    if (dates.size > 500) dates.clear();
+    dates.set(key, words);
+  }
+  return words;
 }
+
+/** The days already written out. */
+const dates = new Map<string, string>();
+
+/**
+ * The app came forward: the phone's language may have been changed in its
+ * settings meanwhile (on Android that needn't restart the JavaScript).
+ */
+export const forgetDates = () => dates.clear();
 
 /**
  * Whether the phone can answer this card. An import's review card only on a
@@ -762,14 +780,8 @@ const EXPIRY_OUTCOME = {
 } as const;
 
 /** An answered card in a line, as the desk words it (with the option picked on a session's question). */
-/** A step-in card on the phone: Step in happens at the Mac (worded once, with the desk). */
-export {
-  stepInAtComputer,
-  STEP_IN_FROM_HERE,
-  stepInOnYourComputer,
-  stepInOnPhone,
-} from '@shipstudio/companion-protocol';
 import { pairedComputer } from './computer';
+import { answeredWords } from '@shipstudio/companion-protocol';
 
 export function cardOutcome(approval: Approval): string {
   // Nobody answered: what the desk's receipt says.
@@ -778,10 +790,6 @@ export function cardOutcome(approval: Approval): string {
   if (approval.skill) {
     const said = skillOutcome(approval.status);
     if (said) return said;
-  }
-  // "Needs you in its browser": the desk's words.
-  if (approval.stepIn && (approval.status !== 'expired' || approval.setAside)) {
-    return stepInOutcome(approval);
   }
   // "Carry on with Codex?": Wait, Just this time or Always, as the desk says it.
   if (approval.crossover && approval.status !== 'expired') {
@@ -797,6 +805,8 @@ export function cardOutcome(approval: Approval): string {
     return `${how} · ${approval.always.label}`;
   }
   if (approval.status === 'denied' && approval.note) return `Declined · “${approval.note}”`;
+  const from = answeredWords(approval.status, approval.answeredFrom);
+  if (from) return from;
   const label = OUTCOME[approval.status];
   if (approval.choice && approval.status !== 'expired') return `${label} · ${approval.choice}`;
   return label;

@@ -21,13 +21,14 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
-import { AgentModelChip } from './AgentModelMenu';
-import { ArrowUpIcon, MicrophoneIcon, PaperclipIcon } from '@/components/icons';
+import { ArrowUpIcon, MicrophoneIcon, PlusIcon } from '@/components/icons';
 import { IconButton } from '../primitives/IconButton';
 import { TextArea } from '../primitives/TextField';
 import { ComposerAttachments, ComposerQuotes } from './AgentAttachments';
 import { ComposerRevising } from './AgentResult';
-import { ComposerEditing } from './AgentGoBack';
+import { ComposerEditing, type UndoCode } from './AgentGoBack';
+import { ReplyLine } from './ReplyChip';
+import type { ReplyRef } from '../../lib/replyTo';
 import { AgentSecretHint } from './AgentSecretHint';
 import { useMentionPicker } from './AgentMentions';
 import type { DraftAttachment } from './useComposerAttachments';
@@ -76,9 +77,14 @@ interface AgentComposerProps {
   onRemoveQuote: (index: number) => void;
   revising: ResultRef | null;
   onClearRevising: () => void;
+  /** Replying to a message: the line at the top of the box, or null. */
+  replying?: ReplyRef | null;
+  onCancelReplying?: () => void;
   /** Editing a sent message (Edit and resend): its words as sent, or null. */
   editing?: string | null;
   onCancelEditing?: () => void;
+  /** While editing: undoing the code in its copy too, when the Mac offers it. */
+  editingCode?: UndoCode;
   /** Mid-turn: what's sent waits for the next one. */
   busy: boolean;
   /** Working, not just holding a card open: Stop is offered. */
@@ -97,8 +103,6 @@ interface AgentComposerProps {
   unfilled?: string | null;
   /** The last message you sent in this chat, for ↑ in an empty composer. */
   lastSent?: () => string | null;
-  /** The agent whose model is shown as a switcher beside the mic (`AgentModelChip`). */
-  modelOf?: Agent;
 }
 
 /**
@@ -166,6 +170,9 @@ export function LiveSecretHint({ agentId, agentName }: { agentId: string; agentN
   );
 }
 
+/** Narrower than this, the composer's placeholder is just "Message". */
+const NARROW_COMPOSER_PX = 480;
+
 export const AgentComposer = memo(function AgentComposer({
   agentId,
   agentName,
@@ -180,8 +187,11 @@ export const AgentComposer = memo(function AgentComposer({
   onRemoveQuote,
   revising,
   onClearRevising,
+  replying = null,
+  onCancelReplying,
   editing = null,
   onCancelEditing,
+  editingCode,
   busy,
   working,
   onEscape,
@@ -190,7 +200,6 @@ export const AgentComposer = memo(function AgentComposer({
   onPickFiles,
   unfilled,
   lastSent,
-  modelOf,
 }: AgentComposerProps) {
   const draft = useComposerDraft(agentId);
   const setDraft = useMemo(() => (text: string) => setComposerDraft(agentId, text), [agentId]);
@@ -230,17 +239,45 @@ export const AgentComposer = memo(function AgentComposer({
 
   // Grow with the text, up to a cap, like a messaging app.
   const lengthRef = useRef(-1);
+  const measuredTick = useRef(0);
   // Once the words wrap they move up to a row of their own, the whole width
   // of the box, and the tools go to a row underneath, as on the phone. They
   // stay up there until the box is empty, so the row never flips back and
   // forth as the wider field fits the same words on one line again.
   const [wrapped, setWrapped] = useState(false);
+  // Under about 480px the box is narrow: the placeholder shortens to
+  // "Message" so it stays on one line.
+  const [form, setForm] = useState<HTMLFormElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [widthTick, setWidthTick] = useState(0);
+  useLayoutEffect(() => {
+    if (!form || typeof ResizeObserver === 'undefined') return;
+    let width = form.clientWidth;
+    const measure = () => {
+      setNarrow(form.clientWidth < NARROW_COMPOSER_PX);
+      // A new width wraps the words differently: measure the field again. A
+      // height taken while the pane was opening (near zero wide, every letter
+      // its own line) otherwise stayed at the eight-line cap.
+      if (form.clientWidth !== width) {
+        width = form.clientWidth;
+        setWidthTick((t) => t + 1);
+      }
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(form);
+    return () => watch.disconnect();
+  }, [form]);
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     if (draft === '') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- layout measurement decides the row
       if (wrapped) setWrapped(false);
+      // Empty is always one line: CSS's own height, never a measured one.
+      lengthRef.current = 0;
+      el.style.height = '';
+      return;
     } else if (!wrapped) {
       const style = getComputedStyle(el);
       const oneLine =
@@ -252,7 +289,11 @@ export const AgentComposer = memo(function AgentComposer({
     // Text added that still fits changes nothing: leave the height alone. Its
     // measuring pass (height `auto` and back) made the browser lay the whole
     // chat out again on every key, thousands of rows in a long one.
-    const longer = lengthRef.current >= 0 && draft.length > lengthRef.current;
+    const longer =
+      lengthRef.current >= 0 &&
+      draft.length > lengthRef.current &&
+      widthTick === measuredTick.current;
+    measuredTick.current = widthTick;
     lengthRef.current = draft.length;
     // The cap is CSS's (about eight lines); past it the field scrolls.
     const cap = parseFloat(getComputedStyle(el).maxHeight) || 180;
@@ -269,13 +310,15 @@ export const AgentComposer = memo(function AgentComposer({
     void el.offsetHeight;
     el.style.transition = '';
     el.style.height = next;
-  }, [draft, inputRef, wrapped]);
+  }, [draft, inputRef, wrapped, widthTick]);
   useFollowDictation(inputRef, draft, dictating);
 
   return (
     <form
+      ref={setForm}
       className="agent-composer"
       data-wrapped={wrapped || undefined}
+      data-narrow={narrow || undefined}
       data-queueing={(queueing && !learned) || undefined}
       data-dictation={dictation.phase}
       data-has-attachments={
@@ -288,7 +331,8 @@ export const AgentComposer = memo(function AgentComposer({
       }}
     >
       {mentionPicker.menu}
-      <ComposerEditing text={editing} onCancel={() => onCancelEditing?.()} />
+      <ReplyLine replying={replying} onCancel={() => onCancelReplying?.()} />
+      <ComposerEditing text={editing} code={editingCode} onCancel={() => onCancelEditing?.()} />
       <ComposerRevising revising={revising} onRemove={onClearRevising} />
       <ComposerQuotes quotes={quotes} onRemove={onRemoveQuote} />
       <ComposerAttachments items={staged} onRemove={onRemoveStaged} />
@@ -297,7 +341,7 @@ export const AgentComposer = memo(function AgentComposer({
         className="agent-composer__input"
         rows={1}
         value={draft}
-        placeholder={dictating ? '' : `Message ${agentName}`}
+        placeholder={dictating ? '' : narrow ? 'Message' : `Message ${agentName}`}
         readOnly={dictating}
         onChange={(e) => {
           setDraft(e.target.value);
@@ -348,12 +392,12 @@ export const AgentComposer = memo(function AgentComposer({
         aria-describedby={queueing ? queueHintId : undefined}
       />
       <div className="agent-composer__bar">
-        {/* The paperclip stays while listening, so the text never moves. */}
+        {/* The + (attach) stays while listening, so the text never moves. */}
         <IconButton
           tabIndex={0}
           variant="ghost"
           className="agent-composer__attach"
-          icon={<PaperclipIcon size={14} />}
+          icon={<PlusIcon size={14} />}
           onClick={onPickFiles}
           aria-label="Attach files"
           title="Attach files, or paste or drop them here"
@@ -393,7 +437,8 @@ export const AgentComposer = memo(function AgentComposer({
           </p>
         )}
         <div className="agent-composer__actions">
-          {!dictating && modelOf && <AgentModelChip agent={modelOf} />}
+          {/* The mic stays in the box, typed into or not (composer "C"):
+              dictating adds to what's there. */}
           <IconButton
             ref={micRef}
             tabIndex={0}
@@ -409,7 +454,7 @@ export const AgentComposer = memo(function AgentComposer({
           {working && !canSend && !blank && !dictating ? (
             <IconButton
               tabIndex={0}
-              variant="secondary"
+              variant="default"
               className="agent-composer__stop"
               data-armed={escArmed || undefined}
               icon={<span className="agent-composer__stop-square" aria-hidden />}
@@ -421,7 +466,7 @@ export const AgentComposer = memo(function AgentComposer({
             <IconButton
               tabIndex={0}
               type="submit"
-              variant={!sendDisabled(dictation.phase, canSend) ? 'primary' : 'secondary'}
+              variant="default"
               className="agent-composer__send"
               icon={<ArrowUpIcon size={14} />}
               disabled={sendDisabled(dictation.phase, canSend)}

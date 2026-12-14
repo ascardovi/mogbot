@@ -2,6 +2,11 @@
 /* Component contracts: stable owner-specific dimensions and component recipes. */
 
 :root {
+  /* The draft card's recessed block (AgentDraftCard, the phone's DraftCard): the label column,
+     each row's and the words' vertical padding, and where the words start to scroll. */
+  --draft-label-width: 72px;
+  --draft-row-pad: 11px;
+  --draft-body-max: 320px;
   --size-control-standard: 30px;
   --size-control-large: 36px;
   --size-control-medium: 24px;
@@ -26,6 +31,55 @@
   /* An agent row: its name and one line under it. Fixed, so a step's words,
      a wrap or a state change never moves the rows below. */
   --size-agents-list-row: 52px;
+  /* Catch up on the desk (direction 2): the queue beside the open card. */
+  /* Chat bubbles, Grok's measurements (chat-spec-vs-grok.md): a faint ink tint
+     for the agent's (4% in dark, 6% in light), 7x12 padding, 15/20 type, and
+     the user's bubble at most 560px. */
+  --agents-bubble-tint: 4%;
+  --agents-bubble-pad-y: 7px;
+  --agents-bubble-line: 20px;
+  /* Desk box 12 with its buttons 6, inset 7 (6 + the border): concentric, not a pill. */
+  --agents-composer-radius: var(--radius-lg);
+  --agents-composer-button-radius: var(--radius-6);
+  /* The quiet header's hint dot (spec-header-dropdown.md). */
+  --size-hint-dot: 6px;
+  /* Catch up's entry (spec-catchup-entry, A): the hero's corners, the mid-run
+     bar's width, and the rows dimmed while the Mac can't be read. */
+  --catchup-head-button-pad: 10px; /* css-ok: the spec's 10px ghost-button padding in the Catch up header */
+  /* The quiet header's name button: 32 tall. */
+  --size-quiet-name-button: 32px;
+  /* The quiet header's ⌄ panel: 344 wide, 30px rows, 14px task marks; it
+     stops 140px short of the window's height, clear of the message box. */
+  --size-header-panel: 344px;
+  --size-header-panel-row: 30px;
+  --size-header-panel-mark: 14px;
+  --size-header-panel-clear: 140px;
+  --agents-reply-line-height: 32px;
+  --agents-reply-cancel: 26px;
+  --agents-user-bubble-max: 560px;
+  --size-new-agent-width: 560px;
+  --size-new-agent-field: 40px;
+  --size-new-agent-dot: 28px;
+  --size-header-more: 32px;
+  --size-agent-menu: 316px;
+  --size-agent-tasks: 320px;
+  --size-task-mark: 18px;
+  --size-catchup-queue: 360px;
+  --size-catchup-pane-min: 520px;
+  --size-catchup-card: 640px;
+  --size-catchup-narrow: 880px;
+  --size-catchup-action: 36px;
+  --catchup-title-size: 22px;
+  --catchup-row-size: 13.5px;
+  --catchup-card-radius: 16px;
+  --catchup-dot: 7px;
+  --catchup-ring: 48px;
+  --catchup-tile: 28px;
+  --catchup-meta-size: 12.5px;
+  --catchup-key-row: 32px;
+  --catchup-key-card: 28px;
+  /* The usage bar on the Agents foot's one line, beside its words. */
+  --size-usage-line-bar: 48px;
   /* The band at the bottom of the sidebar list that fades into the footer. */
   --size-sidebar-footer-fade: calc(var(--space-32) + var(--space-16));
   --size-sidebar-section-row: 22px;
@@ -389,6 +443,11 @@
   /* The working line's height (agents-work.css, .agent-working__line): one
      reading line. A reply's first streamed line holds this height so the line
      hands off in place. */
+  /* The working row (AgentWorkingIndicator): 40px tall, 10px under the last bubble or card, and
+     a phrase that swaps in over 150ms. */
+  --agents-working-height: 40px;
+  --agents-working-gap: 10px;
+  --agents-working-swap: 150ms;
   --agents-motion-working-height: calc(var(--font-size-subhead) * 1.4);
   /* The working line's lead column (and the steps' icon column): the agent's
      key (AgentKey, size sm) sits in it, pressed while it works. */
@@ -491,6 +550,7 @@
 }
 
 :root[data-theme='light'] {
+  --agents-bubble-tint: 6%;
   --tabs-tray-surface: linear-gradient(var(--color-paper-250), var(--color-paper-200));
   --tabs-tray-shadow:
     inset 0 var(--stroke-1) var(--space-02) var(--color-black-o10),

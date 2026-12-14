@@ -197,6 +197,10 @@ fn the_thread_reads_back_with_each_members_card_answers() {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -210,6 +214,7 @@ fn the_thread_reads_back_with_each_members_card_answers() {
             slack_reply: None,
             risk: None,
             summary: None,
+            send_from: None,
         });
         // The member's own log has the card, the room a copy.
         store::append_message(&card).unwrap();

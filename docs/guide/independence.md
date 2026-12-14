@@ -48,10 +48,39 @@ At Unleashed none of those ask, and neither do these, which ask below it: having
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
 
+At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
+the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
+built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it
+runs, also inside `bash -c '…'`. So does code a shell or an interpreter reads from somewhere the
+line doesn't show: a pipe (`… | bash`), `<(…)`, a here-document that builds it with `$(…)`, or a
+script the same line wrote from another program's output and then ran. Text handed to `bash -c` or `eval` that runs another command's output (`$(…)` or backticks) asks too, unless it only prints where, who or when (`$(pwd)`, `$(date)`), is a one-line installer download (`bash -c "$(curl …)"`, which asks only after outside text), or is a shell setup line like `eval "$(brew shellenv)"`. A here-string or a pipe fed to a shell or to `source` (`source /dev/stdin <<< "$(…)"`, `… | source /dev/stdin`) asks the same way. A download saved into a shell profile, a launch agent, git's or ssh's settings, or a repository's hooks (`curl -o`, `-O`, curl's header, cookie and trace files, `wget -O`, `wget -P`, or wget's log) asks, and so does any `wget -e` / `--execute` or wgetrc (`WGETRC=`, `--config`), and a recursive `wget` whose files land in your home or `~/Library`. Setting a git option that runs a program later (`core.hooksPath`, `core.fsmonitor`, a pager, editor, filter, diff tool, external diff, config hook (`hook.<name>.command`), credential helper, `include.path`, or an alias starting with `!`) asks in any scope, and so does handing git such a setting for one command (`git -c core.pager=… log`, `--config-env`, or `GIT_CONFIG_KEY_0=…`, `GIT_CONFIG_PARAMETERS`, `GIT_SSH_COMMAND` and `GIT_EXTERNAL_DIFF` before `git`) or another config file (`GIT_CONFIG_GLOBAL`); `git config user.name`, `git -c color.ui=always` and other settings run. `xargs` and `parallel`
+handing a delete, move, copy or upload the paths they read ask too. On Windows, at Bold, a
+PowerShell command asks unless it only reads (`Get-ChildItem`, `Get-Content`, `Test-Path` and the
+like): `Remove-Item`, `Invoke-WebRequest`, `Set-Content` and their short names ask, however they're
+spelled (backticks inside a name, or a name worked out as it runs with `& (…)`), and so do Windows'
+own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msiexec`, `schtasks
+/create`, `reg add`).
+
+At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
+upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
+lets it send there again without asking until the task finishes; the next task asks again. That
+Allow covers sending data written in the command to that site, nothing more: anything worked out as it runs (`$(…)`, a `$NAME`) or read from a file (a body, header or query starting `@`, or curl's `--variable`), a
+signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
+payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
+asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
+GET request's query) isn't caught by this. Neither is what a script does once it runs: at Bold,
+running code (`python -c …`, a script file) is work the agent does, and only the commands the app
+can read in it are checked.
+
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
-those words out on that site (paste, the date, Schedule, Post), with no second card. Different words
-are a new card.
+those words out in that tab on that site (paste, the date, Schedule, Post), with no second card, for
+up to 15 minutes. It ends the moment the agent types again (even the same words, say to a second
+person; a date or time doesn't count) or opens or navigates to a page, and clicking the same button a
+second time asks again. Only buttons that are steps of getting the words out (Post, Send, Reply,
+Publish, Schedule, Confirm, Next, Done, Save, or none at all) ride on it, up to eight different ones;
+a Delete or Invite button, or a button in another language, asks. Different words are a new card. One thing it can't tell apart: a site's own
+Forward or Share button, clicked on that page before any typing.
 
 At Bold, a picture, video or PDF the agent made in its own folder, or a picture or video in your
 projects folder (where agents make and render work), goes onto a page (a post's image or video)
@@ -92,6 +121,11 @@ far back it is. **Review** on the "needs your OK" bar does the same.
   exactly one card open.
 - A card can be answered once. If you answer on the phone and the computer at the same moment, only the
   first answer counts and the other says "Already answered".
+- The app records where each answer came from (this Mac, your phone, your phone's lock screen, another agent
+  you made an admin, the app at your independence level, or a rule you made) beside the answer.
+- A card that offers **Always allow** says in one line what it would cover ("Every future command starting
+  with `git push` from this agent."). A card for something that can never be kept as a rule (spending, deleting for good, force pushes, credentials, administrator commands, system changes) says it can't be always allowed, and refuses it. A plain push can be: "this repo, go ahead" is a rule you can keep.
+- An answered card folds to one line and says where the answer came from when it wasn't at your desk: "Allowed on your phone", "Allowed from the Lock Screen", "Allowed by the Chief", "Allowed by your rule". A card that can't be always allowed shows the app's one-sentence reason in place of **Always allow**; one that can shows a sentence of what it skips under the answers.
 - A card waits for you, even after the agent's turn ends or the app restarts. Allow it later and
   the agent picks that exact step back up on its own, with a line saying so. Pressing Stop withdraws
   an agent's open cards; one left unanswered for three days closes by itself.
@@ -100,8 +134,8 @@ far back it is. **Review** on the "needs your OK" bar does the same.
 
 **One yes for a whole plan.** When an agent has several outward steps ahead (say, a redeploy, an
 issue and two comments), it can list them on one card, "Do these under your name?". One Allow
-covers exactly those steps for an hour. It never covers money, credentials, deleting or force
-pushes.
+covers exactly those steps for an hour, and a listed deploy covers redeploying that project while
+the hour lasts. It never covers money, credentials, deleting or force pushes.
 
 Every action taken without a card leaves a line in **What it did**, under the agent's reply. At
 Unleashed, the turn also ends with one line listing what was sent or pushed without asking.
@@ -111,6 +145,11 @@ Unleashed, the turn also ends with one line listing what was sent or pushed with
 Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
 and what you type goes into your Mac's Keychain, not the chat. To connect a service, you get a
 sign-in card: connect the app, use your own browser, or paste an API key.
+
+If an agent prints a key the app knows, the app's own copy of the conversation (kept in the agent's
+folder so it can always pick up again) has it written over with `*`. The engine's own record of the
+conversation (Claude Code's in `~/.claude`, Codex's in `~/.codex`) belongs to the engine, and the
+app doesn't change it.
 
 ## Pictures in your Chrome
 

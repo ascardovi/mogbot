@@ -161,8 +161,26 @@ pub(super) fn clear_mark(agent_id: &str) {
 }
 
 /// The next pick-up a cut-off turn gets, if it has one left.
+#[cfg_attr(not(test), allow(dead_code))] // used by tests; kept for the card paths that come back
 pub(super) fn next_pickup(resumes: u8) -> Option<u8> {
     (resumes < MAX_RESUMES).then(|| resumes + 1)
+}
+
+/// Pick-ups a live turn gets when its engine process dies under it. Observed
+/// 19 Nov: two or three agents' engines killed in the same second, and the
+/// one pick-up killed with them, so each chat ended on "Continue picks it
+/// up" for the user to press. Something outside the turn did that (memory
+/// pressure, another process), so it is tried again after a wait.
+pub(super) const MAX_DIED_RESUMES: u8 = 3;
+
+/// The next pick-up after the engine died mid-turn, and how long to wait
+/// first: 15 s, then 45 s, then 90 s, so whatever killed it has passed.
+pub(super) fn next_died_pickup(resumes: u8) -> Option<(u8, std::time::Duration)> {
+    (resumes < MAX_DIED_RESUMES).then(|| {
+        let n = resumes + 1;
+        let secs = [15u64, 45, 90][usize::from(resumes.min(2))];
+        (n, std::time::Duration::from_secs(secs))
+    })
 }
 
 /// The next pick-up a cut-off turn's mark allows: more when the app quit.
@@ -280,19 +298,30 @@ impl Cause {
 /// so a quit, crash or update doesn't lose it. Written whenever the queue
 /// changes, under the runtimes lock, so writes land in order.
 pub(super) fn save_inbox(agent_id: &str, queue: &VecDeque<Inbound>) {
+    save_inbox_ok(agent_id, queue);
+}
+
+/// [`save_inbox`], and whether the file now says what `queue` does.
+pub(super) fn save_inbox_ok(agent_id: &str, queue: &VecDeque<Inbound>) -> bool {
     let Ok(home) = store::agent_home(agent_id) else {
-        return;
+        return false;
     };
     let path = home.join("inbox.json");
     if queue.is_empty() {
-        let _ = std::fs::remove_file(path);
-    } else if let Ok(json) = serde_json::to_value(queue).and_then(|mut v| {
+        return !path.exists() || std::fs::remove_file(path).is_ok();
+    }
+    let Ok(json) = serde_json::to_value(queue).and_then(|mut v| {
         super::secrets::redact_value(&mut v);
         serde_json::to_vec(&v)
-    }) {
-        // By rename: a crash mid-write leaves the last good queue, never half.
-        if let Err(e) = super::store::write_atomic(&path, &json) {
+    }) else {
+        return false;
+    };
+    // By rename: a crash mid-write leaves the last good queue, never half.
+    match super::store::write_atomic(&path, &json) {
+        Ok(_) => true,
+        Err(e) => {
             tracing::warn!("[Agents] couldn't save {agent_id}'s queue: {e}");
+            false
         }
     }
 }

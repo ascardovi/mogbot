@@ -135,6 +135,8 @@
 @import './features/agent-key.css';
 @import './features/agents-look.css';
 @import './features/agents-chat.css';
+@import './features/agents-chat-prose.css';
+@import './features/agents-chat-reply.css';
 @import './features/agents-goback.css';
 @import './features/agents-guide.css';
 @import './features/agents-composer.css';
@@ -144,6 +146,8 @@
 @import './features/agents-team.css';
 @import './features/agents-routines.css';
 @import './features/agents-requests.css';
+@import './features/agents-catchup-v3.css';
+@import './features/agents-new-agent.css';
 @import './features/agents-team-setup.css';
 @import './features/agents-motion.css';
 @import './features/agents-chat-history.css';
@@ -169,6 +173,7 @@
 @import './features/agents-rooms.css';
 @import './features/agents-takeover.css';
 @import './features/agents-quota.css';
+@import './features/agents-mission.css';
 @import './features/agents-usage-ring.css';
 @import './features/usage-view.css';
 @import './features/agents-usage.css';

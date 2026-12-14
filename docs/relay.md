@@ -93,7 +93,10 @@ clear 404 unlinks it (`checkStillThere`; any other answer keeps it).
    - Data both ways as **binary**: 4-byte big-endian channel id, then the payload bytes.
    - Mac → relay text `{"t":"close","ch":<u32>}` closes that phone's socket (code 1000).
 5. Keep-alive: text `ping` → `pong`, answered by the relay without waking (auto-response). The Mac
-   sends one every 30 s and treats 75 s without anything as dead.
+   sends one every 10 s and treats 25 s without anything as dead (`PING_EVERY`, `DEAD_AFTER`).
+   A Mac that has said nothing, not even a `ping`, for 60 s (`MAC_STALE_MS`) has a dead link the relay
+   hasn't noticed: it is closed `4410 stale`, and a phone connecting then is told `4404 mac_offline`
+   at once, instead of being handed a channel nobody serves and waiting a minute for a hello.
 
 6. **Resuming** (2026-11-18: the path to the relay silently killed the Mac's socket every few
    minutes, and each time every phone was cut off and made a fresh hello). A Mac that adds
@@ -113,6 +116,12 @@ clear 404 unlinks it (`checkStillThere`; any other answer keeps it).
    - When a resumable Mac's socket goes, its phones' sockets are kept for 30 s (an alarm). Phone
      frames in that time are numbered and held (at most 256 frames or 4 MiB per channel). After 30 s
      with no Mac they are closed 4404 as before. The Mac keeps its channel tasks for 40 s.
+   - Mac→phone, the Mac keeps at most 4 MiB per channel that the relay hasn't acked. Past it the
+     channel's next frames wait on the Mac (parked, in order, at most 8 MiB across channels, then
+     the channels wait on their own queues) and go as acks make room; a channel whose handler ended
+     is closed only once its parked frames are out. It used to close the channel there instead:
+     macOS buffers up to 4 MB per socket, so any file over ~3 MB (an agent's video) was cut off
+     mid-download on a home uplink (20 Nov).
    - The Mac pings every 10 s and treats 25 s of silence as dead, so a socket the path killed is
      replaced within seconds.
 
@@ -128,9 +137,13 @@ clear 404 unlinks it (`checkStillThere`; any other answer keeps it).
   `{"t":"authed","ch"}` once a channel's Welcome goes out (the phone proved its token), and a
   welcomed channel is never evicted, so strangers who know the fingerprint can't keep the owner's
   phone out. Payloads
-  ≤ 256 KiB (1009 past it), and per-IP connection rate limiting at the Worker (300 a minute: every relayed picture is
+  ≤ 1 MiB less 64 bytes, under Cloudflare's message limit (1009 past it; 256 KiB until 20 Nov 2026, which cut off any phone whose chat reply grew past it), and per-IP connection rate limiting at the Worker (300 a minute: every relayed picture is
   a connection). At most 4 Mac sockets
   may wait on their challenge; a fifth closes the oldest (4401 `superseded`).
+
+  The Mac never sends a frame past that: a reply that would be (a chat's latest 100 messages with long lines came to
+  270–299 KB on 20 Nov, and the phone asked again every ~2 s) gives up its oldest messages with `more: true`, long text is
+  cut with a marker, and what still can't fit is answered `tooLarge` (`relay/fit.rs`). Over Tailscale nothing is trimmed.
 
 ### The encrypted channel (phone ↔ Mac, end to end)
 
@@ -160,6 +173,52 @@ All over the channel's binary payloads. Base64url is unpadded. `scheme` = `PAIRI
      A body over 128 KiB is split: follow-on `{"t":"httpBody","id":<n>,"body":"…","more":bool}`
      frames until `more` is false. The Mac answers by calling its own loopback server, adding a
      per-launch secret header so the device token is checked without a tailnet login.
+
+### Sessions: a phone's socket drops and comes back (2026-11-19)
+
+The relay's own resume (§6) keeps a *Mac* socket's channels across a blip. A *phone's* socket
+dying (a tunnel, Wi-Fi to cellular, a killed path) used to end its channel: the next socket
+was a new channel, a new handshake and a new `hello`, so anything unacked, and the Mac's
+handler state, was lost. A **session** keeps them. It lives entirely inside the encrypted
+channel: **the relay and the worker change nothing** and see only a new phone socket, as
+before. Either side lacking it gets the old behaviour.
+
+**Why a new handshake each time is right.** Every phone socket still does a fresh X25519
+exchange, so its ChaCha20-Poly1305 counters start at 0 under new keys: a nonce is never reused,
+and nothing is "resent byte for byte". What carries over is the *plaintext* above the cipher,
+numbered and kept until acked, and re-sealed under the new keys.
+
+1. **Offer.** The phone's hello adds `"s":1`. The Mac's answer adds `"s":1` only if the hello did
+   (the signed transcript is unchanged; a relay stripping the flag only downgrades to the old
+   behaviour). Test vectors are unchanged.
+2. **Resume key.** `okm` is expanded to 96 bytes (HKDF's first 64 are the same); `okm[64..96]` is
+   this channel's `resumeKey`.
+3. **First sealed frame, Mac → phone, always:** `{"t":"sess","sid":"<b64url, 16 random bytes>","resumed":false}`.
+   The phone keeps `sid` and `resumeKey`; each resume replaces `resumeKey` with the new channel's.
+4. **Sequenced frames.** Companion protocol frames (not `http`/`httpBody`, which stay one channel
+   per request) are wrapped, each way, from 1: `{"t":"q","n":<seq>,"a":<last seq taken from the
+   other side>,"d":"<the frame's text>"}`. Alone, every 8 frames taken: `{"t":"a","a":<seq>}`.
+   A repeat (`n` ≤ last taken) is dropped; a hole (`n` > last taken + 1) ends the session.
+   Each side keeps what the other hasn't acked: at most 256 frames or 4 MiB. The Mac stops taking frames from the phone's handler at that limit and goes on when acks free room (a long replay is paced by the phone's acks, a round trip each); room means fewer than 256 frames unacked and either under 4 MiB or fewer than 8 frames, so no frame is ever taken and then refused (one frame can pass the byte limit); a phone that sends no ack for the idle time with the window full is ended. The phone's own requests the handler hasn't taken yet wait in a bounded list beside the loop (1,024 frames, 16 MiB) (the loop never waits on the handler, which may be waiting on it); a socket that goes with some still waiting ends the session, since the phone was already told they arrived. The session no longer ends for being behind (it did, 13 times on 20-21 Nov, "a phone is too far behind").
+5. **Resume.** A phone socket that died after step 3 reconnects (a new socket, so a new channel)
+   and opens with a hello carrying `"resume":{"sid","rx","k","mac"}`: `rx` the last Mac→phone
+   `n` it took, `k` a counter from 1 that grows with every resume attempt, `mac` =
+   base64url `HMAC-SHA256(resumeKey, "resume\n<hello e>\n<sid>\n<rx>\n<k>")` with the key from
+   the phone's last completed handshake. The Mac accepts when the session is parked, `k` is above
+   the last it took (a replayed hello is refused) and `mac` verifies under the current or the
+   previous key (the answer to an earlier attempt may have been lost). It then answers as
+   always, and its first sealed frame is `{"t":"sess","sid":…,"resumed":true,"rx":<last phone→Mac n it took>}`.
+   Both sides drop what the other's `rx` says it took, then re-send the rest in order as fresh
+   `q` frames with the same `n`. The Mac's socket handler (device, subscriptions) never noticed.
+   Frames the phone was sent before its socket died and hasn't opened yet are opened first, in
+   slices, and only then is the close acted on: its `rx` covers everything that arrived.
+6. **Anything else is a fresh session** (unknown or expired `sid`, bad `mac`, old `k`): the Mac
+   answers a normal first sess frame with `"resumed":false` and a new `sid`; the phone then ends
+   the socket as closed, and its transport reconnects from scratch (a new `hello`), as before.
+7. **Grace.** The Mac parks a session whose channel ended unannounced (the phone's socket went)
+   for 120 s, keeping its handler and at most 256 frames or 4 MiB it owes the phone. A channel
+   ended by the handler (the phone logged out, the Mac closed it) or by a protocol error is not
+   parked. The phone retries with backoff for the same 120 s, then reports the socket closed.
 
 Test vectors for the handshake and the first frames: `packages/companion-protocol/src/relayVectors.json`,
 used by the phone's tests and the Mac's.
@@ -229,7 +288,7 @@ Reviewed 2026-11-11 across the Worker and Durable Object (`services/relay/src`),
   tailnet user who paired it; over the relay the token alone is enough. A stolen token is revoked
   from the desk as before.
 - **Determined slot squatting.** Someone with the fingerprint and many addresses can still keep a
-  Mac's 8 relay slots busy (each channel making a slow request). Tailscale is unaffected. A fix
+  Mac's 24 relay slots (`MAX_PHONES`) busy (each channel making a slow request). Tailscale is unaffected. A fix
   would need the phone to prove a device before the relay counts it, which the relay can't check.
 - **Cost.** There's no per-message limit on a phone socket; a stranger can make the relay's bill
   bigger, not read or change anything.

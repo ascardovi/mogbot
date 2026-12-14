@@ -15,6 +15,8 @@ import type { Skill, SkillsView } from './skills';
 import type { OnItsOwn, OnItsOwnNarrow, OnItsOwnTeam } from './onItsOwn';
 import type { QuietHours, QuietWindow } from './quiet';
 import type { MorningBrief } from './brief';
+import type { AgentTask, AgentTasks, EndOfDay } from './tasks';
+import type { EngineId, Mission } from './missions';
 import type { WatchCheckOutcome, WatchOptions } from './whenComposer';
 import type {
   AgentDraft,
@@ -245,6 +247,12 @@ export interface Methods {
        * Send only to a Mac whose `welcome.features` has `results.revise`.
        */
       revises?: string;
+      /**
+       * Reply: the id of the message this one answers; the Mac fills the quote
+       * (`replyTo` on the stored message). An unknown id sends with no reply.
+       * Send only to a Mac whose `welcome.features` has `messages.reply`.
+       */
+      replyTo?: string;
       /** The conversation on screen; absent, the one the user is in on the Mac. */
       conversation?: string;
       /**
@@ -271,6 +279,8 @@ export interface Methods {
       always?: boolean;
       note?: string;
       choice?: number;
+      /** `lockScreen`: Allow or Deny tapped on a notification. Says where the answer is from, nothing more. */
+      from?: 'lockScreen';
     };
     result: null;
   };
@@ -347,16 +357,6 @@ export interface Methods {
    * second and a half) for a newer one.
    */
   'agents.signinFrame': { params: { sessionId: string; after?: number }; result: SigninFrame };
-  /**
-   * Mac feature `stepIn.phone`: step into an agent's own tab for its
-   * step-in card (`agents/step_in.rs`). The tab is held so the agent can't
-   * use it, its window stays parked on the Mac, and this phone sees and
-   * drives it with `agents.signinFrame` / `agents.signinInput`.
-   * `agents.signinDone` is Hand back (`handed_back`); Stop, five idle
-   * minutes and Hand back at the Mac hand it back too. Refused while the
-   * user is in it at the Mac.
-   */
-  'agents.stepInBegin': { params: { agentId: string; requestId: string }; result: SigninBegun };
   /** A tap, typing, a key, a scroll, Back or Reload. Only from the phone that began it. */
   'agents.signinInput': { params: { sessionId: string; input: SigninInput }; result: null };
   /**
@@ -590,6 +590,38 @@ export interface Methods {
    */
   'agents.morningBrief': { params: Record<string, never>; result: MorningBrief };
   /**
+   * Every mission's record (`agents::missions`): goal, criteria, shares, state,
+   * agents and asks. The phone draws the page from the shared rules in
+   * `missions.ts`. Newer Macs only.
+   */
+  'agents.missions': { params: Record<string, never>; result: Mission[] };
+  /**
+   * The set-up screen's own calls: `save` a draft (a `MissionDraft`, `id` to
+   * save over one), `start` it (`{ id }`, or a whole draft), or `discard` one.
+   * Audited. Newer Macs only.
+   */
+  'agents.missions.setup': {
+    params: {
+      action: 'save' | 'start' | 'discard';
+      draft: Record<string, unknown>;
+    };
+    result: { said: string };
+  };
+  /**
+   * The user's own call on a mission: pause, resume, stop, add_more (an
+   * `engine` and `points`, 10 by default) or accept. Starting one is the Chief's.
+   * Audited. Newer Macs only.
+   */
+  'agents.missions.act': {
+    params: {
+      id: string;
+      action: 'pause' | 'resume' | 'stop' | 'add_more' | 'accept';
+      engine?: EngineId;
+      points?: number;
+    };
+    result: { said: string };
+  };
+  /**
    * `agents_set_morning_brief`: on or off, its time (minutes after
    * midnight) and whether it posts on quiet days. The user's checks stay as
    * they are. Audited. Newer Macs only.
@@ -598,6 +630,44 @@ export interface Methods {
     params: { on: boolean; at: number; always: boolean };
     result: MorningBrief;
   };
+  /**
+   * One agent's own task list (`agents::tasks`): its open asks (doing,
+   * next, waiting, stuck), the last few closed, and what it is doing now.
+   * Read-only. Newer Macs only.
+   */
+  'agents.tasks': { params: { agentId: string }; result: AgentTasks };
+  /**
+   * The task list's own actions, from the phone sheet's ⋯ (Add, Reorder, Drop).
+   * Send only to a Mac whose `welcome.methods` has them; an older one hides the
+   * rows. `taskAdd` puts a line in Next in the user's own words; `taskMove` moves a
+   * line one place up or down in its group; `taskDrop` closes it (it stays in the
+   * list for the day as Dropped). Newer Macs only.
+   */
+  /**
+   * Pause (`paused: true`) or resume one agent, from its ⋯ menu: its routines
+   * switch off (resume starts only the ones this switched), running work stops,
+   * and `Agent.paused` says so. Messages still reach it. Newer Macs only.
+   */
+  'agents.pause': {
+    params: { agentId: string; paused: boolean };
+    result: { paused: boolean; routines: number; stopped: boolean };
+  };
+  'agents.taskAdd': { params: { agentId: string; title: string }; result: AgentTask };
+  'agents.taskMove': {
+    params: { agentId: string; taskId: string; direction: 'up' | 'down' };
+    result: boolean;
+  };
+  'agents.taskDrop': { params: { agentId: string; taskId: string }; result: boolean };
+  /**
+   * `agents_end_of_day`: the end-of-day check-in's settings (Settings →
+   * Notifications). Read-only. Newer Macs only.
+   */
+  'agents.endOfDay': { params: Record<string, never>; result: EndOfDay };
+  /**
+   * `agents_set_end_of_day`: on or off and its time (minutes after
+   * midnight). Audited. Newer Macs only.
+   */
+  'agents.setEndOfDay': { params: { on: boolean; at: number }; result: EndOfDay };
   /**
    * `agents_set_import_choice`: "bring your agents from another assistant,
    * or start fresh?" answered (the phone home's one-time card), read back
@@ -720,6 +790,16 @@ export interface Methods {
    * `files::shareable` accepts for that agent; folders and apps are refused.
    */
   'agents.fetchPath': { params: { agentId: string; path: string }; result: BlobRef };
+  /**
+   * The paths written in an agent's reply, checked against what a tap may
+   * open (the desk's `agents_check_paths`; at most 64): an image is drawn
+   * under the reply, a file or folder is a link, a missing one is muted, one
+   * outside the allowlist is plain text. Never the real path back.
+   */
+  'agents.checkPaths': {
+    params: { agentId: string; paths: string[] };
+    result: PathCheck[];
+  };
   'agents.search': { params: { query: string }; result: SearchHit[] };
 
   'agents.schedule.preview': { params: { when: string }; result: SchedulePreview };
@@ -896,6 +976,40 @@ export interface Methods {
     params: { blob: string; agentId?: string; roomId?: string };
     result: { text: string | null; raw?: string; tidied?: boolean; preparing?: boolean };
   };
+  /**
+   * The words dictation should always get right, as the computer keeps them
+   * (Settings → Agents → Dictation → Your words): typed ones first, then ones
+   * learned from fixes. Read-only here; adding stays on the computer.
+   */
+  'dictation.words': {
+    params: Record<string, never>;
+    result: DictationWords;
+  };
+  /** Take one word off the list; it is never learned again. Answers the list. */
+  'dictation.removeWord': {
+    params: { word: string };
+    result: DictationWords;
+  };
+}
+
+/** The computer's dictation words (`dictation.words`). */
+export interface DictationWords {
+  words: DictationWord[];
+}
+
+export interface DictationWord {
+  word: string;
+  /** Learned from your fixes rather than typed in on the computer. */
+  learned: boolean;
+  /** What dictation wrote before you fixed it to this (learned words). */
+  heardAs: string[];
+}
+
+/** One path from a reply, as the Mac judged it (`agents::files::PathCheck`). */
+export interface PathCheck {
+  /** As the reply wrote it. */
+  path: string;
+  kind: 'image' | 'file' | 'folder' | 'missing' | 'outside';
 }
 
 export type MethodName = keyof Methods;
@@ -904,6 +1018,8 @@ export type Result<M extends MethodName> = Methods[M]['result'];
 
 /** Methods that only read. Not written to the audit log, as in Remote Access. */
 export const READ_ONLY_METHODS = [
+  'agents.checkPaths',
+  'dictation.words',
   'system.status',
   'devices.self',
   'agents.overview',
@@ -927,6 +1043,9 @@ export const READ_ONLY_METHODS = [
   'agents.usagePlan',
   'agents.quietHours',
   'agents.morningBrief',
+  'agents.tasks',
+  'agents.endOfDay',
+  'agents.missions',
   'agents.import.status',
   'agents.import.exportPrompt',
   'agents.import.exportPreview',

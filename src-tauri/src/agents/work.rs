@@ -693,15 +693,6 @@ pub const OWN_BROWSER: &str = "its own browser";
 pub const YOUR_CHROME: &str = "your Chrome";
 
 fn own_browser(which: &str, tool: &str, url: Option<&str>) -> Action {
-    // Its card is what the user sees; the step says it asked.
-    if tool == crate::agent_browser::tools::STEP_IN_TOOL {
-        return act(
-            StepKind::Approval,
-            "Asked you to step into its browser",
-            "Asking you to step into its browser",
-            "ask you to step into its browser",
-        );
-    }
     let kind = match tool {
         "screenshot" => StepKind::Screenshot,
         _ => StepKind::Web,
@@ -852,6 +843,30 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Looked back through the chat",
             "Looking back through the chat",
             "look back through the chat",
+        ),
+        super::missions_run::TOOL => act(
+            StepKind::Note,
+            "Updated a mission",
+            "Updating a mission",
+            "update a mission",
+        ),
+        super::tasks::ASSIGN_TOOL => act(
+            StepKind::Message,
+            "Added a task to a teammate's list",
+            "Adding a task to a teammate's list",
+            "add a task to a teammate's list",
+        ),
+        super::tasks::ADD_TOOL | super::tasks::UPDATE_TOOL => act(
+            StepKind::Note,
+            "Updated its task list",
+            "Updating its task list",
+            "update its task list",
+        ),
+        super::tasks::TOOL => act(
+            StepKind::Read,
+            "Looked at its task list",
+            "Looking at its task list",
+            "look at its task list",
         ),
         "team_requests" => act(
             StepKind::Message,

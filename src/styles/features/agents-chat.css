@@ -46,7 +46,13 @@
   column-gap: var(--spacing-sm);
   height: var(--agents-header-height);
   padding: 0 var(--agents-column-inset);
-  border-bottom: var(--border-width-default) solid var(--border-subtle);
+}
+
+/* Wide: who it is takes what's left of the column and gives way (its
+   subtitle ellipsises), so ⋯ ends on the column's right edge however long
+   the task line is. Only compact's centred switcher needs the even sides. */
+.agent-chat__header:not(:has(> .agent-chat__mode)) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) max-content;
 }
 
 .agent-chat__header > * {
@@ -58,7 +64,20 @@
 /* Compact: no column to keep to. The mode toggle has to clear the traffic
    lights from the window's edge, and the switcher is centred on the window. */
 .agent-chat__header:has(> .agent-chat__mode) {
-  padding-inline: var(--spacing-sm);
+  /* The toggle keeps its small left inset (clear of the traffic lights); ⋯
+     ends on the composer's right edge, the column's 24px gutter. The name
+     starts right after the toggle, at the same x at every width: never
+     centred (Designer, 20 Nov). It can't start on the box's own left edge
+     there, where the toggle sits. */
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  padding-inline: var(--spacing-sm) var(--agents-column-inset);
+}
+
+/* Compact: the title sits right after the toggle, at the header's column gap,
+   never centred in what's left (the page's title and toggle start on the
+   list's edge where nothing clears the traffic lights). */
+.agent-chat__header:has(> .agent-chat__mode) > .agent-chat__title {
+  justify-self: start;
 }
 
 /* Collapsed, the nav row floats over the header band; it carries the band's
@@ -92,11 +111,104 @@
   grid-column: 1 / 3;
   justify-self: start;
   gap: var(--spacing-md);
-  /* The title clips (its chips give way), and the key's depth and ambient
-     shadow hang below the cap: room above and below, given straight back,
-     so the key's foot isn't cut flat. */
-  padding-block: var(--spacing-xs);
-  margin-block: calc(var(--spacing-xs) * -1);
+  /* The title clips (its chips give way), and the key's depth, ambient
+     shadow and its waiting/working glow spill past its face: room on every
+     side but the trailing one (the amber spill reaches ~15px past a 24px key),
+     given straight back, so nothing is cut flat. */
+  padding-block: var(--spacing-lg);
+  margin-block: calc(var(--spacing-lg) * -1);
+  padding-inline-start: var(--spacing-lg);
+  /* …and the name button's own 6px inset back, so its key starts on the
+     column's edge while the hover fill reaches past it. A negative margin
+     inside the button shrank its fit width and cut the name short. */
+  margin-inline-start: calc((var(--spacing-lg) + var(--spacing-tight)) * -1);
+}
+
+/* The quiet header: who this is, one button (key 24, the name 15/600 on one
+   line, ⌄, the hint dot), 32 tall, 6px corners; hover fills it, open selects
+   it. The list behind it is the conversation switcher for now. */
+.agent-chat__paused {
+  flex: none;
+  margin-inline-start: var(--spacing-sm);
+}
+
+.agent-chat__quiet {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-chat__quiet > .agent-conversations {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-chat__name-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  max-width: 100%;
+  height: var(--size-quiet-name-button);
+  padding: 0 var(--spacing-tight);
+  color: var(--text-primary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition: background var(--transition-interaction);
+}
+
+.agent-chat__name-button[data-static] {
+  cursor: default;
+}
+
+.agent-chat__name-button:not([data-static]):hover {
+  background: var(--surface-control-hover);
+}
+
+.agent-chat__name-button[aria-expanded='true'] {
+  background: var(--surface-selected);
+}
+
+.agent-chat__name-button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.agent-chat__name-button .agent-key {
+  flex: none;
+}
+
+.agent-chat__name-button .agent-chat__name {
+  font-size: var(--font-size-subhead-lg);
+}
+
+.agent-chat__name-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* One at a time: amber waits on you, red didn't finish, blue working. */
+.agent-chat__hint-dot {
+  flex: none;
+  width: var(--size-hint-dot);
+  height: var(--size-hint-dot);
+  border-radius: var(--radius-pill);
+  transition: background var(--transition-interaction);
+}
+
+.agent-chat__hint-dot[data-dot='waits'] {
+  background: var(--accent-warning);
+}
+
+.agent-chat__hint-dot[data-dot='failed'] {
+  background: var(--accent-error);
+}
+
+.agent-chat__hint-dot[data-dot='working'] {
+  background: var(--status-running);
 }
 
 .agent-chat__header .agent-chat__title .agent-key {
@@ -130,7 +242,7 @@
 /* Compact: the switcher's wrapper is the grid item, its button the title. */
 .agent-chat__switcher {
   display: flex;
-  justify-self: center;
+  justify-self: start;
   max-width: 100%;
 }
 
@@ -142,6 +254,29 @@
    to a 3px dot beside a one-letter name. */
 .agent-chat__switcher-chevron {
   flex: none;
+}
+
+.agent-chat__who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The agent's one-line description under its name (it becomes the task line
+   when there is open work): muted, one line, no fill or border. */
+.agent-chat__subtitle {
+  overflow: hidden;
+  font-size: var(--catchup-meta-size);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On the pressed or hovered surface of the switcher (narrow), muted was 3.6:1
+   in dark (secondary only 4.2:1); it takes the button's own pressed ink
+   there, as the header's actions do. */
+.agent-chat__header .agent-chat__title:is(:hover, [aria-expanded='true']) .agent-chat__subtitle {
+  color: var(--button-text-hover);
 }
 
 .agent-chat__name {
@@ -222,14 +357,30 @@
   }
 }
 
-/* Narrowest (compact, a 400px window): the mode toggle and the actions leave
-   the switcher about 20px for a name, which showed "C…". The key says who it
-   is (the button's label and the composer still name it); the switcher keeps
-   its key and chevron. */
-@container agent-chat-header (max-width: 420px) {
-  .agent-chat__switcher .agent-chat__name {
-    display: none;
-  }
+/* Narrow (compact): the switcher is the quiet name row; with no description
+   or conversation button beside it the name has room, and it ellipsises
+   rather than leaving. The conversation list opens from ⋯, anchored here:
+   its own button is kept for the list's position but takes no room. */
+.agent-chat__switcher .agent-chat__key,
+.agent-chat__switcher .agent-key {
+  flex: none;
+}
+
+.agent-chat__conversations-anchor {
+  display: flex;
+  width: 0;
+  overflow: visible;
+}
+
+.agent-chat__conversations-anchor .agent-conversations__trigger {
+  position: absolute;
+  width: var(--border-width-default);
+  height: var(--border-width-default);
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  /* Hidden, not just clear: never a tab stop or a screen-reader button. */
+  visibility: hidden;
 }
 
 .agent-chat__scroll {
@@ -309,22 +460,28 @@
 
 /* Rhythm: a run from one speaker sits tight; a change of speaker breathes.
    A card is its own object, so it breathes even after its agent's bubble. */
-.agent-chat__messages > * + * {
+/* (Same for the markdown's own `+` rules below: `:not(:first-child)` says the
+   same thing without the browser re-matching every sibling after a change.)
+   The adjacent-sibling rules that were here are keyed on each row's
+   `data-gap` now (components/agents/messageGaps.ts), at the same specificity
+   and in the same place: a `+` rule makes the browser restyle every row after
+   one that is removed, ~290ms a step on a long chat. */
+:where(.agent-chat__messages) > [data-gap~='any'] {
   margin-top: var(--spacing-2xl);
 }
 
-.agent-chat__row--user + .agent-chat__row--user {
+.agent-chat__row--user[data-gap~='uu'] {
   margin-top: var(--spacing-sm);
 }
 
 /* Unboxed, two replies in a row read as paragraphs of one answer. */
-.agent-chat__row--agent + .agent-chat__row--agent:not(.agent-chat__row--card) {
+.agent-chat__row--agent:not(.agent-chat__row--card)[data-gap~='aa'] {
   margin-top: var(--spacing-lg);
 }
 
 /* A message that opens with attachments is a new message, not a tail on
    the one before it. */
-.agent-chat__row--user + .agent-chat__row--user[data-attachments] {
+.agent-chat__row--user[data-attachments][data-gap~='uu'] {
   margin-top: var(--spacing-lg);
 }
 
@@ -334,14 +491,11 @@
 
 /* Quiet centred lines (notes, delegations, check-ins) are one run: they sit
    apart from the conversation, and xs apart from each other. */
-.agent-chat__messages > * + :is(.agent-note, .agent-peer, .agent-checkin),
-.agent-chat__messages > :is(.agent-note, .agent-peer, .agent-checkin) + * {
+.agent-chat__messages > [data-gap~='quiet'] {
   margin-top: var(--spacing-xl);
 }
 
-.agent-chat__messages
-  > :is(.agent-note, .agent-peer, .agent-checkin)
-  + :is(.agent-note, .agent-peer, .agent-checkin) {
+.agent-chat__messages > :is(.agent-note, .agent-peer, .agent-checkin)[data-gap~='quiet-run'] {
   margin-top: var(--spacing-xs);
 }
 
@@ -498,9 +652,9 @@
    --font-size-body-sm for metadata. */
 .agent-bubble {
   max-width: var(--agents-bubble-max);
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--agents-bubble-pad-y) var(--spacing-md);
   font-size: var(--font-size-subhead-lg);
-  line-height: var(--line-height-reading);
+  line-height: var(--agents-bubble-line);
   color: var(--text-primary);
   border-radius: var(--radius-lg);
   overflow-wrap: anywhere;
@@ -508,36 +662,52 @@
   user-select: text;
 }
 
-/* The agent's reply is a bubble too, like yours but on the other side: a
-   quieter fill, the tail corner toward the agent, a reading measure, and the
-   same left edge as the column. Blocks (`show`) and cards keep their own
-   frames and are not bubbles. */
+/* The agent's reply is a bubble, Grok Bot's: a faint tint of the reading text
+   over the page (4% dark, 6% light; quieter than yours), an 18px corner with a 6px one toward the
+   agent, hugging its words up to 78% of the column. Blocks (`show`) and cards
+   keep their own frames and are not bubbles. */
 .agent-bubble--agent {
-  max-width: min(var(--agents-prose-measure), 100%);
+  max-width: min(var(--agents-prose-measure), 78%);
   /* May shrink below its widest line (a code block, a table: both scroll in
      their own frame), so Copy and the time beside it stay inside the column
      in a narrow window instead of being pushed off its edge. */
   min-width: 0;
-  /* Filled, no border, as GrokBot's and as the design's hi-fi (Designer's
-     draft-email shots): the same neutral fill as yours, the small corner on
-     the other side, so who spoke is the side and the corner. */
-  background: var(--surface-selected);
-  border-bottom-left-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) var(--agents-bubble-tint), transparent);
+  border-radius: var(--radius-bubble);
+  border-bottom-left-radius: var(--radius-bubble-tail);
 }
 
-/* A bubble hugs its words, up to the measure; a code panel or a table scrolls
+/* A bubble hugs its words, up to its measure; a code panel or a table scrolls
    in its own frame inside it. */
 .agent-chat__row--agent > .agent-bubble--agent {
   width: fit-content;
 }
 
-/* Yours is one neutral colour for every agent: identity lives in the badge,
-   and a tinted bubble borrowed the meaning of the app's status colours. */
+/* Yours takes the agent's colour (Grok's "bot colour", Julian's option A, 19 Nov):
+   the chat is inside that agent's accent scope, so --accent-user is its key
+   colour and --accent-on-user the ink picked for contrast on it (at least 4.5:1,
+   dark on gold and green, light on the deep colours), never a fixed white.
+   An 18px corner with a 6px one toward you. */
 .agent-bubble--user {
   white-space: pre-wrap;
-  background: var(--surface-selected);
-  /* The site's message: rounded, with a small tail corner toward you. */
-  border-bottom-right-radius: var(--radius-sm);
+  background: var(--bubble-user-fill, var(--accent-user));
+  color: var(--bubble-user-ink, var(--accent-on-user));
+  border-radius: var(--radius-bubble);
+  border-bottom-right-radius: var(--radius-bubble-tail);
+}
+
+/* An @name in your coloured bubble: the bubble's own ink at label weight (the
+   agent's colour on its own colour would vanish). */
+.agent-bubble--user .agent-mention,
+:root[data-theme='light'] .agent-bubble--user .agent-mention {
+  color: inherit;
+}
+
+/* A quoted passage inside your bubble reads in the bubble's own ink, at full
+   strength (an opacity here put it at 4.4:1 on a bright agent colour). */
+.agent-bubble--user .agent-bubble__quote {
+  color: inherit;
+  border-left-color: currentColor;
 }
 
 /* A message and its quiet actions on one line: Copy and the time sit beside
@@ -570,8 +740,7 @@
    row's own box reaches down over the actions instead (padding) and gives the
    room straight back (margin), so the rhythm is unchanged, and the pointer
    moving down to Copy stays on the reply that owns it. */
-.agent-chat__messages
-  > .agent-chat__row--agent:not(.agent-chat__row--card):has(> .agent-message__actions) {
+.agent-chat__messages > .agent-chat__row--agent:not(.agent-chat__row--card)[data-actions] {
   padding-bottom: var(--button-height-compact);
   margin-bottom: calc(var(--button-height-compact) * -1);
 }
@@ -584,9 +753,10 @@
   width: 100%;
 }
 
-/* About 70% of the column: a long message wraps rather than spanning it. */
+/* Up to 560px and 80% of the column, leaving room for Copy and the time: a
+   long message wraps rather than spanning it. */
 .agent-chat__line > .agent-bubble--user {
-  max-width: 70%;
+  max-width: min(80%, var(--agents-user-bubble-max), calc(100% - 82px));
 }
 
 .agent-message__actions {
@@ -631,6 +801,8 @@
 /* Same left edge as the reply above it (prose, no padding), a step below it. */
 .agent-bubble__stopped {
   margin-top: var(--spacing-xs);
+  /* On the bubble's text edge, not its own. */
+  padding-left: var(--spacing-md);
   font-size: var(--font-size-body-sm);
   color: var(--text-muted);
 }
@@ -659,458 +831,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-xs);
-}
-
-/* Agent prose: quiet markdown on the canvas, a message rather than a
-   document. Blocks breathe a step more than lines; headings and rules mark a
-   section, so they take the most room above. */
-.agent-markdown > :first-child,
-.agent-markdown__prose > :first-child {
-  margin-top: 0;
-}
-
-.agent-markdown > :last-child,
-.agent-markdown__prose > :last-child {
-  margin-bottom: 0;
-}
-
-.agent-markdown > * + * {
-  margin-top: var(--spacing-lg);
-}
-
-.agent-markdown p,
-.agent-markdown ul,
-.agent-markdown ol,
-.agent-markdown blockquote,
-.agent-markdown table {
-  margin: 0 0 var(--spacing-lg);
-}
-
-.agent-markdown ul,
-.agent-markdown ol {
-  padding-left: var(--spacing-xl);
-}
-
-.agent-markdown li + li {
-  margin-top: var(--spacing-xs);
-}
-
-/* A list item is a line of the list, not a paragraph: the item's own
-   paragraphs (a "loose" list) sit as tight as its lines do. */
-.agent-markdown li > p {
-  margin: 0;
-}
-
-.agent-markdown li > p + p {
-  margin-top: var(--spacing-xs);
-}
-
-.agent-markdown li::marker {
-  color: var(--text-muted);
-}
-
-.agent-markdown li > ul,
-.agent-markdown li > ol {
-  margin: var(--spacing-2xs) 0 0;
-}
-
-.agent-markdown strong {
-  font-weight: var(--font-weight-heading);
-}
-
-.agent-markdown a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--text-faint);
-  text-underline-offset: var(--text-underline-offset);
-}
-
-.agent-markdown a:hover {
-  text-decoration-color: var(--text-secondary);
-}
-
-.agent-markdown h1,
-.agent-markdown h2,
-.agent-markdown h3,
-.agent-markdown h4,
-.agent-markdown h5,
-.agent-markdown h6 {
-  margin: var(--spacing-xl) 0 var(--spacing-sm);
-  font-size: inherit;
-  font-weight: var(--font-weight-heading);
-  line-height: var(--line-height-compact);
-}
-
-/* A heading opens a section: each top level steps up a size (a reply's "#"
-   and "##" both read as 16px before, a pixel off the prose), and every level
-   takes more room above than a paragraph does. */
-.agent-markdown h1 {
-  font-size: var(--font-size-h3);
-}
-
-.agent-markdown h2 {
-  font-size: var(--font-size-h4);
-}
-
-.agent-markdown > * + :is(h1, h2, h3, h4, h5, h6),
-.agent-markdown__prose > * + :is(h1, h2, h3, h4, h5, h6) {
-  margin-top: var(--spacing-xl);
-}
-
-/* Code runs a step under the prose (13 in 15), as a monospace face reads
-   larger than its size; at 12 an inline path looked like a footnote. */
-.agent-markdown code {
-  padding: 0 var(--spacing-xs);
-  font-family: var(--font-code);
-  font-size: var(--font-size-body-lg);
-  /* A tint, not a surface: --surface-control is one step off the light
-     theme's app background, so the chip vanished and read as stray spaces. */
-  background: var(--tint-strong);
-  border-radius: var(--radius-sm);
-}
-
-.agent-markdown blockquote {
-  padding-left: var(--spacing-md);
-  color: var(--text-secondary);
-  border-left: var(--border-width-emphasis) solid var(--text-faint);
-}
-
-.agent-markdown hr {
-  height: 0;
-  margin: var(--spacing-lg) 0;
-  border: 0;
-  border-top: var(--border-width-default) solid var(--border-subtle);
-}
-
-.agent-markdown table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  font-size: var(--font-size-body-lg);
-  border-collapse: collapse;
-  scrollbar-width: thin;
-}
-
-.agent-markdown th,
-.agent-markdown td {
-  padding: var(--spacing-xs) var(--spacing-sm);
-  text-align: left;
-  vertical-align: top;
-  border-bottom: var(--border-width-default) solid var(--border-subtle);
-}
-
-/* A cell never breaks inside a word or a number. The bubble's `anywhere`
-   counts toward a table's narrowest size, so a wide table in a narrow window
-   squeezed every column to a letter or two ("Northwi|nd", "€3.|10") instead
-   of scrolling in its own frame. `break-word` still wraps a long URL in a
-   cell, but only once the table has stopped shrinking. */
-.agent-markdown th,
-.agent-markdown td {
-  overflow-wrap: break-word;
-}
-
-/* A column of words keeps a readable width: past what fits, the table
-   scrolls in its frame rather than squeezing the right-hand columns. */
-.agent-markdown :is(th, td):not([align='right']) {
-  min-width: var(--agents-table-cell-min);
-}
-
-/* A figure is never broken over two lines. */
-.agent-markdown :is(th, td)[align='right'] {
-  white-space: nowrap;
-}
-
-.agent-markdown th {
-  font-weight: var(--font-weight-heading);
-  color: var(--text-secondary);
-  border-bottom-color: var(--border-strong);
-}
-
-.agent-markdown th:first-child,
-.agent-markdown td:first-child {
-  padding-left: 0;
-}
-
-/* A column of figures (agentMarkdown's alignFigures) or one the author
-   aligned: its digits line up, as a spreadsheet's do. */
-.agent-markdown :is(th, td)[align='right'] {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.agent-markdown :is(th, td)[align='center'] {
-  text-align: center;
-}
-
-.agent-markdown :is(th, td)[align='right']:last-child {
-  padding-right: 0;
-}
-
-.agent-markdown tr:last-child td {
-  border-bottom: none;
-}
-
-/* A code block: its own panel on the canvas, its own scroll, and Copy on
-   hover or focus. */
-.agent-code {
-  position: relative;
-  background: var(--surface-panel);
-  border: var(--border-width-default) solid var(--border-subtle);
-  border-radius: var(--radius-card);
-}
-
-.agent-code pre {
-  margin: 0;
-  padding: var(--spacing-md) var(--spacing-lg);
-  overflow-x: auto;
-  font-family: var(--font-code);
-  font-size: var(--font-size-body-lg);
-  line-height: var(--line-height-help);
-  scrollbar-width: thin;
-}
-
-.agent-code pre code {
-  padding: 0;
-  background: none;
-}
-
-.agent-code__copy {
-  position: absolute;
-  top: var(--spacing-xs);
-  right: var(--spacing-xs);
-  opacity: 0;
-  transition: opacity var(--transition-interaction-fast);
-}
-
-.agent-code:hover .agent-code__copy,
-.agent-code__copy:focus-visible {
-  opacity: 1;
-}
-
-.agent-chat__divider {
-  align-self: center;
-  padding-top: var(--spacing-sm);
-  font-size: var(--font-size-body-sm);
-  line-height: var(--line-height-compact);
-  color: var(--text-muted);
-}
-
-/* "Scheduled check-in · late, was due Mon 9:00 AM" + the note it left */
-.agent-checkin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.agent-checkin__late {
-  color: var(--text-secondary);
-}
-
-.agent-checkin__note {
-  display: -webkit-box;
-  max-width: min(480px, 100%);
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: var(--font-size-body-sm);
-  line-height: var(--line-height-help);
-  color: var(--text-muted);
-  text-align: center;
-  white-space: pre-line;
-}
-
-/* "› Messaged ● Finance" */
-.agent-peer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.agent-peer__line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  font-size: var(--font-size-body-sm);
-  line-height: var(--line-height-compact);
-  /* A step above the timestamps: work handed off is worth a glance. */
-  color: var(--text-secondary);
-}
-
-.agent-peer__toggle,
-.agent-peer__name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.agent-peer__toggle:focus-visible,
-.agent-peer__name:focus-visible {
-  outline: var(--border-width-emphasis) solid var(--accent-focus);
-  outline-offset: var(--spacing-2xs);
-}
-
-.agent-peer__chevron {
-  transition: transform var(--transition-interaction-fast);
-}
-
-.agent-peer__toggle[aria-expanded='true'] .agent-peer__chevron {
-  transform: rotate(90deg);
-}
-
-.agent-peer__name {
-  font-weight: var(--font-weight-label);
-  color: var(--text-secondary);
-}
-
-.agent-peer__toggle:hover,
-.agent-peer__name:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.agent-peer__name:disabled {
-  cursor: default;
-}
-
-.agent-peer__thread {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-  width: min(560px, 100%);
-  margin-top: var(--spacing-sm);
-  padding: var(--spacing-md);
-  background: var(--surface-panel);
-  border: var(--border-width-default) solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-}
-
-.agent-peer__message {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.agent-peer__who {
-  font-size: var(--font-size-body-sm);
-  font-weight: var(--font-weight-label);
-  color: var(--text-muted);
-}
-
-/* Who spoke: the other agent's words carry its name; yours to it read "To …". */
-.agent-peer__message[data-direction='from_agent'] .agent-peer__who {
-  color: var(--text-secondary);
-}
-
-.agent-peer__text {
-  font-size: var(--font-size-subhead);
-  line-height: var(--line-height-reading);
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.agent-approval__fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-  max-height: 240px;
-  margin: 0;
-  padding: var(--spacing-sm) var(--spacing-md);
-  overflow: auto;
-  background: var(--surface-recessed);
-  border-radius: var(--radius-card);
-  scrollbar-width: thin;
-}
-
-.agent-approval__field {
-  display: grid;
-  grid-template-columns: 72px 1fr; /* css-ok: label column */
-  align-items: baseline;
-  gap: var(--spacing-md);
-}
-
-.agent-approval__field dt {
-  font-size: var(--font-size-body-sm);
-  font-weight: var(--font-weight-label);
-  line-height: var(--line-height-help);
-  color: var(--text-muted);
-}
-
-.agent-approval__field dd {
-  margin: 0;
-  font-size: var(--font-size-subhead);
-  line-height: var(--line-height-help);
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.agent-approval__detail {
-  max-height: 200px;
-  margin: 0;
-  padding: var(--spacing-sm) var(--spacing-md);
-  overflow: auto;
-  font-family: var(--font-code);
-  font-size: var(--font-size-body-md);
-  line-height: var(--line-height-help);
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  background: var(--surface-recessed);
-  border-radius: var(--radius-card);
-  -webkit-user-select: text;
-  user-select: text;
-  scrollbar-width: thin;
-}
-
-.agent-approval__choice {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
-}
-
-/* The working line (AgentWorkingIndicator) lives with the timeline it
-   opens, in agents-work.css. */
-
-/* A message sent before its words were written out: your voice as bars,
-   breathing softly, until the words take its place. */
-.agent-bubble__wave {
-  display: inline-flex;
-  gap: var(--spacing-3xs);
-  align-items: center;
-  height: var(--size-control-compact);
-}
-
-.agent-bubble__wave > span {
-  width: 2px; /* css-ok: one bar */
-  height: calc(var(--bar) * 100%);
-  background: currentColor;
-  border-radius: var(--radius-pill);
-  animation: agents-voice-breathe 1.6s ease-in-out infinite; /* css-ok: breathing loop */
-}
-
-.agent-bubble__wave > span:nth-child(even) {
-  animation-delay: -0.8s;
-}
-
-@keyframes agents-voice-breathe {
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-bubble__wave > span {
-    animation: none;
-  }
 }

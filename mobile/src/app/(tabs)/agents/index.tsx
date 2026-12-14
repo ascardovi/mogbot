@@ -38,6 +38,7 @@ import { ChatView } from '../../../components/ChatView';
 import { GlanceRow } from '../../../components/usageStack';
 import { useGlance } from '../../../lib/glance';
 import { AgentAccent } from '../../../lib/accent';
+import { MissionsRow } from '../../../components/MissionsRow';
 import { ConnectionBar, LinkProblem, useNow } from '../../../components/ConnectionPill';
 import { DemoCard } from '../../../components/DemoCard';
 import { Button, Icon, IconButton, useRipple, T, tap } from '../../../components/ui';
@@ -46,6 +47,7 @@ import { formatAgo, needsYou, pendingApproval } from '../../../lib/agents';
 import { buildHome, homeSections } from '../../../lib/home';
 import { haptic } from '../../../lib/haptics';
 import {
+  AHEAD,
   call,
   canCall,
   describeError,
@@ -145,7 +147,7 @@ export default function Agents() {
     )
   );
   useEffect(() => {
-    for (const key of unsaid) loadLatest(key.slice(0, key.lastIndexOf(':'))).catch(() => {});
+    for (const key of unsaid) loadLatest(key.slice(0, key.lastIndexOf(':')), AHEAD).catch(() => {});
   }, [unsaid]);
   const caps = useApp(
     useShallow((s) => ({
@@ -182,7 +184,7 @@ export default function Agents() {
   );
   useEffect(() => {
     for (const key of roomsUnsaid) {
-      loadLatest(roomKey(key.slice(0, key.lastIndexOf(':')))).catch(() => {});
+      loadLatest(roomKey(key.slice(0, key.lastIndexOf(':'))), AHEAD).catch(() => {});
     }
   }, [roomsUnsaid]);
   const [showHidden, setShowHidden] = useState(false);
@@ -205,6 +207,8 @@ export default function Agents() {
   }, []);
 
   const teamSetup = useApp((s) => s.teamSetup);
+  // The row an unchanged agent already has, so its cell holds still too.
+  const [held] = useState(() => new Map<string, Extract<Row, { kind: 'agent' }>>());
   const rows = useMemo<Row[]>(() => {
     // A Mac that removed this phone shows nothing of its agents: only the way back.
     if (!overview || removed) return [];
@@ -212,8 +216,16 @@ export default function Agents() {
     // the Catch up tab's, counted on its badge: no bar for it here too.
     const home = buildHome(overview.agents, live ? teamSetup : null);
     const out: Row[] = [];
-    const add = (a: Agent) =>
-      out.push({ kind: 'agent', key: a.id, agent: a, quiet: home.quiet.has(a.id) });
+    const add = (a: Agent) => {
+      const quiet = home.quiet.has(a.id);
+      const was = held.get(a.id);
+      const row: Extract<Row, { kind: 'agent' }> =
+        was && was.agent === a && was.quiet === quiet
+          ? was
+          : { kind: 'agent', key: a.id, agent: a, quiet };
+      held.set(a.id, row);
+      out.push(row);
+    };
     // With Rooms below, the agents get their own label. Offline, when it last heard
     // is the connection bar's to say, once. No "3 working" line: each key says
     // whether its agent works, is free or needs you.
@@ -221,7 +233,8 @@ export default function Agents() {
     if (home.chief) add(home.chief);
     // In the folders made on the Mac, when there are any (the desk's sidebar).
     for (const section of homeSections(home, overview.folders)) {
-      if (section.title) out.push({ kind: 'header', key: `h-${section.key}`, title: section.title });
+      if (section.title)
+        out.push({ kind: 'header', key: `h-${section.key}`, title: section.title });
       section.agents.forEach(add);
     }
     const hidden = home.hidden;
@@ -234,7 +247,7 @@ export default function Agents() {
       if (showHidden) hidden.forEach(add);
     }
     return out;
-  }, [overview, showHidden, removed, live, rooms, teamSetup]);
+  }, [overview, showHidden, removed, live, rooms, teamSetup, held]);
 
   const flash = useCallback((text: string, run?: () => void) => {
     const entry = { text, run: run ?? (() => {}) };
@@ -327,6 +340,63 @@ export default function Agents() {
   // loads holds still.
   const agentKeys = useMemo(() => rows.flatMap((r) => (r.kind === 'agent' ? [r.key] : [])), [rows]);
   const arrived = useArrivedKeys(agentKeys, !!overview, false);
+  // One function while nothing a row reads changes: a new one re-renders every cell.
+  const renderItem = useCallback(
+    ({ item, index }: { item: Row; index: number }) =>
+      item.kind === 'header' ? (
+        <SectionHeader
+          title={item.title}
+          live={live}
+          first={index === 0}
+          underCard={index === 0 && glanceShown}
+        />
+      ) : item.kind === 'hidden' ? (
+        <Pressable
+          onPress={() => {
+            tap();
+            setShowHidden((v) => !v);
+          }}
+          android_ripple={ripple}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showHidden }}
+          style={({ pressed }) => [styles.hiddenToggle, pressed && PRESSED]}
+        >
+          <Icon
+            name={showHidden ? 'chevron.down' : 'chevron.right'}
+            size={iconSize.inline}
+            color={colors.textMuted}
+          />
+          <T variant="small" color={colors.textSecondary}>
+            Hidden · {item.count}
+          </T>
+        </Pressable>
+      ) : item.kind === 'room' ? (
+        <RoomRow room={item.room} live={live} />
+      ) : arrived.has(item.key) ? (
+        <Arrive>
+          <AgentRow
+            agent={item.agent}
+            quiet={item.quiet}
+            caps={caps}
+            live={live}
+            selected={item.agent.id === shown}
+            onPress={split ? () => setSelected(item.agent.id) : undefined}
+            onAction={onAction}
+          />
+        </Arrive>
+      ) : (
+        <AgentRow
+          agent={item.agent}
+          quiet={item.quiet}
+          caps={caps}
+          live={live}
+          selected={item.agent.id === shown}
+          onPress={split ? () => setSelected(item.agent.id) : undefined}
+          onAction={onAction}
+        />
+      ),
+    [live, glanceShown, styles, ripple, colors, showHidden, arrived, caps, shown, split, onAction]
+  );
   const list = (
     <Animated.FlatList
       data={rows}
@@ -349,11 +419,12 @@ export default function Agents() {
       }
       ListHeaderComponent={
         <>
-          <RefreshStatus outcome={outcome} onRetry={onRefresh} onDismiss={dismiss} />
+          <RefreshStatus outcome={outcome} onRetry={() => void onRefresh()} onDismiss={dismiss} />
           <DemoCard />
           <ConnectionBar style={styles.connection} />
           <Refused />
           <ImportChoiceCard />
+          <MissionsRow />
           {glanceShown && glance && (
             <View style={styles.quota}>
               <GlanceRow glance={glance} onPress={() => router.push('/usage')} />
@@ -364,60 +435,7 @@ export default function Agents() {
       ListEmptyComponent={
         removed ? undefined : <Empty hasOverview={!!overview} macName={macName} />
       }
-      renderItem={({ item, index }) =>
-        item.kind === 'header' ? (
-          <SectionHeader
-            title={item.title}
-            live={live}
-            first={index === 0}
-            underCard={index === 0 && glanceShown}
-          />
-        ) : item.kind === 'hidden' ? (
-          <Pressable
-            onPress={() => {
-              tap();
-              setShowHidden((v) => !v);
-            }}
-            android_ripple={ripple}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showHidden }}
-            style={({ pressed }) => [styles.hiddenToggle, pressed && PRESSED]}
-          >
-            <Icon
-              name={showHidden ? 'chevron.down' : 'chevron.right'}
-              size={iconSize.inline}
-              color={colors.textMuted}
-            />
-            <T variant="small" color={colors.textSecondary}>
-              Hidden · {item.count}
-            </T>
-          </Pressable>
-        ) : item.kind === 'room' ? (
-          <RoomRow room={item.room} live={live} />
-        ) : arrived.has(item.key) ? (
-          <Arrive>
-            <AgentRow
-              agent={item.agent}
-              quiet={item.quiet}
-              caps={caps}
-              live={live}
-              selected={item.agent.id === shown}
-              onPress={split ? () => setSelected(item.agent.id) : undefined}
-              onAction={onAction}
-            />
-          </Arrive>
-        ) : (
-          <AgentRow
-            agent={item.agent}
-            quiet={item.quiet}
-            caps={caps}
-            live={live}
-            selected={item.agent.id === shown}
-            onPress={split ? () => setSelected(item.agent.id) : undefined}
-            onAction={onAction}
-          />
-        )
-      }
+      renderItem={renderItem}
     />
   );
 
@@ -432,7 +450,10 @@ export default function Agents() {
           {/* Under the translucent bar (and iPad's tab bar in it): padded by the
               header's height, as the list is by its own inset (lib/navigation.ts). */}
           <View
-            style={[styles.splitChat, { paddingRight: insets.right, paddingTop: HEADER_OVERLAYS ? headerHeight : 0 }]}
+            style={[
+              styles.splitChat,
+              { paddingRight: insets.right, paddingTop: HEADER_OVERLAYS ? headerHeight : 0 },
+            ]}
           >
             {shown ? (
               <AgentAccent agentId={shown}>
@@ -501,7 +522,9 @@ function SectionHeader({
   const label = live || !asOf ? title : `${title} · as of ${formatAgo(asOf)}`;
   return (
     // A label belongs to the rows under it: close below, a clear gap above.
-    <View style={[styles.section, !first && styles.sectionNext, underCard && styles.sectionUnderCard]}>
+    <View
+      style={[styles.section, !first && styles.sectionNext, underCard && styles.sectionUnderCard]}
+    >
       <T
         variant="caption"
         color={colors.textMuted}
@@ -549,8 +572,8 @@ function Refused() {
       </T>
       {removed ? (
         <T color={colors.textSecondary}>
-          That happens when this phone is removed on {comp.the}, or its pairings are reset. Your agents
-          and their chats are still on {comp.the}: pair again to pick up where you left off.
+          That happens when this phone is removed on {comp.the}, or its pairings are reset. Your
+          agents and their chats are still on {comp.the}: pair again to pick up where you left off.
         </T>
       ) : refusal?.message ? (
         <T color={colors.textSecondary}>{refusal.message}</T>

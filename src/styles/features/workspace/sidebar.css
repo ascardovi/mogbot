@@ -106,7 +106,7 @@
 .app.workspace-home
   .workspace-sidebar:not(.is-hidden)
   .workspace-sidebar-top-row
-  :is(.workspace-sidebar-toggle, .workspace-sidebar-home) {
+  :is(.workspace-sidebar-toggle, .workspace-sidebar-home, .side-by-side-toggle) {
   width: var(--button-height);
   min-width: var(--button-height);
   height: var(--button-height);
@@ -1053,4 +1053,9 @@
   bottom: auto;
   right: auto;
   left: auto;
+}
+
+/* Narrow: the shortcut chip goes, so the placeholder never runs under it. */
+.workspace-sidebar.is-narrow .workspace-sidebar-filter-shortcut {
+  display: none;
 }

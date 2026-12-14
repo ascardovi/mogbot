@@ -423,6 +423,7 @@ pub fn overview() -> Value {
         agent: stored_agent(),
         status,
         home: "/Users/julian/Library/Application Support/ShipStudio/agents/a1".into(),
+        tasks: None,
         takeover: None,
         // Its own level, above the team's Go hard.
         independence: Some(crate::agents::independence::Level::FullSend),
@@ -628,6 +629,8 @@ pub struct Stub {
     pub stall_ms: AtomicU64,
     /// `dictation.transcribe` calls: (how many samples, agent, room).
     pub transcribed: Mutex<Vec<(usize, Option<String>, Option<String>)>>,
+    /// The dictation words list `dictation.words` shows.
+    pub words: Mutex<crate::voice::words::Store>,
     /// The speech model isn't here yet: `transcribe` answers `preparing`.
     pub model_missing: AtomicBool,
 }
@@ -802,6 +805,7 @@ impl Stub {
             team_setup: Mutex::new(Vec::new()),
             stall_ms: AtomicU64::new(0),
             transcribed: Mutex::new(Vec::new()),
+            words: Mutex::new(Default::default()),
             model_missing: AtomicBool::new(false),
         });
         let c = Arc::new(Companion::with_epoch(registry, stub.clone(), epoch.into()));
@@ -1815,7 +1819,6 @@ impl Backend for Stub {
                 idle_seconds: 300,
                 via: Via::AgentsBrowser,
                 frame_gap_ms: 30,
-                step_in: false,
             })
             .unwrap(),
             Op::Fallback { .. } => serde_json::to_value(Begun {
@@ -1825,7 +1828,6 @@ impl Backend for Stub {
                 idle_seconds: 300,
                 via: Via::MacWindow,
                 frame_gap_ms: 150,
-                step_in: false,
             })
             .unwrap(),
             Op::Frame { session_id, .. } if session_id == "outside" => {
@@ -1869,19 +1871,6 @@ impl Backend for Stub {
                 blocked: None,
             })
             .unwrap(),
-            Op::StepIn { .. } => serde_json::to_value(Begun {
-                session_id: "stepin_0123".into(),
-                domain: "okta.com".into(),
-                title: "approve the Okta sign-in".into(),
-                idle_seconds: 300,
-                via: Via::AgentsBrowser,
-                frame_gap_ms: 30,
-                step_in: true,
-            })
-            .unwrap(),
-            Op::Done { session_id, .. } if session_id == "stepin_0123" => {
-                serde_json::json!({ "outcome": Outcome::HandedBack })
-            }
             Op::Done { anyway, .. } => serde_json::json!({
                 "outcome": if anyway { Outcome::SignedIn } else { Outcome::SignedOut }
             }),
@@ -2130,6 +2119,84 @@ impl Backend for Stub {
         Ok(json!({ "window": window }))
     }
 
+    async fn missions(&self) -> Result<Value, CommandError> {
+        use crate::agents::engine::Engine;
+        use crate::agents::missions::*;
+        let mut m = Mission::new(
+            "Get the pipeline to 20 qualified leads",
+            vec![Criterion {
+                id: "c1".into(),
+                text: "20 leads with a call booked".into(),
+                kind: CriterionKind::Count,
+                target: Some(20.0),
+                start: Some(0.0),
+                value: Some(11.0),
+                unit: Some("leads".into()),
+                status: Status::InProgress,
+                source: Some("Native OS · read 11:02 pm".into()),
+                note: Some("6 from agencies".into()),
+            }],
+            vec![
+                Share::usage(Engine::Claude, 30.0),
+                Share::time(Engine::OpenCode, 86_400_000),
+            ],
+            1_762_675_200_000,
+        );
+        m.state = State::Blocked;
+        m.end_at = Some(1_763_000_000_000);
+        m.asks_first = vec!["Never email a client".into()];
+        m.updates = Updates {
+            when_blocked: true,
+            each_milestone: true,
+            daily_at: Some(1080),
+        };
+        m.blocked = Some(Blocked {
+            what: "Can't read Native OS".into(),
+            app: Some("Native OS".into()),
+            affects: Some("Scout".into()),
+        });
+        m.push_event("Scout", "Booked 2 calls.", 1_762_675_300_000);
+        m.checked_by = Some(Engine::Codex);
+        m.verdicts = vec![Verdict {
+            criterion: "c1".into(),
+            result: Met::Met,
+            evidence: Some("Native OS shows 20".into()),
+        }];
+        m.finished_at = Some(1_762_675_400_000);
+        m.paused_by = Some(Engine::Claude);
+        m.summary = Some("3 more are in conversation.".into());
+        m.agents = vec![MissionAgent {
+            name: "Scout".into(),
+            engine: Engine::Claude,
+            status: "Working".into(),
+        }];
+        m.asks = vec![Ask {
+            id: "a1".into(),
+            text: "Your OK on 12 intro emails".into(),
+            detail: Some("Nothing goes out until you approve.".into()),
+        }];
+        m.shares[0].account_id = Some("acct1".into());
+        m.heartbeat_at = Some(1_762_675_390_000);
+        m.shares[0].used_pct = 11.0;
+        m.shares[0].read_at = Some(1_762_675_350_000);
+        m.id = "m1".into();
+        Ok(serde_json::to_value(vec![m]).unwrap())
+    }
+
+    async fn mission_act(
+        &self,
+        _id: &str,
+        action: &str,
+        _engine: Option<&str>,
+        _points: Option<f64>,
+    ) -> Result<Value, CommandError> {
+        Ok(json!({ "said": action }))
+    }
+
+    async fn mission_setup(&self, action: &str, _draft: Value) -> Result<Value, CommandError> {
+        Ok(json!({ "said": action }))
+    }
+
     async fn morning_brief(&self) -> Result<Value, CommandError> {
         Ok(
             json!({ "on": true, "at": 8 * 60, "always": false, "lastPostedAt": 1_762_675_200_000_i64 }),
@@ -2143,6 +2210,66 @@ impl Backend for Stub {
         always: bool,
     ) -> Result<Value, CommandError> {
         Ok(json!({ "on": on, "at": at, "always": always }))
+    }
+
+    async fn agent_pause(&self, _agent_id: &str, paused: bool) -> Result<Value, CommandError> {
+        Ok(json!({ "paused": paused, "routines": 2, "stopped": paused }))
+    }
+
+    async fn task_add(&self, agent_id: &str, title: &str) -> Result<Value, CommandError> {
+        Ok(
+            json!({ "id": "new1", "title": title, "source": "user", "state": "next",
+            "createdAt": 1_762_675_400_000_i64, "updatedAt": 1_762_675_400_000_i64,
+            "chased": 0, "lastChasedAt": 0, "agentId": agent_id }),
+        )
+    }
+
+    async fn task_move(
+        &self,
+        _agent_id: &str,
+        task_id: &str,
+        _up: bool,
+    ) -> Result<Value, CommandError> {
+        Ok(json!(task_id != "end"))
+    }
+
+    async fn task_drop(
+        &self,
+        _agent_id: &str,
+        _task_id: &str,
+        _reason: Option<&str>,
+    ) -> Result<Value, CommandError> {
+        Ok(json!(true))
+    }
+
+    async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError> {
+        Ok(json!({
+            "agentId": agent_id,
+            "name": "Ops",
+            "role": "Deploys and on-call",
+            "doing": "Rotating the staging certificates",
+            "open": [
+                { "id": "t1", "title": "Rotate the staging certificates", "source": "user",
+                  "state": "doing", "createdAt": 1_762_675_200_000_i64,
+                  "updatedAt": 1_762_675_300_000_i64, "chased": 0, "lastChasedAt": 0 },
+                { "id": "t2", "title": "Send Dana the deploy notes", "source": "agent",
+                  "from": { "id": "chief", "name": "Chief of Staff" },
+                  "state": "waiting", "waitingOn": "Dana's reply",
+                  "createdAt": 1_762_675_250_000_i64, "updatedAt": 1_762_675_350_000_i64,
+                  "chased": 1, "lastChasedAt": 1_762_675_350_000_i64 }
+            ],
+            "recent": [],
+            "overloaded": false,
+            "stuck": 0
+        }))
+    }
+
+    async fn end_of_day(&self) -> Result<Value, CommandError> {
+        Ok(json!({ "on": true, "at": 18 * 60 }))
+    }
+
+    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
+        Ok(json!({ "on": on, "at": at }))
     }
 
     async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError> {
@@ -2493,6 +2620,20 @@ impl Backend for Stub {
         Ok(())
     }
 
+    async fn check_paths(
+        &self,
+        _agent_id: &str,
+        paths: Vec<String>,
+    ) -> Result<Value, CommandError> {
+        let home = self.home.path().to_path_buf();
+        let checks = crate::agents::files::check_paths(&paths, &home, std::slice::from_ref(&home));
+        let shown: Vec<_> = checks
+            .into_iter()
+            .map(|c| crate::agents::files::PathCheck { full: None, ..c })
+            .collect();
+        Ok(serde_json::to_value(shown).unwrap_or_default())
+    }
+
     async fn shareable_path(
         &self,
         _agent_id: &str,
@@ -2752,6 +2893,19 @@ impl Backend for Stub {
             .lock()
             .unwrap()
             .push((actor.into(), tool.into(), detail, ok));
+    }
+
+    async fn dictation_words(&self) -> super::dictation::WordsView {
+        super::dictation::words_view(&self.words.lock().unwrap())
+    }
+
+    async fn dictation_remove_word(
+        &self,
+        word: &str,
+    ) -> Result<super::dictation::WordsView, CommandError> {
+        let mut store = self.words.lock().unwrap();
+        store.remove(word);
+        Ok(super::dictation::words_view(&store))
     }
 
     async fn transcribe(
@@ -3079,6 +3233,10 @@ pub fn settings_card() -> crate::agents::store::AgentMessage {
         login: None,
         set_aside: None,
         expiry: None,
+        answered_from: None,
+        always_note: None,
+        risk_note: None,
+        always_refused: false,
         from_outside: None,
         front: None,
         settings: Some(proposal),
@@ -3091,6 +3249,7 @@ pub fn settings_card() -> crate::agents::store::AgentMessage {
         skill: None,
         slack_reply: None,
         risk: None,
+        send_from: None,
     });
     m
 }
@@ -3185,6 +3344,10 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
     m.approval = Some(Approval {
         request_id: "q12".into(),
         expiry: None,
+        answered_from: None,
+        always_note: None,
+        risk_note: None,
+        always_refused: false,
         front: None,
         title: "Finance needs your Gmail (work)".into(),
         detail: "Read invoices that arrive by email".into(),
@@ -3265,6 +3428,7 @@ pub fn login_card() -> crate::agents::store::AgentMessage {
             }),
             also_for: vec!["Ops".into()],
         }),
+        send_from: None,
     });
     m
 }

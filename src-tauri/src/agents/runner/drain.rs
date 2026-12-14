@@ -47,6 +47,12 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         },
     );
     let batch: Vec<Inbound> = runtime.queue.drain(..take).collect();
+    // The turn has them now: the held copy was only a crash backup (a Resume
+    // whose queue write failed leaves one), and a second Pause/Resume or a
+    // relaunch must not run them again.
+    for m in &batch {
+        super::paused::drop_held(agent_id, &m.id);
+    }
     save_inbox(agent_id, &runtime.queue);
     runtime.batch_ids = batch.iter().map(|m| m.id.clone()).collect();
     runtime.conversation = batch.first().and_then(|m| m.conversation.clone());
@@ -452,13 +458,16 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             return;
         }
         set_queued(&agent_id, true);
+        let waiting = std::time::Instant::now();
         let permit = wait_for_slot(&app, &agent_id).await;
+        let slot_wait = waiting.elapsed();
         set_queued(&agent_id, false);
         // No slot: the wait was stopped. Whatever arrived since is decided again.
         let Some(_permit) = permit else { continue };
         let Some(batch) = take_batch(&agent_id) else {
             continue;
         };
+        crate::timing::turn_taken(&agent_id, slot_wait);
         *progressed = true;
         let Batch {
             prompt,
@@ -526,6 +535,18 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 m.tree = Some(tree.clone());
             });
         }
+        // Where its copy stood, for going back in the code too
+        // (`rewind_code`). Once per turn, before any attempt: a pick-up
+        // after a cut-off turn keeps the point its first start noted.
+        if let (Ok(Some((copy, _))), Some((dir, tree)), 0) = (&prepared, &start, resume) {
+            let messages = read_mark(&agent_id).map(|m| m.batch).unwrap_or_default();
+            let here = store::get(&agent_id)
+                .map(|a| super::conversations::loaded(&a).to_string())
+                .ok();
+            if let (Some(here), true) = (here, dir == std::path::Path::new(&copy.path)) {
+                super::rewind_code::note(&agent_id, &here, &messages, copy, tree).await;
+            }
+        }
         let since = store::now_ms();
         super::work::begin(&agent_id, since);
         // A bound agent works in its project (its copy is the project's).
@@ -551,6 +572,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             batch_outside(&agent_id) || forked_outside,
         );
         super::full_send::begin(&agent_id);
+        crate::agents::data_out::begin_turn(&agent_id);
         super::results::discard(&agent_id);
         super::dev_servers::begin(&agent_id);
         if let Some(copy) = &made {
@@ -599,6 +621,9 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         if let Some(copy) = &made {
             super::task::drop_if_unused(&app, &agent_id, copy).await;
         }
+        // Asked during this turn to work in the project itself: what it did
+        // in the copy goes into the project now, not at its next message.
+        super::task::bring_in(&app, &agent_id).await;
         // A turn that finished without a word (or left helpers behind) ends
         // on one line saying so, its timeline under it: never silence.
         let left = super::turn_end::take(&agent_id);
@@ -649,6 +674,13 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                     {
                         add_nudge(&agent_id, &note);
                     }
+                    // Asks the agent missed go on its list (`tasks_keep`).
+                    crate::agents::tasks_keep::after_turn(
+                        &app,
+                        &agent_id,
+                        if routine { "" } else { &user_said },
+                        since,
+                    );
                 }
                 return_results(&app, &agent_id, since, None)
             }

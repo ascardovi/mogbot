@@ -4,6 +4,7 @@ import {
   SIGN_IN_AGAIN,
   accountDisplayName,
   changeLines,
+  glanceSession,
   glanceUsed,
   relativeIn,
   shortCountdown,
@@ -1026,5 +1027,88 @@ describe('accountDisplayName', () => {
   it('keeps a name the user chose, and a made-up one with no email', () => {
     expect(accountDisplayName('Work', 'julian@example.com')).toBe('Work');
     expect(accountDisplayName('Account 2', null)).toBe('Account 2');
+  });
+});
+
+describe('a reading that has gone stale', () => {
+  const stale = (ago: number) => ({ ...week(0), observedAt: NOW - ago });
+  const key = (ago: number) =>
+    usageGlance([acct('default')], inv([line('default', { windows: [stale(ago)] })]), {
+      now: NOW,
+    }).keys[0];
+
+  it('says "N% used" alone while the reading is fresh', () => {
+    expect(key(5 * 60_000).figure).toBe('0% used');
+    expect(key(5 * 60_000).readAt).toBe(NOW - 5 * 60_000);
+  });
+
+  it('says when it is from once the reads have stopped', () => {
+    // NOW is 12:00 PM; 7 hours back is 5:00 AM, the account that went quiet.
+    expect(key(7 * H).figure).toBe('0% used · as of 5:00 AM');
+  });
+
+  it('says the weekday once it is from another day', () => {
+    expect(key(30 * H).figure).toBe('0% used · as of yesterday');
+  });
+
+  it('keeps a high figure and its tone, only adding when', () => {
+    const k = usageGlance(
+      [acct('default')],
+      inv([line('default', { windows: [{ ...week(90), observedAt: NOW - 3 * H }] })]),
+      { now: NOW }
+    ).keys[0];
+    expect(k.figure).toBe('90% used · as of 9:00 AM');
+    expect(k.tone).toBe('warning');
+  });
+
+  it('says it on the total too, so the hero never passes an old figure as now', () => {
+    const g = usageGlance([acct('default')], inv([line('default', { windows: [stale(7 * H)] })]), {
+      now: NOW,
+    });
+    expect(g.total.across).toBe('this week · as of 5:00 AM');
+    expect(g.total.segments[0].words).toContain('0% used · as of 5:00 AM');
+    expect(totalWords(g).across).toBe('this week · as of 5:00 AM');
+  });
+
+  it('leaves a fresh total alone', () => {
+    const g = usageGlance([acct('default')], inv([line('default', { windows: [stale(60_000)] })]), {
+      now: NOW,
+    });
+    expect(g.total.across).toBe('this week');
+  });
+});
+
+describe('glanceSession', () => {
+  const session = (used: number) => ({
+    kind: 'five_hour',
+    usedPercent: used,
+    resetsAt: NOW + 2 * H,
+    limited: false,
+    observedAt: NOW - 60_000,
+  });
+
+  it('says the account in use’s 5-hour limit beside the week', () => {
+    const g = usageGlance(
+      [acct('default', { name: 'sam@example.com' })],
+      inv([
+        line('default', { name: 'sam@example.com', next: true, windows: [session(40), week(26)] }),
+      ]),
+      { now: NOW }
+    );
+    const s = glanceSession(g);
+    expect(s?.short).toBe('5h 40%');
+    expect(s?.used).toBe(40);
+    expect(s?.words).toBe('5-hour limit of sam@example.com: 40% used, refills in 2 h');
+  });
+
+  it('is absent when no 5-hour limit was read', () => {
+    const g = usageGlance(
+      [acct('default')],
+      inv([line('default', { next: true, windows: [week(26)] })]),
+      {
+        now: NOW,
+      }
+    );
+    expect(glanceSession(g)).toBeNull();
   });
 });

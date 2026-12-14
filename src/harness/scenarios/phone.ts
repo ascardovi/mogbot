@@ -7,6 +7,7 @@
 import type { Scenario } from '../types';
 import { PHONE_PAIRING_LINK, PHONE_QR } from '../fixtures/phoneQr';
 import { PANEL_FLOW_KEY } from '../../components/phone/PhoneFlow';
+import { PHONE_ROUTE_KEY } from '../../lib/account';
 
 const DNS = 'studio-mac.tail1234.ts.net';
 const MIN = 60_000;
@@ -100,6 +101,8 @@ const LOGIN = { state: 'connected', dnsName: DNS, login: 'julian@example.com' };
 const CODE = {
   companion_pair_start: { link: PHONE_PAIRING_LINK, qr: PHONE_QR, expiresAt: Date.now() + 5 * MIN },
 };
+const TAILSCALE_STEPS = new Set(['phoneMacTailscale', 'phonePhoneTailscale']);
+
 const flowStep = (
   id: string,
   step: string,
@@ -109,7 +112,9 @@ const flowStep = (
   extra: Partial<Scenario> = {}
 ) =>
   phone(id, title, looksRightWhen, status, {
-    storage: at(step),
+    // The Tailscale steps show only on the Tailscale route: through the relay
+    // (the default) they're passed over (onboardingFlow.isPassedOver).
+    storage: TAILSCALE_STEPS.has(step) ? { ...at(step), [PHONE_ROUTE_KEY]: 'tailscale' } : at(step),
     ...extra,
     requires: `[data-phone-flow-step="${extra.requires ?? step}"]`,
     commands: { companion_tailnet_phones: [], ...CODE, ...(extra.commands ?? {}) },
@@ -128,7 +133,22 @@ export const phoneScenarios: Scenario[] = [
     'phoneMacTailscale',
     'Phone — 2. Tailscale on this Mac, done',
     'Back, the bar at 2 of 7, “Turn on Tailscale on this Mac”, one line, a green-ticked “Done. Tailscale is on, signed in as julian@example.com.”, a big Continue and Skip for now.',
-    { tailscale: LOGIN }
+    { tailscale: LOGIN },
+    {
+      // Arrives from Get the app with the check already read, so it holds:
+      // a screen moves on by itself only when its check passes after it arrived.
+      // Steps run before a scenario's command, so they open the panel themselves.
+      storage: { ...at('phoneGetApp'), [PHONE_ROUTE_KEY]: 'tailscale' },
+      command: undefined,
+      openSelector: '.mode-toggle [data-tab-value="agents"]',
+      steps: [
+        { key: 'mod+k' },
+        { fill: '.command-palette-input', value: 'Paired phones' },
+        { click: '.command-palette [role="option"]', text: 'Paired phones' },
+        { wait: 1500 },
+        { click: '.phone-modal button', text: 'I already have the app' },
+      ],
+    }
   ),
   flowStep(
     'phone-install-tailscale',
@@ -374,7 +394,7 @@ export const phoneScenarios: Scenario[] = [
       command: undefined,
       openSelector: '[data-settings-menu-trigger]',
       steps: [
-        { click: '[data-settings-nav="phone"]' },
+        { click: '[role="menuitem"]', text: 'Phone' },
         { click: '.phone-device .phone-device__actions button' },
       ],
       // Read by Settings on the way through.

@@ -83,8 +83,12 @@
   width: 100%;
 }
 
+.mode-toggle-row > .tabs,
 .mode-toggle-row > .tabs__list {
-  flex: 1 1 auto;
+  /* Full width, like Search under it. The Tabs primitive wraps its list in
+     a .tabs div, so the row's child is that wrapper: it must fill, or the
+     pair hugs its labels. */
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -92,11 +96,19 @@
   flex-direction: column;
 }
 
-.mode-toggle-row .side-by-side-toggle {
+/* The split-view button: in the Agents sidebar's top row, the toggle and the
+   bell's size (sidebar.css), one for the window. */
+.workspace-sidebar-top-row .side-by-side-toggle {
   flex: 0 0 auto;
-  height: var(--size-control-medium);
-  min-height: var(--size-control-medium);
-  width: var(--size-control-medium);
+}
+
+/* The collapsed rail stacks the row's buttons; it is one of them. */
+.workspace-sidebar.is-hidden .side-by-side-toggle {
+  width: var(--control-height-standard);
+  min-width: var(--control-height-standard);
+  height: var(--control-height-standard);
+  flex: 0 0 var(--control-height-standard);
+  padding: 0;
 }
 
 /* Terminals only (WorkspaceDock `terminalsOnly`): the preview column stays

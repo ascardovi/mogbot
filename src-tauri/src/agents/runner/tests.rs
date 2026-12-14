@@ -330,7 +330,7 @@ fn an_unbound_agents_command_line_is_unchanged() {
         "sid",
         true,
         "http://x",
-        &prompt,
+        "/s/prompt.md",
         &layout.add_dirs,
     );
     let expected: Vec<String> = [
@@ -354,8 +354,8 @@ fn an_unbound_agents_command_line_is_unchanged() {
         "http://x",
         "--allowedTools",
         "mcp__app",
-        "--append-system-prompt",
-        &prompt,
+        "--append-system-prompt-file",
+        "/s/prompt.md",
         "--add-dir",
         "/u/ShipStudio",
         "--add-dir",
@@ -379,7 +379,6 @@ fn an_unbound_agents_command_line_is_unchanged() {
         *a = crate::preview_isolation::claude_flag();
     }
     // The shell deny rules follow the file-tool ones, in the same list.
-    let mut expected = expected;
     let at = expected
         .iter()
         .position(|a| *a == crate::preview_isolation::claude_flag())
@@ -716,6 +715,10 @@ fn starting_fresh_waits_for_a_card_or_a_delegated_answer() {
             login: None,
             set_aside: None,
             expiry: None,
+            answered_from: None,
+            always_note: None,
+            risk_note: None,
+            always_refused: false,
             from_outside: None,
             front: None,
             settings: None,
@@ -728,6 +731,7 @@ fn starting_fresh_waits_for_a_card_or_a_delegated_answer() {
             skill: None,
             slack_reply: None,
             risk: None,
+            send_from: None,
         });
         store::append_message(&card).unwrap();
         let err = begin_fresh(&a.id).unwrap_err().to_string();

@@ -18,12 +18,13 @@ import {
   draftOf,
   attachmentsOutsideBlocks,
   readBlocks,
+  STEP_IN_RETIRED_LINE,
   type Agent,
   type AgentMessage,
   type ResultRef,
 } from '@shipstudio/companion-protocol';
 import { memo, useEffect, useState, type ReactNode } from 'react';
-import { type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Pressable, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { arriving } from './Arrive';
 import { useRouter } from 'expo-router';
@@ -47,7 +48,7 @@ import {
   fonts,
   iconSize,
   lineHeight,
-  radius,
+  READ_LINE,
   space,
   type,
   PRESSED,
@@ -56,7 +57,12 @@ import { makeStyles, useColors } from '../lib/appearance';
 import { Attachments } from './attachments';
 import { LocalLinks } from './localLinks';
 import { useReveal } from '../lib/reveal';
-import { Markdown } from './Markdown';
+import { BubbleSize, Markdown } from './Markdown';
+import { CheckedReply } from './replyPaths';
+import { useUserBubble } from '../lib/userBubble';
+import { REPLY } from '@shipstudio/companion-protocol';
+import { replyRefFor } from '../lib/reply';
+import { ReplyPill, SwipeReply, useReplyActions } from './Reply';
 import { Blocks } from './blocks/Blocks';
 import { Card, Line, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
@@ -101,7 +107,7 @@ export function SendRise({ rise, children }: { rise: boolean; children: ReactNod
   return <Animated.View entering={rise ? arriving() : undefined}>{children}</Animated.View>;
 }
 
-export const MessageRow = memo(function MessageRow({
+const MessageRowBody = memo(function MessageRowBody({
   message,
   agent,
   queued,
@@ -133,6 +139,9 @@ export const MessageRow = memo(function MessageRow({
 }) {
   const styles = useStyles();
   const colors = useColors();
+  const look = useUserBubble(agent);
+  // Only a screen wider than the cap (a tablet) needs one; a phone's bubble is bound by its column.
+  const wide = useWindowDimensions().width > composer.replyMax + 2 * space.lg;
   const hold = onLongPress && message.text.trim() ? () => onLongPress(message) : undefined;
   const canRevise = useCanRevise();
   const askForChanges = canRevise
@@ -192,16 +201,25 @@ export const MessageRow = memo(function MessageRow({
               delayLongPress={300}
               accessibilityRole="text"
               accessibilityHint={hold ? 'Hold for Copy, Quote and Select text' : undefined}
-              style={({ pressed }) => [styles.userBubble, pressed && styles.held]}
+              style={({ pressed }) => [
+                styles.userBubble,
+                { backgroundColor: look.fill },
+                pressed && styles.held,
+              ]}
             >
               {message.revises && (
-                <View style={[styles.bubbleQuote, { marginBottom: space.xs }]}>
-                  <T variant="small" color={colors.textSecondary} numberOfLines={2}>
+                <View
+                  style={[
+                    styles.bubbleQuote,
+                    { marginBottom: space.xs, borderLeftColor: look.ink },
+                  ]}
+                >
+                  <T variant="small" color={look.ink} numberOfLines={2}>
                     {revisingLabel(message.revises)}
                   </T>
                 </View>
               )}
-              <Bubble text={message.text} />
+              <Bubble text={message.text} ink={look.ink} />
             </Pressable>
           )}
           {!!viaLabel(message.via) && (
@@ -264,9 +282,15 @@ export const MessageRow = memo(function MessageRow({
           ) : (
             // A bubble, as yours is, on the other side: a quieter fill and the
             // small corner toward the agent.
-            <View style={styles.agentBubble}>
-              <Prose id={message.id} text={message.text} />
-            </View>
+            // Paths in it are checked on the Mac: images drawn under it,
+            // missing ones struck through, ones it may not open plain text.
+            <CheckedReply agentId={message.agentId} text={message.text} onError={onError}>
+              <View style={[styles.agentBubble, wide && { maxWidth: composer.replyMax }]}>
+                <BubbleSize.Provider value>
+                  <Prose id={message.id} text={message.text} />
+                </BubbleSize.Provider>
+              </View>
+            </CheckedReply>
           )}
           {!!message.localLinks?.length && (
             <LocalLinks
@@ -342,6 +366,8 @@ export const MessageRow = memo(function MessageRow({
       if (message.approval?.status === 'pending' && draftOf(message.approval)) {
         return <DraftCard message={message} agent={agent} onError={onError} />;
       }
+      // A card from the old agent browser's Step in: one muted line, nothing to answer.
+      if (message.approval?.stepIn) return <Line text={STEP_IN_RETIRED_LINE} />;
       return message.approval ? (
         <ApprovalCard
           message={message}
@@ -418,14 +444,38 @@ export const MessageRow = memo(function MessageRow({
   }
 });
 
+type MessageRowProps = Parameters<typeof MessageRowBody>[0];
+
+/**
+ * A message in the chat. Yours and the agent's can be dragged right to reply
+ * (`SwipeReply`); a reply shows its quote as a pill above the bubble, outside
+ * it. A room, which has no replies, draws the plain row.
+ */
+export const MessageRow = memo(function MessageRow(props: MessageRowProps) {
+  const actions = useReplyActions();
+  const { message, agent } = props;
+  const body = <MessageRowBody {...props} />;
+  const plain = message.kind !== 'user' && message.kind !== 'agent';
+  if (!actions || plain || message.room || message.result) return body;
+  const pill = message.replyTo ? (
+    <ReplyPill to={message.replyTo} mine={message.kind === 'user'} parties={['you', agent.name]} />
+  ) : null;
+  const ref = replyRefFor(message, agent.name);
+  if (!ref) return body;
+  return (
+    <SwipeReply label={REPLY.action} onReply={() => actions.onReply(message.id)} above={pill}>
+      {body}
+    </SwipeReply>
+  );
+});
+
 /** Your words, with any quoted passages set off above them. */
-function Bubble({ text }: { text: string }) {
-  const colors = useColors();
+function Bubble({ text, ink }: { text: string; ink: string }) {
   const styles = useStyles();
   const parts = splitQuotes(text);
   if (parts.length === 1 && parts[0].kind === 'text') {
     return (
-      <T color={colors.textBody} style={styles.bubbleText}>
+      <T color={ink} style={styles.bubbleText}>
         {text}
       </T>
     );
@@ -434,13 +484,13 @@ function Bubble({ text }: { text: string }) {
     <View style={{ gap: space.xs }}>
       {parts.map((p, i) =>
         p.kind === 'quote' ? (
-          <View key={i} style={styles.bubbleQuote}>
-            <T variant="small" color={colors.textSecondary} numberOfLines={4}>
+          <View key={i} style={[styles.bubbleQuote, { borderLeftColor: ink }]}>
+            <T variant="small" color={ink} numberOfLines={4}>
               {p.text}
             </T>
           </View>
         ) : (
-          <T key={i} color={colors.textBody} style={styles.bubbleText}>
+          <T key={i} color={ink} style={styles.bubbleText}>
             {p.text}
           </T>
         )
@@ -750,15 +800,11 @@ function PeerRow({ message }: { message: AgentMessage }) {
             size={iconSize.inline}
             color={colors.textMuted}
           />
-          <T variant="caption" color={colors.textSecondary} style={{ fontFamily: fonts.medium }}>
+          <T variant="label" color={colors.textMuted} style={{ fontFamily: fonts.medium }}>
             {label}
           </T>
         </View>
-        <T
-          variant="small"
-          color={colors.textSecondary}
-          numberOfLines={open || !long ? undefined : 4}
-        >
+        <T variant="small" color={colors.textMuted} numberOfLines={open || !long ? undefined : 4}>
           {message.text}
         </T>
         {long && (
@@ -776,6 +822,8 @@ export function PendingRow({ pending }: { pending: PendingSend }) {
   const colors = useColors();
   const styles = useStyles();
   const macName = useApp((s) => s.credentials?.name) ?? comp.your;
+  const pendingAgent = useApp((s) => s.overview?.agents.find((a) => a.id === pending.agentId));
+  const look = useUserBubble(pendingAgent);
   const dim = pending.failed || pending.waiting || pending.tidying;
   const slow = useSlow(pending.ts);
   return (
@@ -789,9 +837,12 @@ export function PendingRow({ pending }: { pending: PendingSend }) {
           />
         </View>
       )}
+      {!!pending.replyTo && !!pending.text && (
+        <ReplyPill to={pending.replyTo} mine parties={['you', pendingAgent?.name ?? '']} />
+      )}
       {!!pending.text && (
-        <View style={[styles.userBubble, dim && { opacity: 0.6 }]}>
-          <Bubble text={pending.text} />
+        <View style={[styles.userBubble, { backgroundColor: look.fill }, dim && { opacity: 0.6 }]}>
+          <Bubble text={pending.text} ink={look.ink} />
         </View>
       )}
       {pending.refused && !!pending.reason && (
@@ -914,12 +965,15 @@ export function WorkingRow({
   agent,
   onError,
   bare,
+  needsOk,
 }: {
   label: string;
   agent?: Agent;
   onError?: (text: string) => void;
   /** Under a speaker's name in a room: no second key cap. */
   bare?: boolean;
+  /** Waiting on a card of this chat: "Needs your OK on N" with a real Review, no status. */
+  needsOk?: { onReview: () => void };
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -927,6 +981,24 @@ export function WorkingRow({
   const live = label ? liveCallShown(work, agent?.status.activity) : undefined;
   const ticking = !!label && (work != null || live != null);
   const now = useClock(ticking);
+  if (needsOk && agent) {
+    return (
+      <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
+        <View style={styles.needsOkRow} testID="needs-ok-row">
+          <AgentKey id={agent.id} name={agent.name} color={agent.color} size={keySize.sm} />
+          <T
+            variant="small"
+            color={colors.textSecondary}
+            numberOfLines={1}
+            style={styles.needsOkText}
+          >
+            {label}
+          </T>
+          <Button title="Review" variant="outline" size="compact" onPress={needsOk.onReview} />
+        </View>
+      </Animated.View>
+    );
+  }
   return (
     <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
       {agent && label ? (
@@ -963,17 +1035,19 @@ const useStyles = makeStyles((colors) => ({
   // stays 18 however many lines, and never wider than 80% of the column.
   userBubble: {
     maxWidth: '80%',
-    backgroundColor: colors.surfaceBubble,
+    backgroundColor: colors.surfaceBubbleUser,
     borderRadius: composer.corner,
-    paddingHorizontal: space.md + space['2xs'],
-    paddingVertical: space.sm + space['2xs'],
+    borderBottomRightRadius: composer.tail,
+    paddingHorizontal: composer.replyPadH,
+    paddingVertical: composer.replyPadV,
   },
-  bubbleText: { fontSize: type.read, lineHeight: lineHeight(type.read, 1.4) },
-  held: { backgroundColor: colors.surfaceControlHover },
+  // Both bubbles are the reading size (17) on the reading line.
+  bubbleText: { fontSize: type.bubble, lineHeight: lineHeight(type.bubble, READ_LINE) },
+  held: { opacity: 0.85 },
   heldProse: { opacity: 0.7 },
   bubbleQuote: {
     borderLeftWidth: 2,
-    borderLeftColor: colors.textMuted,
+    borderLeftColor: 'transparent',
     paddingLeft: space.sm,
   },
   meta: { marginRight: space.xs },
@@ -988,26 +1062,33 @@ const useStyles = makeStyles((colors) => ({
   agentRow: { gap: space.sm },
   agentBubble: {
     alignSelf: 'flex-start',
-    maxWidth: '92%',
-    // Filled like yours, no border (the hi-fi): the small corner is on this side.
-    backgroundColor: colors.surfaceBubble,
+    // A percentage, never a pixel width alone: a wide table or code line inside would grow a
+    // bubble capped only in points past the screen, and a table measuring its own bubble never stacks.
+    maxWidth: '100%',
+    // 4% of the reading ink over the page in dark, 6% in light.
+    backgroundColor: colors.surfaceBubbleAgent,
     borderRadius: composer.corner,
-    borderBottomLeftRadius: radius.sm,
-    paddingHorizontal: space.md + space['2xs'],
-    paddingVertical: space.sm + space['2xs'],
+    borderBottomLeftRadius: composer.tail,
+    paddingHorizontal: composer.replyPadH,
+    paddingVertical: composer.replyPadV,
   },
+
   count: { fontVariant: ['tabular-nums'] },
   stats: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.md },
   peer: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  peerBody: {
-    flex: 1,
-    gap: space['2xs'],
-    paddingLeft: space.sm,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.borderDefault,
-  },
+  // A system line, not a message: no fill, no rule, the muted ink.
+  peerBody: { flex: 1, gap: space['2xs'] },
   peerHead: { flexDirection: 'row', alignItems: 'center', gap: space.tight },
-  working: { paddingVertical: space.xs },
+  working: { paddingVertical: space['2xs'] },
+  // Waiting on you: the key, the words, a real Review; the button wraps under the words when narrow.
+  needsOkRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 40,
+  },
+  needsOkText: { flexShrink: 1 },
   workingRow: {
     flexDirection: 'row',
     alignItems: 'center',

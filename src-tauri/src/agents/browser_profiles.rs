@@ -597,6 +597,10 @@ pub async fn bring_to_front(
         login: None,
         set_aside: None,
         expiry: None,
+        answered_from: None,
+        always_note: None,
+        risk_note: None,
+        always_refused: false,
         from_outside: None,
         front: Some(front),
         settings: None,
@@ -610,6 +614,7 @@ pub async fn bring_to_front(
         slack_reply: None,
         // Check again only looks again.
         risk: Some(store::Risk::Low),
+        send_from: None,
     });
     super::runner::record_own(app, card).map_err(|e| e.to_string())?;
     store::refresh_pending(&agent.id);

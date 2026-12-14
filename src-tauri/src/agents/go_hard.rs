@@ -5,7 +5,7 @@
 //! the opposite of `autoallow`'s: not "can this be vouched for?" but "is this
 //! on the list of things that act as the user, outside this Mac, or on the
 //! Mac itself?". Anything not on the list runs: local git, builds, installs,
-//! dev servers, backgrounding, `pkill`, copying `.env` files between the
+//! dev servers, backgrounding, copying `.env` files between the
 //! user's projects, network reads, localhost requests, file work in the home.
 //!
 //! **Still asks** ([`asks`]):
@@ -21,6 +21,8 @@
 //! - Stripe in live mode, except reads
 //! - `curl`/`wget`/`http` that write (a write method, or a body) to a host
 //!   other than this Mac
+//! - `pkill`, `killall` and `pgrep … | xargs kill`: other agents' engines match
+//!   by name or command line; kill by port or PID instead
 //! - `sudo`/`su`/`doas`; `rm -r` outside the user's projects, the agents'
 //!   homes and temporary folders (and always of the home, `~/Library`, `/`)
 //! - writes to `~/.ssh`, shell profiles, launch agents, credential stores, the
@@ -76,6 +78,19 @@ use super::paths::{self, name_is, same, under, Anchor};
 /// outside text.
 pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim();
+    // PowerShell escapes with a backtick, never `\`: read its `\` as the
+    // path separator it is, so `Microsoft.PowerShell.Management\Remove-Item`
+    // and `C:\Users\…` keep their names (CTO, 3 Dec).
+    let ps_command = (tool == "PowerShell").then(|| powershell_text(field("command")));
+    let command = ps_command.as_deref().unwrap_or_else(|| field("command"));
+    // Sending data to a host this turn hasn't sent to yet asks once
+    // (`data_out`); "Unleashed" sends what the user asked for.
+    if !ctx.full_send
+        && matches!(tool, "Bash" | "PowerShell" | "Monitor")
+        && !super::data_out::new_hosts(command, &ctx.data_hosts).is_empty()
+    {
+        return true;
+    }
     match tool {
         "Bash" => command_asks(field("command"), ctx, outside),
         "Write" | "Edit" | "MultiEdit" => write_asks(field("file_path"), ctx, outside),
@@ -105,9 +120,55 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
         t if super::autoallow::artifact_read(t, input) == Some(false) => {
             !ctx.full_send || field("action") == "delete"
         }
-        // Claude Code's and Codex's own tools (web search, todo lists, tasks).
-        _ => false,
+        t if super::autoallow::artifact_read(t, input) == Some(true) => false,
+        // Claude Code's PowerShell tool (Windows): the shell's rules, which
+        // read PowerShell's cmdlets too (`powershell_asks`).
+        "PowerShell" => {
+            powershell_computed_call(command)
+                || command_asks(&powershell_without_property_reads(command), ctx, outside)
+        }
+        // Claude Code's Monitor runs a shell command in the background.
+        "Monitor" => command_asks(field("command"), ctx, outside),
+        // The engines' own tools that only work inside the turn (todo lists,
+        // tasks, plans, loading a skill) run. Any other tool name asks: a tool
+        // this list has never heard of (Claude Code's PowerShell was one) is
+        // never let through unread.
+        t => !known_local_tool(t),
     }
+}
+
+/// The engines' own tools that act only inside the turn or on this Mac's
+/// own scheduling: no shell, no files outside the turn, nothing sent.
+const LOCAL_TOOLS: &[&str] = &[
+    "TodoWrite",
+    "TodoRead",
+    "Task",
+    "Agent",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskUpdate",
+    "TaskStop",
+    "TaskOutput",
+    "Skill",
+    "SlashCommand",
+    "ExitPlanMode",
+    "EnterPlanMode",
+    "AskUserQuestion",
+    "ToolSearch",
+    "BashOutput",
+    "KillShell",
+    "KillBash",
+    "NotebookRead",
+    "ListMcpResourcesTool",
+    "ReadMcpResourceTool",
+    "view_image",
+    "update_plan",
+];
+
+/// Whether `tool` is one of the engines' own in-turn tools ([`LOCAL_TOOLS`]).
+pub fn known_local_tool(tool: &str) -> bool {
+    LOCAL_TOOLS.contains(&tool)
 }
 
 /// The one thing "Unleashed" still asks for: spending or moving money.
@@ -118,11 +179,42 @@ pub fn asks(tool: &str, input: &Value, ctx: &Ctx, outside: bool) -> bool {
 pub fn spends(tool: &str, input: &Value) -> bool {
     let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     match tool {
-        "Bash" => command_spends(field("command")),
+        "Bash" | "Monitor" => command_spends(field("command")),
+        "PowerShell" => command_spends(field("command")) || powershell_spends(field("command")),
         t if t.starts_with(super::browser_gate::SERVER) => false,
         t if t.starts_with("mcp__") => connector_spends(t),
         _ => false,
     }
+}
+
+/// What "Unleashed" asks: spending money ([`spends`]), and a tool name
+/// nothing here knows, failing closed as "Go hard" does ([`asks`]).
+pub fn full_send_asks(tool: &str, input: &Value) -> bool {
+    spends(tool, input) || unknown_tool(tool, input)
+}
+
+/// A tool none of the rules here reads: not the shells, files, web,
+/// connectors, the browser, artifacts or the engines' in-turn tools.
+pub fn unknown_tool(tool: &str, input: &Value) -> bool {
+    !(matches!(
+        tool,
+        "Bash"
+            | "PowerShell"
+            | "Monitor"
+            | "Read"
+            | "Write"
+            | "Edit"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "Glob"
+            | "Grep"
+            | "LS"
+            | "WebFetch"
+            | "WebSearch"
+            | "web_search"
+    ) || tool.starts_with("mcp__")
+        || super::autoallow::artifact_read(tool, input).is_some()
+        || known_local_tool(tool))
 }
 
 const MONEY_TOOL_WORDS: &[&str] = &[
@@ -341,8 +433,16 @@ fn protected(p: &Path, ctx: &Ctx, outside: bool) -> bool {
         "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup",
         "Documents/PowerShell",
         "Documents/WindowsPowerShell",
+        // Git's and ssh's own settings run programs later (an alias, a
+        // hook path, ProxyCommand) (CTO round 5, 3 Dec).
+        ".gitconfig",
+        ".config/git",
+        ".ssh/config",
     ];
     if credential_store(p, ctx) || PROFILES.iter().any(|s| under(p, &ctx.home.join(s))) {
+        return true;
+    }
+    if git_runs(p) {
         return true;
     }
     if own_files(p, ctx, outside) {
@@ -350,6 +450,19 @@ fn protected(p: &Path, ctx: &Ctx, outside: bool) -> bool {
     }
     // Outside the home and temporary folders: the computer's own files.
     !under(p, &ctx.home) && !in_temp(p) && !p.starts_with("/dev")
+}
+
+/// Any repository's hooks and config, a project's own included: git runs
+/// them on the next commit or fetch (CTO round 5, 3 Dec). Read from the
+/// path as written too, so a relative `.git/hooks/x` counts wherever it is.
+fn git_runs(p: &Path) -> bool {
+    let parts: Vec<String> = p
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    parts
+        .windows(2)
+        .any(|w| w[0] == ".git" && (w[1] == "hooks" || w[1] == "config"))
 }
 
 /// [`protected`], less "outside the home": what a path only guessed at
@@ -1192,15 +1305,23 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     // `ssh box "$CMD"`): its data may be parsed as commands after all.
     let to_shell = text == Text::Shell && out[start..].iter().any(|w| hands_to_shell(w));
     let data_text = if to_shell { Text::Shell } else { Text::Data };
+    // GNU parallel's replacement strings (`{.}`, `{/}`, `{#}`) are one word
+    // to a shell (no space after `{`), never a group running `.` (CTO
+    // round 4, 3 Dec: `parallel 'convert {} {.}.jpg'` asked).
+    let words_only = |n: &str| {
+        ["{/.}", "{//}", "{.}", "{/}", "{#}", "{%}"]
+            .iter()
+            .fold(n.to_string(), |t, r| t.replace(r, "{}"))
+    };
     if depth < 3 {
         for n in nested {
             if n.chars().any(char::is_whitespace) {
-                lex_into(&n, out, depth + 1, Text::Shell);
+                lex_into(&words_only(&n), out, depth + 1, Text::Shell);
             }
         }
         for n in data {
             if n.chars().any(char::is_whitespace) {
-                lex_into(&n, out, depth + 1, data_text);
+                lex_into(&words_only(&n), out, depth + 1, data_text);
             }
         }
     }
@@ -1276,6 +1397,784 @@ fn command_asks(command: &str, ctx: &Ctx, outside: bool) -> bool {
     command_asks_at(command, ctx, outside, 0)
 }
 
+/// Programs that act on the paths they're given: through `xargs` those
+/// paths come from stdin, so the call asks.
+const XARGS_ASKS: &[&str] = &[
+    "rm", "rmdir", "unlink", "shred", "srm", "trash", "mv", "cp", "ln", "chmod", "chown",
+    "chflags", "dd", "tee", "truncate", "xattr", "curl", "wget", "scp", "rsync", "sftp",
+];
+
+/// Shells and interpreters: reading code from a pipe or a here-string
+/// (`… | base64 -d | bash`, `python3 - <<< "$x"`) runs code no rule saw.
+const CODE_READERS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "csh",
+    "tcsh",
+    "python",
+    "python2",
+    "python3",
+    "node",
+    "deno",
+    "bun",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "pwsh",
+    "powershell",
+];
+
+/// The shell or interpreter `words` runs, by its plain name (`python3.12`
+/// is `python`, `busybox sh` and `$SHELL` are shells), and its arguments.
+fn code_reader<'a, 'b>(words: &'a [&'b str]) -> Option<(String, &'a [&'b str])> {
+    let mut rest = unwrapped(words);
+    if rest
+        .first()
+        .is_some_and(|p| without_exe(base(p)).eq_ignore_ascii_case("busybox"))
+    {
+        rest = &rest[1..];
+    }
+    let (&prog, args) = rest.split_first()?;
+    if matches!(prog, "$SHELL" | "${SHELL}" | "\"$SHELL\"") {
+        return Some(("sh".to_string(), args));
+    }
+    let name = without_exe(base(prog)).to_ascii_lowercase();
+    let name = name
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+        .to_string();
+    CODE_READERS
+        .contains(&name.as_str())
+        .then_some((name, args))
+}
+
+/// Whether a shell or interpreter in `words` takes its code from stdin:
+/// no script and no code flag (`-c`, `-e`, `-m`), or `-`/`-s`.
+fn reads_code_from_stdin(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let Some((name, args)) = code_reader(&w) else {
+        return false;
+    };
+    let name = name.as_str();
+    // The short flag that hands it code on the line instead.
+    let code_letters: &[char] = match name {
+        "python" => &['c', 'm'],
+        "node" | "deno" | "bun" => &['e', 'p'],
+        "perl" => &['e', 'E'],
+        "ruby" | "lua" => &['e'],
+        "php" => &['r'],
+        "pwsh" | "powershell" => &['c'],
+        _ => &['c'],
+    };
+    // Options whose value is the next word (`bash -o pipefail`, `python3
+    // -W ignore`): the value isn't a script.
+    let valued: &[&str] = match name {
+        "python" => &["-W", "-X", "-Q"],
+        "sh" | "bash" | "zsh" | "dash" | "ksh" => &["-o", "-O", "+o", "+O"],
+        "node" | "deno" | "bun" => &["-r", "--require", "--import", "--loader"],
+        "perl" | "ruby" => &["-I"],
+        _ => &[],
+    };
+    let mut skip = false;
+    for &a in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if valued.contains(&a) {
+            skip = true;
+            continue;
+        }
+        // The script is stdin by another name.
+        if matches!(
+            a,
+            "-" | "-s" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0"
+        ) {
+            return true;
+        }
+        // Redirects aren't the script (`bash < x.sh` is judged by its file).
+        if a.starts_with('<') || a.starts_with('>') {
+            return a == "<<<";
+        }
+        let lower = a.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "--eval" | "--print" | "-command" | "-file" | "-encodedcommand"
+        ) {
+            return false;
+        }
+        if let Some(cluster) = a.strip_prefix('-').filter(|c| !c.starts_with('-')) {
+            if cluster.chars().all(|c| c.is_ascii_alphabetic())
+                && cluster.chars().any(|c| code_letters.contains(&c))
+            {
+                return false;
+            }
+            continue;
+        }
+        if a.starts_with("--") || a.starts_with('+') {
+            continue;
+        }
+        // A script by name (`bash x.sh`, `deno run x.ts`).
+        return false;
+    }
+    true
+}
+
+/// A shell or interpreter on the right of a pipe, or fed a here-string,
+/// that reads its code from there.
+fn pipes_code_in(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut i = 0;
+    let mut quote: Option<char> = None;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '\\' => {
+                cur.push(c);
+                i += 1;
+            }
+            None if c == '|' && chars.get(i + 1) == Some(&'|') => {
+                cur.push_str("||");
+                i += 2;
+                continue;
+            }
+            None if c == '|' => {
+                parts.push(std::mem::take(&mut cur));
+                i += 1;
+                if chars.get(i) == Some(&'&') {
+                    i += 1;
+                }
+                continue;
+            }
+            None => {}
+        }
+        if let Some(&ch) = chars.get(i) {
+            cur.push(ch);
+        }
+        i += 1;
+    }
+    parts.push(cur);
+    // Functions the line defines (`f(){ bash; }`): piping into one is
+    // piping into whatever it runs.
+    let functions = defined_functions(command);
+    let piped = parts.iter().enumerate().skip(1).any(|(n, seg)| {
+        // A script downloaded straight into the shell (`curl -fsSL
+        // https://… | sh`) is an installer fetched by name, judged as one:
+        // it asks after outside text (`installs`), like a new package.
+        let from = parts[n - 1]
+            .rsplit(['\n', ';', '&'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(['(', '{', ' ', '\t']);
+        let fetched = n == 1
+            && commands(from).len() == 1
+            && commands(from).first().is_some_and(|w| {
+                let w: Vec<&str> = w.iter().map(String::as_str).collect();
+                unwrapped(&w)
+                    .first()
+                    .is_some_and(|p| matches!(base(p), "curl" | "wget"))
+            });
+        if fetched {
+            return false;
+        }
+        // The first command of what the pipe feeds.
+        let first = seg
+            .split(['\n', ';', '&'])
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(['(', '{', ' ', '\t']);
+        commands(first).first().is_some_and(|w| {
+            reads_code_from_stdin(w)
+                || sources_stdin(w)
+                || w.first().is_some_and(|p| functions.iter().any(|f| f == p))
+        })
+    });
+    piped
+        || commands(command).iter().any(|w| {
+            // `source /dev/stdin <<< "$(…)"` runs the here-string as `bash
+            // <<<` does: any `source` or `.` fed one is judged the same.
+            w.iter().any(|x| x == "<<<")
+                && (reads_code_from_stdin(w) || {
+                    let v: Vec<&str> = w.iter().map(String::as_str).collect();
+                    unwrapped(&v)
+                        .first()
+                        .is_some_and(|p| matches!(base(p), "source" | "."))
+                })
+        })
+}
+
+/// `source /dev/stdin` (or `.`, `/dev/fd/0`, `-`): on the right of a pipe it
+/// runs what the pipe carries, as `| bash` does (CTO round 6, 3 Dec: `echo
+/// … | base64 -d | source /dev/stdin` ran).
+fn sources_stdin(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    let Some((p, args)) = rest.split_first() else {
+        return false;
+    };
+    matches!(base(p), "source" | ".")
+        && args
+            .iter()
+            .find(|a| !a.starts_with('-') || **a == "-")
+            .is_some_and(|a| matches!(*a, "-" | "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0"))
+}
+
+/// Names of the shell functions a line defines (`f(){ …; }`, `function f
+/// { …; }`).
+fn defined_functions(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for seg in command.split(['\n', ';', '&', '|']) {
+        let seg = seg.trim();
+        let seg = seg.strip_prefix("function ").map_or(seg, str::trim);
+        let name: String = seg
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        let after = seg[name.len()..].trim_start();
+        let defines = after.starts_with("()")
+            || (command.contains(&format!("function {name}")) && after.starts_with('{'));
+        if defines && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Process substitution that runs code no rule saw: a shell, interpreter
+/// or `source` reading `<(…)` (`bash <(curl …)`, `source <(…)`, `bash <
+/// <(…)`), or output sent to one in `>(…)` (`tee >(bash)`).
+fn substituted_code(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut seg_start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if matches!(c, ';' | '&' | '|' | '\n') => seg_start = i + 1,
+            None if (c == '<' || c == '>') && chars.get(i + 1) == Some(&'(') => {
+                if c == '>' {
+                    let end = paren_end(&chars, i + 1).clamp(i + 2, chars.len());
+                    let inner: String = chars[i + 2..end].iter().collect();
+                    if commands(&inner)
+                        .first()
+                        .is_some_and(|w| reads_code_from_stdin(w))
+                    {
+                        return true;
+                    }
+                } else {
+                    let before: String = chars[seg_start..i].iter().collect();
+                    let first = commands(before.trim_start_matches(['(', '{', ' ', '\t']));
+                    if let Some(w) = first.first() {
+                        let w: Vec<&str> = w.iter().map(String::as_str).collect();
+                        let rest = unwrapped(&w);
+                        if rest
+                            .first()
+                            .is_some_and(|p| matches!(base(p), "source" | "."))
+                            || code_reader(&w).is_some()
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A here-document fed to a shell or interpreter whose delimiter isn't
+/// quoted, so `$(…)` in its body runs first and makes the code (`bash
+/// <<EOF` / `$(echo … | base64 -d)` / `EOF`). A quoted delimiter (`<<'PY'`)
+/// keeps the body as written, and that body is checked as a script.
+fn heredoc_made_code(command: &str) -> bool {
+    let lines: Vec<&str> = command.split('\n').collect();
+    for (n, line) in lines.iter().enumerate() {
+        let Some(at) = line.find("<<") else {
+            continue;
+        };
+        if line[at..].starts_with("<<<") {
+            continue;
+        }
+        let after = line[at + 2..].trim_start_matches('-').trim_start();
+        if after.starts_with(['\'', '"', '\\']) {
+            continue;
+        }
+        let delim: String = after
+            .chars()
+            .take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '&' | '|' | '<' | '>' | ')'))
+            .collect();
+        if delim.is_empty() {
+            continue;
+        }
+        let reader = commands(&line[..at]).first().is_some_and(|w| {
+            let w: Vec<&str> = w.iter().map(String::as_str).collect();
+            code_reader(&w).is_some()
+                || unwrapped(&w)
+                    .first()
+                    .is_some_and(|p| matches!(base(p), "source" | "."))
+        });
+        if !reader {
+            continue;
+        }
+        let body = lines[n + 1..]
+            .iter()
+            .take_while(|l| l.trim() != delim)
+            .any(|l| l.contains("$(") || l.contains('`'));
+        if body {
+            return true;
+        }
+    }
+    false
+}
+
+/// The words of a line as the shell splits them, quotes kept as one word
+/// (their text), split at `;`, `&`, `|`, newlines and parentheses. Only
+/// for reading a command's shape; [`commands`] is the full reading.
+fn plain_segments(command: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => word.push(c),
+            None => match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    started = true;
+                }
+                ' ' | '\t' => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                ';' | '&' | '|' | '\n' | '(' | ')' => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                    if !words.is_empty() {
+                        out.push(std::mem::take(&mut words));
+                    }
+                }
+                _ => {
+                    word.push(c);
+                    started = true;
+                }
+            },
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    if !words.is_empty() {
+        out.push(words);
+    }
+    out
+}
+
+/// `xargs` or GNU `parallel` handing paths it reads (from stdin or after
+/// `:::`) to a program that deletes, moves or sends them: `xargs -I{} mv
+/// {} /tmp/x`, `xargs find -delete`, `xargs -I % bash -c 'rm -rf %'`,
+/// `parallel rm -rf ::: ~/x`. Read from the line's own words, since the
+/// lexer splits `{}`.
+fn xargs_hands_paths(command: &str) -> bool {
+    for seg in plain_segments(command) {
+        let Some(at) = seg
+            .iter()
+            .position(|w| matches!(without_exe(base(w)), "xargs" | "parallel"))
+        else {
+            continue;
+        };
+        let xargs = without_exe(base(&seg[at])) == "xargs";
+        let valued: &[&str] = if xargs {
+            &[
+                "-I",
+                "-n",
+                "-P",
+                "-L",
+                "-d",
+                "-s",
+                "-E",
+                "-a",
+                "--arg-file",
+                "--delimiter",
+                "--max-args",
+                "--max-procs",
+            ]
+        } else {
+            &[
+                "-j",
+                "--jobs",
+                "-N",
+                "-n",
+                "-I",
+                "-S",
+                "--sshlogin",
+                "-d",
+                "--colsep",
+                "--delay",
+                "--timeout",
+                "-a",
+                "--arg-file",
+                "--joblog",
+                "--results",
+            ]
+        };
+        let mut rest = &seg[at + 1..];
+        while let Some(o) = rest.first().filter(|w| w.starts_with('-')) {
+            let takes = valued.contains(&o.as_str());
+            rest = rest.get(if takes { 2 } else { 1 }..).unwrap_or(&[]);
+        }
+        // Wrappers between (`xargs sudo rm`, `xargs env rm`).
+        let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+        // GNU `parallel` reads a quoted command as shell text (`parallel
+        // -j4 'rm -rf {}'`): read it the same way (CTO round 3, 3 Dec).
+        if words
+            .first()
+            .is_some_and(|w| w.contains(char::is_whitespace))
+            && xargs_hands_paths(&format!("xargs {}", words.join(" ")))
+        {
+            return true;
+        }
+        let mut run = unwrapped(&words);
+        if run.first().is_some_and(|p| base(p) == "sudo") {
+            run = &run[1..];
+            while run.first().is_some_and(|w| w.starts_with('-')) {
+                run = &run[1..];
+            }
+        }
+        let Some((&prog, args)) = run.split_first() else {
+            continue;
+        };
+        let prog = without_exe(base(prog));
+        if XARGS_ASKS.contains(&prog) {
+            return true;
+        }
+        if prog == "find"
+            && args
+                .iter()
+                .any(|a| matches!(*a, "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir"))
+        {
+            return true;
+        }
+        // A shell given code with the path in it: what that code runs.
+        if matches!(prog, "sh" | "bash" | "zsh" | "dash" | "ksh" | "busybox")
+            && args.iter().any(|a| {
+                a.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+                    .any(|w| XARGS_ASKS.contains(&without_exe(base(w))) || w == "find")
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The text a line hands to a shell to run (`bash -c '…'`, `sh -c "…"`,
+/// `eval '…'`), as that shell will read it.
+fn shell_bodies(command: &str) -> Vec<String> {
+    shell_bodies_by_runner(command)
+        .into_iter()
+        .map(|(_, b)| b)
+        .collect()
+}
+
+/// [`shell_bodies`], each with the program that runs it (`bash`, `eval`).
+fn shell_bodies_by_runner(command: &str) -> Vec<(String, String)> {
+    const RUNNERS: &[&str] = &[
+        "sh", "bash", "zsh", "dash", "ksh", "fish", "busybox", "eval",
+    ];
+    let chars: Vec<char> = command.chars().collect();
+    let mut out = Vec::new();
+    let mut seg_start = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if matches!(c, ';' | '&' | '|' | '\n' | '(' | ')') {
+            seg_start = i + 1;
+        }
+        if c == '\'' || c == '"' {
+            let end = quote_end(&chars, i).min(chars.len());
+            let before: String = chars[seg_start..i].iter().collect();
+            let runner = before.split_whitespace().find_map(|w| {
+                let w = w.trim_matches(['\'', '"']);
+                if matches!(w, "$SHELL" | "${SHELL}") {
+                    return Some("sh".to_string());
+                }
+                let name = without_exe(base(w));
+                RUNNERS.contains(&name).then(|| name.to_string())
+            });
+            if let Some(runner) = runner {
+                let inner: String = chars[i + 1..end].iter().collect();
+                out.push((
+                    runner,
+                    if c == '"' {
+                        unescape_double(&inner)
+                    } else {
+                        inner
+                    },
+                ));
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether the line runs a file it wrote earlier through a redirect from a
+/// program's output (`… > x.sh && bash x.sh`), whose text isn't on the
+/// line. A script written from text on the line (`written_scripts`) is
+/// checked as a script instead.
+fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String, String>) -> bool {
+    let key = |t: &str| t.trim_start_matches("./").to_string();
+    let mut made: Vec<String> = Vec::new();
+    for words in commands(command) {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = unwrapped(&w);
+        if let Some((&prog, args)) = rest.split_first() {
+            let ran = |t: &str| made.contains(&key(t));
+            let reader = code_reader(&w).is_some() || matches!(base(prog), "source" | ".");
+            if ran(prog) || (reader && args.iter().any(|a| ran(a))) {
+                return true;
+            }
+        }
+        for pair in w.windows(2) {
+            let op =
+                pair[0].starts_with('>') && pair[0].chars().all(|c| matches!(c, '>' | '&' | '|'));
+            let target = key(pair[1]);
+            if op && !written.contains_key(&target) && !made.contains(&target) {
+                made.push(target);
+            }
+        }
+    }
+    false
+}
+
+/// Checks on a line's text as written, before it is split into commands:
+/// for the line, and for any text it hands a shell, nested.
+fn text_asks(command: &str, depth: u8) -> bool {
+    if sets_word_split(command)
+        || brace_program(command)
+        || pipes_code_in(command)
+        || substituted_code(command)
+        || heredoc_made_code(command)
+        || xargs_hands_paths(command)
+        || shell_runs_output(command)
+    {
+        return true;
+    }
+    depth < MAX_SCRIPT_DEPTH
+        && shell_bodies(command).iter().any(|b| {
+            // A body with no space is never split into commands by the
+            // lexer (`bash -c 'rm${IFS}-rf${IFS}~/x'`): read its program here.
+            plain_segments(b).iter().any(|seg| {
+                let words: Vec<&str> = seg.iter().map(String::as_str).collect();
+                unwrapped(&words)
+                    .first()
+                    .is_some_and(|p| joined_dollar(p) || hidden_program(p))
+            }) || text_asks(b, depth + 1)
+        })
+}
+
+/// Every command substitution in shell text, as the text inside it
+/// (`$(…)`, `` `…` ``, wherever it sits; not `$((…))`, which is arithmetic,
+/// nor anything in single quotes, which the shell leaves as written).
+fn body_substitutions(body: &str) -> Vec<String> {
+    let chars: Vec<char> = body.chars().collect();
+    let mut out = Vec::new();
+    let mut in_double = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if c == '"' {
+            in_double = !in_double;
+        } else if c == '\'' && !in_double {
+            i = quote_end(&chars, i) + 1;
+            continue;
+        } else if c == '$' && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) != Some(&'(') {
+            let mut depth = 0usize;
+            let mut j = i + 1;
+            while j < chars.len() {
+                match chars[j] {
+                    '\\' => j += 1,
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            out.push(chars[i + 2..j.min(chars.len())].iter().collect());
+            i = j + 1;
+            continue;
+        } else if c == '`' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != '`' {
+                if chars[j] == '\\' {
+                    j += 1;
+                }
+                j += 1;
+            }
+            out.push(chars[i + 1..j.min(chars.len())].iter().collect());
+            i = j + 1;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A substitution's text is one plain command: no second statement, pipe,
+/// redirect or substitution inside it.
+fn plain_substitution(inner: &str) -> bool {
+    !inner.contains([';', '|', '&', '`', '\n', '<', '>']) && !inner.contains("$(")
+}
+
+/// The program a substitution runs and its words (`brew shellenv` →
+/// `brew`, `["shellenv"]`).
+fn substitution_program(inner: &str) -> (String, Vec<String>) {
+    let words: Vec<&str> = inner.split_whitespace().collect();
+    let run = unwrapped(&words);
+    let prog = run
+        .first()
+        .map(|p| without_exe(base(p)).to_string())
+        .unwrap_or_default();
+    let args = run.iter().skip(1).map(|w| w.to_string()).collect();
+    (prog, args)
+}
+
+/// Read-only commands whose output says where or who or when (`$(pwd)`,
+/// `$(git rev-parse --show-toplevel)`): fine inside text a shell runs.
+fn info_substitution(prog: &str, args: &[String]) -> bool {
+    const INFO: &[&str] = &[
+        "date", "pwd", "whoami", "id", "uname", "hostname", "basename", "dirname", "nproc",
+        "which", "arch", "sw_vers", "getconf", "logname", "tty",
+    ];
+    INFO.contains(&prog)
+        || (prog == "git"
+            && (args.first().is_some_and(|a| a == "rev-parse")
+                || (args.first().is_some_and(|a| a == "branch")
+                    && args.iter().any(|a| a == "--show-current"))))
+}
+
+/// Tools whose output is the shell setup they're asked for (`eval
+/// "$(brew shellenv)"`): everyday lines, read as before when the whole
+/// `eval` is that one plain substitution (CTO round 4, 3 Dec).
+const SHELL_SETUP: &[&str] = &[
+    "brew",
+    "ssh-agent",
+    "pyenv",
+    "rbenv",
+    "nodenv",
+    "goenv",
+    "fnm",
+    "direnv",
+    "zoxide",
+    "starship",
+    "mise",
+    "rtx",
+    "conda",
+    "opam",
+    "luarocks",
+    "gpg-agent",
+    "keychain",
+    "thefuck",
+    "jenv",
+    "asdf",
+    "atuin",
+    "dircolors",
+    "nvm",
+    "volta",
+];
+
+/// `eval` of a setup tool's output: the whole body is one plain
+/// substitution of a [`SHELL_SETUP`] tool (`gh` only for `completion`,
+/// `op` only for `signin`: their other output is any text).
+fn eval_setup(body: &str, subs: &[String]) -> bool {
+    let [inner] = subs else {
+        return false;
+    };
+    let whole = body.trim();
+    if whole != format!("$({inner})") && whole != format!("`{inner}`") {
+        return false;
+    }
+    let (prog, args) = substitution_program(inner);
+    plain_substitution(inner)
+        && (SHELL_SETUP.contains(&prog.as_str())
+            || (prog == "gh" && args.first().is_some_and(|a| a == "completion"))
+            || (prog == "op" && args.first().is_some_and(|a| a == "signin")))
+}
+
+/// A shell handed the output of a command to run as code: any `$(…)` or
+/// backtick in text given to `bash -c` or `eval`, wherever it sits (`{
+/// $(…); }`, `exec $(…)`, `x=$(…); $x`), since what runs is text the line
+/// never shows (CTO rounds 3 and 4, 3 Dec). Asks unless it is a plain
+/// read-only info command ([`info_substitution`]), a plain download, which
+/// keeps `curl | sh`'s rule (CTO ruling, 3 Dec: it runs, and asks after
+/// outside text, `command_asks_at`), or a whole-body `eval` of a shell
+/// setup tool ([`eval_setup`]).
+fn shell_runs_output(command: &str) -> bool {
+    shell_bodies_by_runner(command)
+        .iter()
+        .any(|(runner, body)| {
+            let subs = body_substitutions(body);
+            if runner == "eval" && eval_setup(body, &subs) {
+                return false;
+            }
+            subs.iter().any(|inner| {
+                let (prog, args) = substitution_program(inner);
+                !(plain_substitution(inner)
+                    && (info_substitution(&prog, &args)
+                        || matches!(prog.as_str(), "curl" | "wget")))
+            })
+        })
+}
+
+/// Whether a shell is handed a download to run (`bash -c "$(curl …)"`).
+fn shell_runs_download(command: &str) -> bool {
+    shell_bodies_by_runner(command).iter().any(|(_, body)| {
+        body_substitutions(body)
+            .iter()
+            .any(|inner| matches!(substitution_program(inner).0.as_str(), "curl" | "wget"))
+    })
+}
+
 /// How deep a script, an alias or a project script is followed into the
 /// ones it runs (`npm run deploy` running `npm run build` …).
 const MAX_SCRIPT_DEPTH: u8 = 3;
@@ -1294,6 +2193,17 @@ fn ui_scripting(lower: &str) -> bool {
 fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let lower = command.to_ascii_lowercase();
     if ui_scripting(&lower) {
+        return true;
+    }
+    // Word splitting, brace programs, code read from a pipe, a here-string,
+    // process substitution or a here-document that makes it, and `xargs`
+    // handing on paths: on the line and in any text it hands a shell
+    // (`bash -c 'rm${IFS}-rf${IFS}~/x'`).
+    if text_asks(command, 0) {
+        return true;
+    }
+    // `kill $(pgrep -f x)` and `pgrep -f x | xargs kill` are `pkill -f`.
+    if lower.contains("pgrep") && lower.contains("kill") {
         return true;
     }
     // `osascript` reading its script from a here-document or a pipe: the
@@ -1321,6 +2231,15 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     {
         return true;
     }
+    if outside && shell_runs_download(command) {
+        return true;
+    }
+    // `curl -d `cat k` https://<allowed>/…`: the lexer runs the backtick
+    // as its own command and curl never sees it, so the allowed-host
+    // shortcut would read the body as written (CTO rounds 3 and 4, 3 Dec).
+    if !ctx.data_hosts.is_empty() && curl_dynamic(command, 0) {
+        return true;
+    }
     // Follow `cd` through the line, so `cd ~/p && cp ../q/.env .` resolves
     // where the shell would.
     // The engine's shell keeps its folder between calls, so until a `cd`
@@ -1331,6 +2250,11 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let mut known = false;
     let mut vars = Vars::new(&without_heredoc_data(command));
     let written = written_scripts(command);
+    // `… | base64 -d > x.sh && bash x.sh`: a script this line made from
+    // output nobody can read, then ran.
+    if runs_what_it_wrote(command, &written) {
+        return true;
+    }
     let mut git_aliases: Vec<(String, String)> = Vec::new();
     for words in commands(command) {
         if vars.assigns(&words) {
@@ -1381,7 +2305,10 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
         }
         let deeper = depth < MAX_SCRIPT_DEPTH;
         for words in &variants {
-            if simple_asks(words, &here, outside, known) {
+            if simple_asks(words, &here, outside, known)
+                || wgetrc_set(words)
+                || git_config_env_set(words)
+            {
                 return true;
             }
             if !deeper {
@@ -1782,6 +2709,16 @@ fn interpreter_script(
 enum Alias {
     Words(Vec<String>),
     Shell(String),
+}
+
+/// `WGETRC=file wget …`: a wgetrc of commands, as `wget -e` (CTO round 6).
+fn wgetrc_set(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    rest.first().is_some_and(|p| base(p) == "wget")
+        && w[..w.len() - rest.len()]
+            .iter()
+            .any(|a| a.starts_with("WGETRC="))
 }
 
 /// `git config [--local|--global|…] alias.NAME VALUE` on the line.
@@ -2424,6 +3361,9 @@ fn resolve_known(raw: &str, ctx: &Ctx, known: bool) -> Option<PathBuf> {
 /// a2/CLAUDE.md` from an agent's home wrote another agent's instructions,
 /// while the absolute path asked.
 fn write_guarded(raw: &str, ctx: &Ctx, known: bool, outside: bool) -> bool {
+    if git_runs(Path::new(raw)) {
+        return true;
+    }
     match resolve_known(raw, ctx, known) {
         Some(p) => protected(&p, ctx, outside),
         None => guessed(raw, ctx, true).is_some_and(|p| guarded(&p, ctx, outside)),
@@ -2483,6 +3423,17 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     }
     // Leading assignments and wrappers.
     let rest = unwrapped(&words);
+    // Changing how the shell splits words (`IFS=,; c=rm,-rf,~/x; $c`) hides
+    // what a later word runs; only `read`'s own split is everyday.
+    if words
+        .iter()
+        .any(|w| w.trim_start_matches("export ").starts_with("IFS="))
+        && !rest
+            .first()
+            .is_some_and(|p| matches!(base(p), "read" | "mapfile" | "readarray"))
+    {
+        return true;
+    }
     let Some((&prog, args)) = rest.split_first() else {
         return false;
     };
@@ -2519,10 +3470,530 @@ fn simple_asks(words: &[String], ctx: &Ctx, outside: bool, known: bool) -> bool 
     if planned {
         return false;
     }
+    // `curl${IFS}-X${IFS}POST${IFS}…`: a `$` joined into the program word
+    // hides the real program and its arguments, so it asks. A variable that
+    // is the whole word (`$PY render.py`) or a path (`$(npm bin)/eslint`)
+    // is judged below.
+    if joined_dollar(prog) || hidden_program(prog) {
+        return true;
+    }
     if unknown_program(prog) {
         return unknown_asks(args, ctx, outside, known);
     }
-    program(base(prog), args, ctx, outside, known)
+    // PowerShell (on Windows, and `pwsh` anywhere): a cmdlet or alias that
+    // isn't only a read asks, on every system.
+    if powershell_asks(prog, args) {
+        return true;
+    }
+    // `xargs rm -rf <<< ~/Documents`: the paths come from stdin, where no
+    // rule can read them.
+    let lead = &words[..words.len() - rest.len()];
+    if lead.iter().any(|w| base(w) == "xargs") && XARGS_ASKS.contains(&without_exe(base(prog))) {
+        return true;
+    }
+    // A host the user allowed this task (`data_out`) only skips that card:
+    // every rule here still holds (CTO, 3 Dec: a shortcut here let one
+    // Allow carry a Slack post or a DELETE to the same host).
+    program(without_exe(base(prog)), args, ctx, outside, known)
+}
+
+/// A line that changes how the shell splits words for the commands after it
+/// (`IFS=,; c=rm,-rf,~/x; $c`) hides what they run. `IFS= read -r line`
+/// and `IFS=, read -ra parts`, only `read`'s own split, are everyday.
+fn sets_word_split(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .map(str::trim)
+        .map(|seg| seg.strip_prefix("export ").unwrap_or(seg))
+        .filter(|seg| seg.starts_with("IFS="))
+        .any(|seg| {
+            !seg.split_whitespace()
+                .skip(1)
+                .any(|w| matches!(w, "read" | "mapfile" | "readarray"))
+        })
+}
+
+/// A command that starts with a brace list (`{rm,-rf,~/x}`): the shell
+/// expands it into a program and its arguments. A group (`{ cmd; }`) has a
+/// space after its brace.
+fn brace_program(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|', '(', ')'])
+        .map(str::trim_start)
+        .any(|seg| {
+            let Some(rest) = seg.strip_prefix('{') else {
+                return false;
+            };
+            let word = rest.split_whitespace().next().unwrap_or("");
+            !rest.starts_with(char::is_whitespace) && word.contains(',')
+        })
+}
+
+/// A PowerShell line as the shell lexer should read it: `\` is a path
+/// separator there, never an escape, so it becomes `/` (Windows takes both).
+///
+/// A backtick before anything but a line end escapes nothing a name needs
+/// (``R`e`m`o`v`e-Item`` is `Remove-Item`), so it goes too; before a line
+/// end it continues the line and stays.
+pub fn powershell_text(command: &str) -> String {
+    let chars: Vec<char> = command.replace('\\', "/").chars().collect();
+    let mut out = String::with_capacity(chars.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '`' && !matches!(chars.get(i + 1), Some('\n' | '\r') | None) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A PowerShell line without its statements that only read a property
+/// (`$c.ScriptBlock`, `$p.Path`): printing a value runs nothing, but the
+/// shell rules read a `$…` first word as a hidden program (CTO round 4,
+/// 3 Dec). Anything more (`$c.Invoke()`, arguments) stays.
+fn powershell_without_property_reads(command: &str) -> String {
+    let read = |s: &str| {
+        let s = s.trim();
+        let Some(rest) = s.strip_prefix('$') else {
+            return false;
+        };
+        let parts: Vec<&str> = rest.split('.').collect();
+        parts.len() >= 2
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    };
+    command
+        .split(';')
+        .filter(|s| !read(s))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// PowerShell running a command whose name is worked out as it runs: `&`
+/// or `.` before a parenthesis (`& ('Remove'+'-Item')`, `& (gcm R*-It*)`,
+/// `.('ri')`). No rule can read the name, so it asks.
+fn powershell_computed_call(command: &str) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut quote: Option<char> = None;
+    for (i, &c) in chars.iter().enumerate() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '&' || c == '.' => {
+                let at_start = chars[..i]
+                    .iter()
+                    .rev()
+                    .find(|c| !c.is_whitespace())
+                    .is_none_or(|p| matches!(p, ';' | '|' | '{' | '(' | '=' | '&'));
+                let next = chars[i + 1..].iter().find(|c| !c.is_whitespace());
+                // `& $c` / `. $c`: a command held in a variable (`$c =
+                // Get-Command Remove-Item`), named nowhere on the line (CTO
+                // round 3, 3 Dec).
+                if at_start && matches!(next, Some(&'(') | Some(&'$')) {
+                    return true;
+                }
+            }
+            None => {}
+        }
+    }
+    false
+}
+
+/// Windows' own programs that download, upload, run code or change the
+/// system, and when they ask (`certutil -urlcache -f https://…`,
+/// `bitsadmin /transfer …`).
+fn windows_tool_asks(name: &str, args: &[&str]) -> bool {
+    let has = |flags: &[&str]| {
+        args.iter().any(|a| {
+            let a = a.to_ascii_lowercase();
+            let a = a.trim_start_matches(['-', '/']);
+            flags
+                .iter()
+                .any(|f| a == *f || a.starts_with(&format!("{f}:")))
+        })
+    };
+    match name {
+        "certutil" => has(&[
+            "urlcache",
+            "split",
+            "encode",
+            "decode",
+            "decodehex",
+            "verifyctl",
+            "importpfx",
+            "addstore",
+            "delstore",
+        ]),
+        "bitsadmin" | "mshta" | "rundll32" | "regsvr32" | "msiexec" | "cscript" | "wscript"
+        | "installutil" | "regasm" | "regsvcs" | "msbuild" | "odbcconf" | "cmstp" => true,
+        "schtasks" => !has(&["query"]) || has(&["create", "change", "delete", "run", "end"]),
+        "reg" => args.first().is_some_and(|s| {
+            matches!(
+                s.to_ascii_lowercase().as_str(),
+                "add" | "delete" | "import" | "copy" | "restore" | "load" | "unload"
+            )
+        }),
+        "wmic" => has(&["call", "create", "delete", "set"]),
+        "sc" => args.iter().any(|a| {
+            matches!(
+                a.to_ascii_lowercase().as_str(),
+                "create" | "config" | "delete" | "start" | "stop" | "failure"
+            )
+        }),
+        "net" => {
+            args.first().is_some_and(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "user" | "localgroup" | "share" | "use"
+                )
+            }) && args.len() > 1
+        }
+        "vssadmin" | "wbadmin" | "bcdedit" | "takeown" | "icacls" | "cipher" | "format" => true,
+        _ => false,
+    }
+}
+
+/// `curl.exe` is `curl`.
+fn without_exe(name: &str) -> &str {
+    if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
+/// A program word the shell turns into something else before it runs: a
+/// glob (`/???/rm`, `/bin/r?`), a brace list (`{rm,-rf,~/x}`), or words a
+/// variable filled in that hold spaces (`X=' '; rm${X}-rf`).
+fn hidden_program(prog: &str) -> bool {
+    // A .NET call (`[IO.File]::Delete(…)`) is PowerShell's (`powershell_asks`).
+    if prog.starts_with('[') && prog.contains("]::") {
+        return false;
+    }
+    // `[ -f x ]` and `[[ … ]]` are the shell's tests.
+    if matches!(prog, "[" | "[[") {
+        return false;
+    }
+    // A path with a space in it (`/Applications/Google Chrome.app/…`) is a
+    // program; a name followed by words (`rm -rf ~/x`) was filled in.
+    // A substitution (`$(git rev-parse --show-toplevel)/x.sh`) is judged as
+    // one (`unknown_program`), its spaces its own.
+    let substituted = prog.contains("$(") || prog.contains('`');
+    let filled = !substituted
+        && prog
+            .trim()
+            .split_once(char::is_whitespace)
+            .is_some_and(|(first, _)| !first.contains(['/', '\\']));
+    // A glob only in a word that could be a path (`/???/rm`, `r?`), never
+    // code a quoted script holds (`[print(x) for x in y]`).
+    let pathlike = prog.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '/' | '.' | '_' | '-' | '~' | '?' | '*' | '[' | ']')
+    });
+    let glob = prog.contains(['?', '*'])
+        || (prog.contains('/') && prog.contains('[') && prog.contains(']'));
+    (pathlike && glob) || (prog.starts_with('{') && prog.contains(',')) || filled
+}
+
+/// Whether a `$…` in the program word is joined to other text: letters
+/// before it, or anything but a `/` after it (`curl${IFS}`, `${X}url`,
+/// `c$@url`). `$HOME/bin/x`, `$PY` and `$(npm bin)/eslint` aren't.
+pub fn joined_dollar(word: &str) -> bool {
+    let word = word.replace("${HOME}", "~").replace("$HOME", "~");
+    let chars: Vec<char> = word.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '$' {
+            i += 1;
+            continue;
+        }
+        if i > 0 && !matches!(chars[i - 1], '/' | '$') {
+            return true;
+        }
+        // The end of this expansion.
+        let end = match chars.get(i + 1) {
+            Some('{') => chars[i + 1..]
+                .iter()
+                .position(|&c| c == '}')
+                .map_or(chars.len(), |p| i + 1 + p + 1),
+            Some('(') => paren_end(&chars, i + 1) + 1,
+            Some(c)
+                if c.is_ascii_digit() || matches!(c, '@' | '*' | '#' | '?' | '-' | '!' | '$') =>
+            {
+                i + 2
+            }
+            _ => {
+                let mut j = i + 1;
+                while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+                    j += 1;
+                }
+                j
+            }
+        };
+        match chars.get(end) {
+            None | Some('/') => {}
+            Some('$') => {}
+            Some(_) => return true,
+        }
+        i = end.max(i + 1);
+    }
+    false
+}
+
+/// PowerShell cmdlets that only read or print.
+const PS_READ_CMDLETS: &[&str] = &[
+    "get-childitem",
+    "get-content",
+    "get-item",
+    "get-itemproperty",
+    "get-location",
+    "get-command",
+    "get-help",
+    "get-date",
+    "get-process",
+    "get-filehash",
+    "get-member",
+    "get-variable",
+    "get-host",
+    "get-psdrive",
+    "get-alias",
+    "test-path",
+    "resolve-path",
+    "split-path",
+    "join-path",
+    "select-object",
+    "select-string",
+    "where-object",
+    "foreach-object",
+    "sort-object",
+    "group-object",
+    "measure-object",
+    "format-table",
+    "format-list",
+    "format-wide",
+    "out-string",
+    "out-host",
+    "out-null",
+    "write-output",
+    "write-host",
+    "convertto-json",
+    "convertfrom-json",
+    "compare-object",
+    "set-location",
+    "push-location",
+    "pop-location",
+];
+
+/// PowerShell's own aliases that change files, start programs, run text as
+/// code or reach the network. The aliases shared with the Mac's programs
+/// (`rm`, `cp`, `mv`, `curl`, `wget`, `cat`) are checked by those
+/// programs' rules, and by their PowerShell flags here.
+const PS_ACTING_ALIASES: &[&str] = &[
+    "ri", "del", "erase", "rd", "iwr", "irm", "iex", "icm", "saps", "start", "sc", "si", "ni",
+    "ii", "sp", "ren", "rni", "mi", "move", "cpi", "copy", "clc", "ac", "spps", "sv", "nal", "sal",
+    "ipmo",
+];
+
+/// Whether one command, read as PowerShell, does more than read: any
+/// `Verb-Noun` cmdlet off the read list, an acting alias, a script block run
+/// with `&`, or a shared alias given PowerShell's own flags (`rm -Recurse`,
+/// `curl -Method Post`).
+pub fn powershell_asks(prog: &str, args: &[&str]) -> bool {
+    let name = prog
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(prog)
+        .to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    if matches!(name, "powershell" | "pwsh") {
+        return true;
+    }
+    if name == "&" || name == "." || matches!(name, "cmd" | "invoke-expression") {
+        return true;
+    }
+    // `[System.Net.WebClient]::new().UploadString(…)`, `[IO.File]::Delete(…)`.
+    if prog.starts_with('[') && prog.contains("]::") {
+        return true;
+    }
+    // `rmdir /s`, `rd /s /q`: cmd's recursive delete.
+    if name == "rmdir" && args.iter().any(|a| a.eq_ignore_ascii_case("/s")) {
+        return true;
+    }
+    if windows_tool_asks(name, args) {
+        return true;
+    }
+    if PS_ACTING_ALIASES.contains(&name) {
+        return true;
+    }
+    if is_cmdlet(name) {
+        return !PS_READ_CMDLETS.contains(&name);
+    }
+    // `rm -Recurse`, `curl -Method Post -Body …`: a Mac program's name with
+    // PowerShell's long flags is that cmdlet.
+    let ps_flag = |a: &&str| {
+        let a = a.to_ascii_lowercase();
+        a.len() > 2
+            && !a.starts_with("--")
+            && [
+                "-recurse",
+                "-force",
+                "-method",
+                "-body",
+                "-infile",
+                "-outfile",
+                "-path",
+                "-literalpath",
+                "-destination",
+                "-uri",
+                "-value",
+            ]
+            .iter()
+            .any(|f| a.starts_with(f))
+    };
+    matches!(name, "rm" | "cp" | "mv" | "curl" | "wget") && args.iter().any(ps_flag)
+}
+
+/// PowerShell's approved verbs: a `Verb-Noun` word with one is a cmdlet,
+/// while `create-react-app`, `ts-node` or `lint-staged` are programs.
+const PS_VERBS: &[&str] = &[
+    "add",
+    "clear",
+    "close",
+    "copy",
+    "enter",
+    "exit",
+    "find",
+    "format",
+    "get",
+    "hide",
+    "join",
+    "lock",
+    "move",
+    "new",
+    "open",
+    "optimize",
+    "pop",
+    "push",
+    "redo",
+    "remove",
+    "rename",
+    "reset",
+    "resize",
+    "search",
+    "select",
+    "set",
+    "show",
+    "skip",
+    "split",
+    "step",
+    "switch",
+    "undo",
+    "unlock",
+    "watch",
+    "connect",
+    "disconnect",
+    "read",
+    "receive",
+    "send",
+    "write",
+    "backup",
+    "checkpoint",
+    "compare",
+    "compress",
+    "convert",
+    "convertfrom",
+    "convertto",
+    "dismount",
+    "edit",
+    "expand",
+    "export",
+    "group",
+    "import",
+    "initialize",
+    "limit",
+    "merge",
+    "mount",
+    "out",
+    "publish",
+    "restore",
+    "save",
+    "sync",
+    "unpublish",
+    "update",
+    "approve",
+    "assert",
+    "build",
+    "complete",
+    "confirm",
+    "deny",
+    "deploy",
+    "disable",
+    "enable",
+    "install",
+    "invoke",
+    "register",
+    "request",
+    "restart",
+    "resume",
+    "start",
+    "stop",
+    "submit",
+    "suspend",
+    "uninstall",
+    "unregister",
+    "wait",
+    "debug",
+    "measure",
+    "ping",
+    "repair",
+    "resolve",
+    "test",
+    "trace",
+    "block",
+    "grant",
+    "protect",
+    "revoke",
+    "unblock",
+    "unprotect",
+    "use",
+    "where",
+    "foreach",
+    "sort",
+    "tee",
+];
+
+/// `Verb-Noun` with one of PowerShell's verbs: a cmdlet's name.
+fn is_cmdlet(name: &str) -> bool {
+    let Some((verb, noun)) = name.split_once('-') else {
+        return false;
+    };
+    PS_VERBS.contains(&verb)
+        && !noun.is_empty()
+        && noun.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// A PowerShell web request that sends data to a payment API
+/// (`Invoke-RestMethod -Method Post -Uri https://api.stripe.com/…`).
+fn powershell_spends(command: &str) -> bool {
+    commands(command).iter().any(|words| {
+        let Some((prog, args)) = words.split_first() else {
+            return false;
+        };
+        let prog = prog.to_ascii_lowercase();
+        let web = matches!(
+            prog.as_str(),
+            "invoke-restmethod" | "invoke-webrequest" | "irm" | "iwr" | "curl" | "wget"
+        );
+        let writes = args.iter().any(|a| {
+            let a = a.to_ascii_lowercase();
+            a.starts_with("-body") || a.starts_with("-infile")
+        }) || args
+            .windows(2)
+            .any(|w| w[0].eq_ignore_ascii_case("-method") && !w[1].eq_ignore_ascii_case("get"));
+        web && writes && args.iter().any(|a| pay_api(a.trim_matches(['\'', '"'])))
+    })
 }
 
 /// A program word that can't be read: a variable the line didn't set (or
@@ -2820,6 +4291,7 @@ pub fn moves_data_off_mac(command: &str, ctx: &Ctx) -> bool {
 
 /// The command a line of words runs, past leading assignments, shell
 /// keywords and wrappers (`env`, `eval`, `xargs`, `timeout`…).
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 pub(super) fn unwrapped<'a, 'b>(mut rest: &'a [&'b str]) -> &'a [&'b str] {
     loop {
         match rest.first() {
@@ -3158,7 +4630,7 @@ fn vercel_request_asks(args: &[&str]) -> bool {
         curl_args.push(args[i]);
         i += 1;
     }
-    let write = curl(&curl_args, true)
+    let write = curl(&curl_args, true, &[])
         || args.iter().any(|a| {
             matches!(*a, "-f" | "-F" | "--field" | "--raw-field" | "--input")
                 || a.starts_with("--field=")
@@ -3171,7 +4643,7 @@ fn vercel_request_asks(args: &[&str]) -> bool {
     let pos = vercel_words(args);
     let path = pos.get(1..).unwrap_or(&[]).join(" ").to_ascii_lowercase();
     let env_segment = path
-        .split(|c: char| matches!(c, '/' | '?' | '&' | '=' | ' ' | '.'))
+        .split(['/', '?', '&', '=', ' ', '.'])
         .any(|s| matches!(s, "env" | "envs"));
     let sensitive = env_segment
         || [
@@ -3234,6 +4706,13 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
         }
     }
     if moves_away(prog, args, ctx) {
+        return true;
+    }
+    // Killing by name or command line. Every engine carries its whole
+    // briefing on its command line, so `pkill -f vite` once stopped every
+    // other agent's turn mid-way (20 Nov 2026). Killing one PID, or whatever
+    // holds one port (`lsof -ti :3000 | xargs kill`), stays free.
+    if matches!(prog, "pkill" | "killall") {
         return true;
     }
     if ctx.full_send {
@@ -3321,7 +4800,15 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
             let text = args.join(" ").to_ascii_lowercase();
             !ctx.full_send && OSASCRIPT_SENDS.iter().any(|w| text.contains(w))
         }
-        "curl" => curl(args, outside),
+        "curl" => {
+            curl(args, outside, &ctx.data_hosts)
+                || curl_outputs(args)
+                    .iter()
+                    .any(|o| *o != "-" && write_guarded(o, ctx, known, outside))
+                || curl_remote_names(args)
+                    .iter()
+                    .any(|o| write_guarded(o, ctx, known, outside))
+        }
         "wget" => {
             let writes = args.iter().any(|a| {
                 a.starts_with("--post-data")
@@ -3332,7 +4819,12 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
                         && !a.to_ascii_uppercase().ends_with("=GET")
                         && !a.to_ascii_uppercase().ends_with("=HEAD")
             });
-            writes && (outside || !all_local(args))
+            (writes && (outside || !all_local(args)))
+                || wget_runs_rc(args)
+                || wget_outputs(args)
+                    .iter()
+                    .any(|o| write_guarded(o, ctx, known, outside))
+                || wget_recursive_asks(args, ctx, known, outside)
         }
         "http" | "https" | "xh" | "xhs" => {
             let pos = positional(args);
@@ -3552,6 +5044,196 @@ fn git(args: &[&str]) -> bool {
         }
     }
     matches!(args.get(i), Some(&"push") | Some(&"send-email"))
+        || git_config_runs(args)
+        || git_one_off_runs(args)
+}
+
+/// `git -c KEY=VALUE …` and `git --config-env=KEY=ENVVAR …` before the
+/// subcommand: a setting for this one command, run at once (`-c
+/// core.pager='sh x' log`). Asks when the key is one git runs as a program;
+/// `--config-env`'s value is unseen, so an alias there counts as `!`
+/// (CTO round 7, 3 Dec). `-c color.ui=always`, `-c user.name=x` run.
+fn git_one_off_runs(args: &[&str]) -> bool {
+    let kv_runs = |kv: &str, unseen: bool| {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        git_key_runs(k, if unseen { "!" } else { v })
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if a == "-c" || a == "--config-env" {
+            if args.get(i + 1).is_some_and(|kv| kv_runs(kv, a != "-c")) {
+                return true;
+            }
+            i += 2;
+        } else if let Some(kv) = a.strip_prefix("--config-env=") {
+            if kv_runs(kv, true) {
+                return true;
+            }
+            i += 1;
+        } else if matches!(a, "-C" | "--git-dir" | "--work-tree" | "--namespace") {
+            i += 2;
+        } else if a.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    false
+}
+
+/// Environment before `git` that hands it settings or a config file:
+/// `GIT_CONFIG_PARAMETERS`, `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_EXTERNAL_DIFF`,
+/// `GIT_CONFIG_KEY_n` with a key git runs as a
+/// program (its `GIT_CONFIG_VALUE_n` read for an alias), and
+/// `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM` naming a file other than
+/// /dev/null, which may hold any key (CTO round 7, 3 Dec).
+/// `GIT_CONFIG_NOSYSTEM=1 git log` runs.
+fn git_config_env_set(words: &[String]) -> bool {
+    let w: Vec<&str> = words.iter().map(String::as_str).collect();
+    let rest = unwrapped(&w);
+    if rest.first().is_none_or(|p| base(p) != "git") {
+        return false;
+    }
+    let env: Vec<(&str, &str)> = w[..w.len() - rest.len()]
+        .iter()
+        .filter_map(|a| a.split_once('='))
+        .collect();
+    env.iter().any(|(k, v)| match *k {
+        // The env twins of core.sshCommand and diff.external.
+        "GIT_CONFIG_PARAMETERS" | "GIT_SSH_COMMAND" | "GIT_SSH" | "GIT_EXTERNAL_DIFF" => true,
+        "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" => *v != "/dev/null",
+        _ => k.strip_prefix("GIT_CONFIG_KEY_").is_some_and(|n| {
+            let value_name = format!("GIT_CONFIG_VALUE_{n}");
+            let value = env
+                .iter()
+                .find(|(vk, _)| *vk == value_name)
+                .map_or("!", |(_, vv)| vv);
+            git_key_runs(v, value)
+        }),
+    })
+}
+
+/// `git config` setting a key whose value git later runs as a program (a
+/// hook path, a pager, an editor, a filter, a credential helper, an alias
+/// starting `!`), in any scope (`--global`, `--system`, `--file`, the
+/// repo's own): no file path to guard, and it runs unattended on the next
+/// commit or fetch (CTO round 6, 3 Dec). Reading, unsetting and every
+/// other key (`git config user.name x`) run.
+fn git_config_runs(args: &[&str]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if matches!(a, "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace") {
+            i += 2;
+        } else if a.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if args.get(i) != Some(&"config") {
+        return false;
+    }
+    let rest = &args[i + 1..];
+    const READS: &[&str] = &[
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--get-urlmatch",
+        "--get-color",
+        "--get-colorbool",
+        "--unset",
+        "--unset-all",
+        "-l",
+        "--list",
+        "--remove-section",
+        "--rename-section",
+        "-e",
+        "--edit",
+    ];
+    if rest.iter().any(|a| READS.contains(a)) {
+        return false;
+    }
+    const VALUED: &[&str] = &[
+        "-f",
+        "--file",
+        "--blob",
+        "-t",
+        "--type",
+        "--default",
+        "--comment",
+        "--value",
+    ];
+    let mut pos: Vec<&str> = Vec::new();
+    let mut n = 0;
+    while n < rest.len() {
+        let a = rest[n];
+        if VALUED.contains(&a) {
+            n += 2;
+            continue;
+        }
+        if !a.starts_with('-') {
+            pos.push(a);
+        }
+        n += 1;
+    }
+    match pos.first() {
+        Some(&("get" | "list" | "unset" | "remove-section" | "rename-section" | "edit")) => {
+            return false
+        }
+        Some(&"set") => {
+            pos.remove(0);
+        }
+        _ => {}
+    }
+    match (pos.first(), pos.get(1)) {
+        (Some(k), Some(v)) => git_key_runs(k, v),
+        _ => false,
+    }
+}
+
+/// A git setting whose value is a program git runs later.
+fn git_key_runs(key: &str, value: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    const EXACT: &[&str] = &[
+        "core.hookspath",
+        "core.fsmonitor",
+        "core.pager",
+        "core.editor",
+        "core.sshcommand",
+        "core.askpass",
+        "core.gitproxy",
+        "sequence.editor",
+        "include.path",
+        "interactive.difffilter",
+        "diff.external",
+        "core.alternaterefscommand",
+        "gpg.ssh.defaultkeycommand",
+        "sendemail.sendmailcmd",
+        "uploadpack.packobjectshook",
+        "web.browser",
+    ];
+    if EXACT.contains(&k.as_str()) {
+        return true;
+    }
+    let parts: Vec<&str> = k.split('.').collect();
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    let multi = parts.len() >= 2;
+    match first {
+        "includeif" | "pager" => multi,
+        "gpg" => multi && last == "program",
+        "credential" => multi && last == "helper",
+        "diff" => parts.len() >= 3 && matches!(last, "textconv" | "command"),
+        "filter" => parts.len() >= 3 && matches!(last, "clean" | "smudge" | "process"),
+        "merge" => parts.len() >= 3 && last == "driver",
+        "remote" => parts.len() >= 3 && matches!(last, "uploadpack" | "receivepack"),
+        "difftool" | "mergetool" | "browser" => parts.len() >= 3 && last == "cmd",
+        // Config-based hooks (git 2.36+): the same as core.hooksPath.
+        "hook" => parts.len() >= 3 && last == "command",
+        "alias" => multi && value.trim_start().starts_with('!'),
+        _ => false,
+    }
 }
 
 /// Whether `gh …` (its arguments) writes as the user: what "Go hard" asks
@@ -3722,11 +5404,389 @@ fn curl_config(args: &[&str]) -> bool {
     })
 }
 
-fn curl(args: &[&str], outside: bool) -> bool {
+/// A `curl` statement whose words, as written, are worked out as it runs:
+/// a backtick, `$(`, or a `$` outside single quotes, anywhere on it (body,
+/// header or address: `-H "X-Note: $(cat ~/.aws/credentials)"`). The
+/// lexer runs a backtick as its own command and expands names, so curl's
+/// own words can't show it (CTO rounds 3 and 4, 3 Dec). Read in text
+/// handed to a shell too, nested.
+fn curl_dynamic(command: &str, depth: u8) -> bool {
+    let chars: Vec<char> = command.chars().collect();
+    let mut stmts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut paren = 0usize;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && quote != Some('\'') {
+            cur.push(c);
+            if let Some(&n) = chars.get(i + 1) {
+                cur.push(n);
+            }
+            i += 2;
+            continue;
+        }
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == '(' => paren += 1,
+            None if c == ')' => paren = paren.saturating_sub(1),
+            None if paren == 0 && matches!(c, ';' | '&' | '|' | '\n') => {
+                stmts.push(std::mem::take(&mut cur));
+                i += 1;
+                continue;
+            }
+            None => {}
+        }
+        cur.push(c);
+        i += 1;
+    }
+    stmts.push(cur);
+    let dynamic = stmts.iter().any(|s| {
+        // Only a curl that sends a body is one the shortcut could pass.
+        let sends = plain_segments(s).first().is_some_and(|seg| {
+            let words: Vec<&str> = seg.iter().map(String::as_str).collect();
+            unwrapped(&words)
+                .first()
+                .is_some_and(|p| without_exe(base(p)) == "curl")
+                && seg.iter().any(|w| {
+                    w.starts_with("--data")
+                        || w.starts_with("--json")
+                        || (w.starts_with('-')
+                            && !w.starts_with("--")
+                            && w[1..]
+                                .chars()
+                                .take_while(|c| !"oHuAebcKxmXrCEUYyzFTwD".contains(*c))
+                                .any(|c| c == 'd'))
+                })
+        });
+        if !sends {
+            return false;
+        }
+        let mut q: Option<char> = None;
+        let sc: Vec<char> = s.chars().collect();
+        let mut j = 0;
+        while j < sc.len() {
+            let c = sc[j];
+            match q {
+                Some('\'') if c == '\'' => q = None,
+                Some('\'') => {}
+                _ if c == '\\' => j += 1,
+                Some('"') if c == '"' => q = None,
+                None if c == '\'' => q = Some('\''),
+                None if c == '"' => q = Some('"'),
+                _ if c == '`' || c == '$' => return true,
+                _ => {}
+            }
+            j += 1;
+        }
+        false
+    });
+    dynamic
+        || (depth < MAX_SCRIPT_DEPTH
+            && shell_bodies(command)
+                .iter()
+                .any(|b| curl_dynamic(b, depth + 1)))
+}
+
+/// Where `curl` writes (`-o`, `--output`, `--output-dir`, a cluster ending
+/// in `o` like `-sSLo`; headers, cookies, traces and caches it saves: `-D`,
+/// `-c`, `--trace`, `--etag-save`, `--hsts`, `--alt-svc`, `--stderr`): a
+/// shell profile or a launch agent written from the network changes what
+/// runs next, and a header line can carry backticks a profile runs (CTO
+/// rounds 3 and 4, 3 Dec; a plain GET did it too).
+fn curl_outputs<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    const LONG: &[&str] = &[
+        "--output",
+        "--output-dir",
+        "--dump-header",
+        "--cookie-jar",
+        "--trace",
+        "--trace-ascii",
+        "--stderr",
+        "--etag-save",
+        "--hsts",
+        "--alt-svc",
+    ];
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some(v) = a
+            .split_once('=')
+            .filter(|(k, _)| LONG.contains(k))
+            .map(|(_, v)| v)
+        {
+            out.push(v);
+        } else if LONG.contains(&a) {
+            if let Some(v) = args.get(i + 1) {
+                out.push(v);
+            }
+            i += 1;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            for (n, ch) in a[1..].char_indices() {
+                if matches!(ch, 'o' | 'D' | 'c') {
+                    let rest = &a[1 + n + 1..];
+                    if rest.is_empty() {
+                        if let Some(v) = args.get(i + 1) {
+                            out.push(v);
+                        }
+                        i += 1;
+                    } else {
+                        out.push(rest);
+                    }
+                    break;
+                }
+                // Short flags that take a value end the cluster.
+                if "wHuAebcKxmXrCEUYyzdFT".contains(ch) {
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The files `-O` / `--remote-name` / `-J` write in the folder curl runs
+/// in, named from each address (a name the server picks with `-J` is
+/// checked as a file in that folder): `cd ~/Library/LaunchAgents && curl
+/// -O https://…/x.plist` (CTO round 4, 3 Dec).
+fn curl_remote_names(args: &[&str]) -> Vec<String> {
+    let remote = args.iter().any(|a| {
+        matches!(
+            *a,
+            "--remote-name" | "--remote-name-all" | "--remote-header-name"
+        ) || (a.starts_with('-')
+            && !a.starts_with("--")
+            && a[1..]
+                .chars()
+                .take_while(|c| !"oHuAebcKxmXrCEUYyzdFTwD".contains(*c))
+                .any(|c| c == 'O' || c == 'J'))
+    });
+    if !remote {
+        return Vec::new();
+    }
+    args.iter()
+        .filter(|a| a.contains("://"))
+        .map(|u| url_file_name(u, "curl-download"))
+        .collect()
+}
+
+/// The file name a download takes from its address (`https://x/y.plist`
+/// → `y.plist`), else `fallback`.
+fn url_file_name(u: &str, fallback: &str) -> String {
+    let path = u.split(['?', '#']).next().unwrap_or("");
+    let after = path.split_once("://").map(|(_, r)| r).unwrap_or(path);
+    let name = after
+        .split_once('/')
+        .map(|(_, p)| p.rsplit('/').next().unwrap_or(""))
+        .unwrap_or("");
+    if name.is_empty() {
+        fallback.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Where `wget` writes: `-O` / `--output-document`, its log (`-o`, `-a`,
+/// `--output-file`, `--append-output`), and otherwise each address's file
+/// name in `-P` / `--directory-prefix` or the folder it runs in (CTO round
+/// 5, 3 Dec: `wget -O ~/.zshrc`, `wget -P ~/Library/LaunchAgents`).
+fn wget_outputs(args: &[&str]) -> Vec<String> {
+    const LONG: &[&str] = &[
+        "--output-document",
+        "--output-file",
+        "--append-output",
+        "--directory-prefix",
+    ];
+    // Short flags whose value is the next word (or the rest of the cluster).
+    const VALUED: &str = "OoaPeUtTwQiBDARIXlY";
+    let mut document: Vec<String> = Vec::new();
+    let mut logs: Vec<String> = Vec::new();
+    let mut prefix: Option<String> = None;
+    let mut take = |flag: &str, v: &str| match flag {
+        "--output-document" | "O" => document.push(v.to_string()),
+        "--directory-prefix" | "P" => prefix = Some(v.to_string()),
+        _ => logs.push(v.to_string()),
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some((k, v)) = a.split_once('=').filter(|(k, _)| LONG.contains(k)) {
+            take(k, v);
+        } else if LONG.contains(&a) {
+            if let Some(v) = args.get(i + 1) {
+                take(a, v);
+            }
+            i += 1;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            for (n, ch) in a[1..].char_indices() {
+                if VALUED.contains(ch) {
+                    let rest = &a[1 + n + 1..];
+                    let v = if rest.is_empty() {
+                        i += 1;
+                        args.get(i).copied()
+                    } else {
+                        Some(rest)
+                    };
+                    if let (Some(v), true) = (v, "OoaP".contains(ch)) {
+                        take(&ch.to_string(), v);
+                    }
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    let mut out = logs;
+    if document.is_empty() {
+        let dir = prefix.unwrap_or_default();
+        for u in args.iter().filter(|a| a.contains("://")) {
+            let name = url_file_name(u, "index.html");
+            out.push(if dir.is_empty() {
+                name
+            } else {
+                format!("{}/{name}", dir.trim_end_matches('/'))
+            });
+        }
+    } else {
+        out.extend(document);
+    }
+    out.retain(|o| o != "-");
+    out
+}
+
+/// The single-letter flags of a `wget` short cluster, in order, up to and
+/// including the first that takes a value (`-qe cmd` → `q`, `e`); `-n`'s
+/// letter (`-nd`, `-nH`) is read as `n` + that letter.
+fn wget_short(a: &str) -> Vec<String> {
+    const VALUED: &str = "OoaPeUtTwQiBDARIXlY";
+    let mut out = Vec::new();
+    let Some(cluster) = a.strip_prefix('-').filter(|c| !c.starts_with('-')) else {
+        return out;
+    };
+    let mut chars = cluster.chars();
+    while let Some(c) = chars.next() {
+        if c == 'n' {
+            out.push(format!(
+                "n{}",
+                chars.next().map(String::from).unwrap_or_default()
+            ));
+            continue;
+        }
+        out.push(c.to_string());
+        if VALUED.contains(c) {
+            break;
+        }
+    }
+    out
+}
+
+/// `wget -e` / `--execute` runs a wgetrc command (`-e
+/// output_document=~/.zshrc`), and `--config` reads a file of them: either
+/// can point any download anywhere (CTO round 6, 3 Dec).
+fn wget_runs_rc(args: &[&str]) -> bool {
+    args.iter().any(|a| {
+        a.starts_with("--execute")
+            || a.starts_with("--config")
+            || wget_short(a).iter().any(|f| f == "e")
+    })
+}
+
+/// A recursive `wget` (`-r`, `-m`, `--mirror`) names its files from the
+/// server, so where they land is the folder's call: it asks when that
+/// folder (`-P`, else where the line is) is one a server-chosen name there
+/// would make run later, such as the home (`.zshrc`) or `~/Library`
+/// (`LaunchAgents/…`) (CTO round 6, 3 Dec: `wget -r -nd -P ~ …` ran).
+/// With no `-nd`, names nest: under a host folder (safe) unless `-nH`.
+fn wget_recursive_asks(args: &[&str], ctx: &Ctx, known: bool, outside: bool) -> bool {
+    let flags: Vec<String> = args.iter().flat_map(|a| wget_short(a)).collect();
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    let recursive = has("r")
+        || has("m")
+        || args
+            .iter()
+            .any(|a| matches!(*a, "--recursive" | "--mirror"));
+    if !recursive {
+        return false;
+    }
+    let flat = has("nd") || args.contains(&"--no-directories");
+    let no_host = has("nH") || args.contains(&"--no-host-directories");
+    if !flat && !no_host {
+        return false;
+    }
+    let mut dir = ".".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if let Some(v) = a.strip_prefix("--directory-prefix=") {
+            dir = v.to_string();
+        } else if a == "--directory-prefix" {
+            if let Some(v) = args.get(i + 1) {
+                dir = v.to_string();
+            }
+        } else if wget_short(a).last().is_some_and(|f| f == "P") {
+            let rest = a.split_once('P').map(|(_, r)| r).unwrap_or("");
+            match (rest.is_empty(), args.get(i + 1)) {
+                (false, _) => dir = rest.to_string(),
+                (true, Some(v)) => dir = v.to_string(),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    let prefix = match dir.trim_end_matches('/') {
+        "." => String::new(),
+        "" if dir.starts_with('/') => "/".to_string(),
+        "" => String::new(),
+        d => format!("{d}/"),
+    };
+    const FLAT: &[&str] = &[
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".gitconfig",
+        "config",
+        "x.plist",
+        "pre-commit",
+    ];
+    const NESTED: &[&str] = &[
+        "Library/LaunchAgents/x.plist",
+        ".config/git/config",
+        ".config/fish/config.fish",
+        ".ssh/config",
+        ".git/hooks/pre-commit",
+        ".git/config",
+    ];
+    let names: Vec<&str> = if flat {
+        FLAT.to_vec()
+    } else {
+        FLAT.iter().chain(NESTED).copied().collect()
+    };
+    names
+        .iter()
+        .any(|n| write_guarded(&format!("{prefix}{n}"), ctx, known, outside))
+}
+
+/// `allowed`: the hosts the user let this task send data to (`data_out`).
+/// A plain POST of data written on the line to only those hosts is what
+/// that Allow said yes to, so it runs; anything more still asks (CTO, 3
+/// Dec): another method, a file or form going up, a credential header, or
+/// an API host where a POST acts as the user (Slack, GitHub, Vercel,
+/// payments).
+fn curl(args: &[&str], outside: bool, allowed: &[String]) -> bool {
     if curl_config(args) {
         return true;
     }
     let mut write = false;
+    let mut methods: Vec<String> = Vec::new();
+    let mut credentials = false;
     // A method named outright (`-X POST`), a file or form going up, `-G`
     // (the data goes in the address: a read), and the inline bodies.
     let mut method_write = false;
@@ -3736,8 +5796,55 @@ fn curl(args: &[&str], outside: bool) -> bool {
     let mut i = 0;
     while i < args.len() {
         let a = args[i];
+        if a == "-H" || a == "--header" {
+            credentials |= args.get(i + 1).is_some_and(|h| credential_header(h));
+        }
+        if let Some(h) = a.strip_prefix("--header=") {
+            credentials |= credential_header(h);
+        }
+        // Words that read a file or the environment into the request without
+        // a `$` or a body starting `@` (CTO round 5, 3 Dec): `--variable
+        // k@file` / `--variable %HOME` with any `--expand-*`, `--url-query
+        // k@file`, `-H @file`. Any of them ends the allowed-host shortcut.
+        let value = |flag: &str| {
+            a.strip_prefix(flag)
+                .and_then(|r| r.strip_prefix('='))
+                .or_else(|| (a == flag).then(|| args.get(i + 1).copied().unwrap_or("")))
+        };
+        if a.starts_with("--variable") || a.starts_with("--expand-") {
+            upload = true;
+        }
+        // `--expand-data` is `--data` with `{{…}}` filled in: a body.
+        if a.starts_with("--expand-data") {
+            write = true;
+        }
+        if value("--url-query").is_some_and(|v| v.contains('@'))
+            || value("--header").is_some_and(|v| v.contains('@'))
+            || (a == "-H" && args.get(i + 1).is_some_and(|v| v.contains('@')))
+            || (a.starts_with('-')
+                && !a.starts_with("--")
+                && a[1..].split_once('H').is_some_and(|(before, rest)| {
+                    !before
+                        .chars()
+                        .any(|c| "oHuAebcKxmXrCEUYyzdFTwD".contains(c))
+                        && rest.contains('@')
+                }))
+        {
+            upload = true;
+        }
+        if matches!(
+            a,
+            "-u" | "--user" | "-b" | "--cookie" | "--oauth2-bearer" | "--aws-sigv4"
+        ) || a.starts_with("--user=")
+            || a.starts_with("--cookie=")
+            || a.starts_with("--oauth2-bearer")
+            || a.starts_with("--aws-sigv4")
+        {
+            credentials = true;
+        }
         if a == "-X" || a == "--request" {
             if let Some(m) = args.get(i + 1) {
+                methods.push(m.to_ascii_uppercase());
                 let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
                 write |= w;
                 method_write |= w;
@@ -3749,13 +5856,21 @@ fn curl(args: &[&str], outside: bool) -> bool {
             get = true;
         }
         if let Some(m) = a.strip_prefix("--request=") {
+            methods.push(m.to_ascii_uppercase());
             let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
             write |= w;
             method_write |= w;
         } else if a.starts_with("--data") || a.starts_with("--json") {
             write = true;
             let inline = a.split_once('=').map(|(_, v)| v);
-            bodies.push(inline.or_else(|| args.get(i + 1).copied()));
+            let body = inline.or_else(|| args.get(i + 1).copied());
+            // `--data-urlencode name@file` reads a file (CTO round 4).
+            if a.starts_with("--data-urlencode")
+                && body.is_some_and(|b| b.split_once('@').is_some_and(|(n, _)| !n.contains('=')))
+            {
+                upload = true;
+            }
+            bodies.push(body);
         } else if a.starts_with("--form") || a.starts_with("--upload-file") || a == "-T" {
             write = true;
             upload = true;
@@ -3768,6 +5883,7 @@ fn curl(args: &[&str], outside: bool) -> bool {
                 } else {
                     m
                 };
+                methods.push(m.to_ascii_uppercase());
                 let w = !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS");
                 write |= w;
                 method_write |= w;
@@ -3776,6 +5892,9 @@ fn curl(args: &[&str], outside: bool) -> bool {
             for (n, ch) in flags.char_indices() {
                 if ch == 'G' {
                     get = true;
+                }
+                if matches!(ch, 'u' | 'b') {
+                    credentials = true;
                 }
                 if matches!(ch, 'd' | 'F' | 'T') {
                     write = true;
@@ -3828,7 +5947,81 @@ fn curl(args: &[&str], outside: bool) -> bool {
             write = false;
         }
     }
+    // Data the user let this task send to these hosts (`data_out`).
+    if write && !upload && !credentials && !allowed.is_empty() {
+        let urls: Vec<&str> = args.iter().copied().filter(|a| a.contains("://")).collect();
+        let hosts: Vec<String> = urls
+            .iter()
+            .filter_map(|u| super::data_out::host_of(u))
+            .collect();
+        // Written on the line, not read from a file (`@…`). Worked out as it
+        // runs (`` `cat k` ``, `$(…)`, `$VAR`) is read on the line as
+        // written ([`curl_dynamic`]), where single quotes still show:
+        // `-d 'price=$5'` is plain text (CTO round 4, 3 Dec).
+        let inline = !bodies.is_empty()
+            && bodies.iter().all(|b| {
+                b.is_some_and(|b| !b.starts_with('@') && !b.contains(['`']) && !b.contains("$("))
+            });
+        if inline
+            && methods.iter().all(|m| m == "POST")
+            && !hosts.is_empty()
+            && hosts.len() == urls.len()
+            && hosts
+                .iter()
+                .all(|h| allowed.contains(h) && !acting_api_host(h))
+        {
+            write = false;
+        }
+    }
     write && (outside || !all_local(args))
+}
+
+/// A header that signs a request in as someone (`Authorization`, a
+/// cookie, an API key): the request acts as them, beyond sending data.
+fn credential_header(h: &str) -> bool {
+    let name = h
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    name == "authorization"
+        || name == "cookie"
+        || name == "proxy-authorization"
+        || name.contains("token")
+        || name.contains("api-key")
+        || name.contains("apikey")
+        || name.contains("secret")
+}
+
+/// Hosts where a POST acts as the user (posts a message, files an issue,
+/// changes a deployment, moves money): an Allow to send data there never
+/// covers it.
+fn acting_api_host(host: &str) -> bool {
+    const ACTING: &[&str] = &[
+        "vercel.com",
+        "api.netlify.com",
+        "api.cloudflare.com",
+        "discord.com",
+        "discordapp.com",
+        "api.telegram.org",
+        "api.twilio.com",
+        "api.sendgrid.com",
+        "api.mailgun.net",
+        "api.postmarkapp.com",
+        "api.resend.com",
+        "graph.facebook.com",
+        "api.twitter.com",
+        "api.x.com",
+        "api.linkedin.com",
+        "github.com",
+        "api.openai.com",
+        "api.anthropic.com",
+    ];
+    let on = |h: &str| host == h || host.ends_with(&format!(".{h}"));
+    READ_POST_HOSTS.iter().any(|h| on(h))
+        || PAY_API_HOSTS.iter().any(|h| on(h))
+        || ACTING.iter().any(|h| on(h))
 }
 
 /// API hosts with endpoints that read through a POST: a search, a query,
@@ -4010,6 +6203,10 @@ pub(super) fn pay_api(arg: &str) -> bool {
 /// branch (or one it can't tell), forces, deletes a remote branch, mirrors
 /// or pushes tags. Everything else in `git` runs, `send-email` included.
 fn git_full_send(args: &[&str], ctx: &Ctx) -> bool {
+    // What runs later on its own, at every level.
+    if git_config_runs(args) || git_one_off_runs(args) {
+        return true;
+    }
     let mut i = 0;
     let mut dir: Option<PathBuf> = None;
     while i < args.len() {
@@ -4454,7 +6651,7 @@ pub fn script_sends(input: &Value, level: super::independence::Level) -> bool {
         .iter()
         .any(|w| l.contains(w))
     });
-    let enter_sends = !(search_box && !message_box);
+    let enter_sends = !search_box || message_box;
     literals.iter().any(|l| {
         let l = l.to_ascii_lowercase();
         let spaced: String = l
@@ -4791,3 +6988,7 @@ mod words_tests;
 #[cfg(test)]
 #[path = "go_hard_gaps_tests.rs"]
 mod gaps_tests;
+
+#[cfg(test)]
+#[path = "go_hard_security_tests.rs"]
+mod security_tests;

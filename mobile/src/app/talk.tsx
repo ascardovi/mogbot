@@ -12,24 +12,25 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, Platform, ScrollView, View } from 'react-native';
-import { useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { useSharedValue } from 'react-native-reanimated';
+import { useReduceMotion } from '../lib/moving';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { keyAccessibleName } from '@shipstudio/companion-protocol';
 import { AgentKey } from '../components/AgentKey';
 import { Waveform } from '../components/Waveform';
+import { CountdownBar } from '../components/CountdownBar';
 import { Button, IconButton, T } from '../components/ui';
 import { AgentAccent, useAccent } from '../lib/accent';
 import { announce } from '../lib/a11y';
 import { agentKeyState, needsYou, pendingApproval } from '../lib/agents';
 import { makeStyles, useColors } from '../lib/appearance';
-import { VOICE_LEVEL, dictationHint, listeningNote, useDictation } from '../lib/dictation';
+import { VOICE_LEVEL, listeningNote, useDictation, useDictationHint } from '../lib/dictation';
 import { haptic } from '../lib/haptics';
 import { canReadAloud, readAloud, stopReading, useReading } from '../lib/readAloud';
 import { describeError, loadLatest, send, setOpenChat } from '../lib/session';
 import { useApp } from '../lib/store';
 import {
   approvalSpoken,
-  countdownProgress,
   newReplies,
   pauseDetail,
   talkClock,
@@ -37,6 +38,7 @@ import {
   talkReducer,
   talkStart,
   talkStatus,
+  TALK_COUNTDOWN_MS,
   type TalkState,
 } from '../lib/talk';
 import { keySize, radius, space } from '../lib/theme';
@@ -65,7 +67,7 @@ function TalkScreen({ id }: { id: string }) {
   const accent = useAccent();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const still = useReducedMotion();
+  const still = useReduceMotion();
   const agent = useApp((s) => s.overview?.agents.find((a) => a.id === id));
   const messages = useApp((s) => s.chats[id]?.messages);
   const team = useApp((s) => s.overview?.agents ?? NONE);
@@ -111,11 +113,11 @@ function TalkScreen({ id }: { id: string }) {
     dispatch({ type: 'heard', text });
   }, []);
   const dictation = useDictation({ getDraft, setDraft, vocabulary, onLevel });
-  const hint = dictationHint(dictation.support);
   const dictationRef = useRef(dictation);
   dictationRef.current = dictation;
 
   const hearing = state.phase === 'listening' || state.phase === 'countdown';
+  const hint = useDictationHint(dictation.support, hearing && dictation.phase === 'idle');
 
   // How a listening session ended, for the loop.
   const handled = useRef(dictation.state);
@@ -302,7 +304,6 @@ function TalkScreen({ id }: { id: string }) {
       (hearing ? listeningNote(dictation.via) : null) ??
       (state.phase === 'waiting' ? `Replies are read aloud as they land.` : null));
   const lines = talkLines(messages, since, state.heard);
-  const progress = countdownProgress(state, now);
   const silentLine =
     Platform.OS === 'android'
       ? 'Replies play at media volume.'
@@ -394,15 +395,13 @@ function TalkScreen({ id }: { id: string }) {
         </View>
         {state.phase === 'countdown' && (
           <View style={styles.countdown}>
-            {!still && (
-              <View style={styles.track}>
-                <View
-                  style={[
-                    styles.fill,
-                    { width: `${Math.round(progress * 100)}%`, backgroundColor: accent.accent },
-                  ]}
-                />
-              </View>
+            {!still && state.sendAt != null && (
+              <CountdownBar
+                sendAt={state.sendAt}
+                totalMs={TALK_COUNTDOWN_MS}
+                color={accent.accent}
+                trackStyle={styles.track}
+              />
             )}
             <View style={styles.row}>
               <Button
@@ -489,7 +488,6 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: colors.surfaceControl,
     overflow: 'hidden',
   },
-  fill: { height: '100%', borderRadius: radius.pill },
   row: { flexDirection: 'row', gap: space.sm },
   grow: { flex: 1 },
   lines: { flex: 1, marginTop: space.lg },

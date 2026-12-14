@@ -208,6 +208,42 @@ const TOOLS: &[Tool] = &[
         }),
     },
     Tool {
+        name: super::missions_run::TOOL,
+        description: super::missions_run::DESCRIPTION,
+        main_only: true,
+        schema: super::missions_run::schema,
+    },
+    Tool {
+        name: super::eod::TOOL,
+        description: super::eod::DESCRIPTION,
+        main_only: true,
+        schema: super::eod::schema,
+    },
+    Tool {
+        name: super::tasks::ADD_TOOL,
+        description: super::tasks::ADD_DESCRIPTION,
+        main_only: false,
+        schema: super::tasks::add_schema,
+    },
+    Tool {
+        name: super::tasks::UPDATE_TOOL,
+        description: super::tasks::UPDATE_DESCRIPTION,
+        main_only: false,
+        schema: super::tasks::update_schema,
+    },
+    Tool {
+        name: super::tasks::ASSIGN_TOOL,
+        description: super::tasks::ASSIGN_DESCRIPTION,
+        main_only: false,
+        schema: super::tasks::assign_schema,
+    },
+    Tool {
+        name: super::tasks::TOOL,
+        description: super::tasks::DESCRIPTION,
+        main_only: false,
+        schema: super::tasks::schema,
+    },
+    Tool {
         name: super::team_record::TOOL,
         description: super::team_record::DESCRIPTION,
         main_only: false,
@@ -268,7 +304,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_agent",
-        description: "Change an agent's name, role, instructions, project, engine, model, effort, routines' model, notifications or look. Instructions replace the old ones; its memory is kept. `project` takes a name or path from project_list, or \"none\" to unbind it. `engine` (`claude`, `codex` or `opencode`) switches what it runs on from its next turn: a new session, handed the recent conversation; its model goes back to the engine's default unless `model` comes with it. `model` (Claude Code: opus, sonnet, haiku, which the app calls Smartest, Balanced and Fastest and which you may pass by those words; Codex or OpenCode: one it lists), `effort` (low, medium, high, xhigh as \"Extra high\", max; Codex takes max as its highest) and `routine_model` (\"auto\", \"same\" as its chats, or a model) take \"default\" for the engine's own and apply from its next message with no card: \"put Research on the smartest model\", \"have Finance think harder\". Tell the user in the app's words, the model's name second: \"Research now uses Smartest (Opus)\", never just \"opus\"; \"model\" alone means little to most people, so say \"the AI it thinks with\" when they seem unsure. `muted: true` stops its notifications (\"stop pinging me about Social\"); unread and the badge still count it. `learn_skills` (\"automatically\", \"ask me\" or \"off\") is whether it saves how it did a hard task as a skill. `account` is its Runs on: one of its engine's accounts by the name usage_overview lists (\"run Finance only on Work\"), or \"any\" to run on whichever has room; no card. Its key: `colorway`, `icon` (the legend) and `key` (the keyboard key, one letter or digit, that jumps to it; unique on the team) change how it looks (\"make Hiring teal with the people icon\", \"put Finance on F\"); give only what changes. A look applies at once, with no card: it isn't a setting. What an agent may do (apps, projects, browser, independence) is propose_settings_change.",
+        description: "Change an agent's name, role, instructions, project, engine, model, effort, routines' model, routines cap, notifications or look. Instructions replace the old ones; its memory is kept. `project` takes a name or path from project_list, or \"none\" to unbind it. `engine` (`claude`, `codex` or `opencode`) switches what it runs on from its next turn: a new session, handed the recent conversation; its model goes back to the engine's default unless `model` comes with it. `model` (Claude Code: opus, sonnet, haiku, which the app calls Smartest, Balanced and Fastest and which you may pass by those words; Codex or OpenCode: one it lists), `effort` (low, medium, high, xhigh as \"Extra high\", max; Codex takes max as its highest) and `routine_model` (\"auto\", \"same\" as its chats, or a model) take \"default\" for the engine's own and apply from its next message with no card: \"put Research on the smartest model\", \"have Finance think harder\". Tell the user in the app's words, the model's name second: \"Research now uses Smartest (Opus)\", never just \"opus\"; \"model\" alone means little to most people, so say \"the AI it thinks with\" when they seem unsure. `muted: true` stops its notifications (\"stop pinging me about Social\"); unread and the badge still count it. `learn_skills` (\"automatically\", \"ask me\" or \"off\") is whether it saves how it did a hard task as a skill. `routine_cap` (\"pause Research's routines once it has used 2M tokens this week\") is in tokens as its engine reports them, over today and the six days before, never a percent of a limit or a dollar figure (no engine reports either per agent; if asked for a percent, say so and offer tokens, using usage_overview's figures to suggest a number); past it, its scheduled and \"When…\" routines don't start, while the user's messages, Run now and one-time reminders still run, and it lifts as older days leave the week. \"off\" clears it. Setting or lowering it applies at once; raising or clearing it asks the user unless their own message asked. `account` is its Runs on: one of its engine's accounts by the name usage_overview lists (\"run Finance only on Work\"), or \"any\" to run on whichever has room; no card. Its key: `colorway`, `icon` (the legend) and `key` (the keyboard key, one letter or digit, that jumps to it; unique on the team) change how it looks (\"make Hiring teal with the people icon\", \"put Finance on F\"); give only what changes. A look applies at once, with no card: it isn't a setting. What an agent may do (apps, projects, browser, independence) is propose_settings_change.",
         main_only: true,
         schema: || json!({
             "type": "object",
@@ -284,6 +320,7 @@ const TOOLS: &[Tool] = &[
                 "routine_model": { "type": "string" },
                 "muted": { "type": "boolean" },
                 "learn_skills": { "type": "string", "enum": ["automatically", "ask me", "off"] },
+                "routine_cap": { "type": ["string", "integer"], "description": "Tokens this week at which its routines stop starting (\"2M\", \"500k\", 2000000), or \"off\"." },
                 "account": { "type": "string", "description": "Runs on: an account's name or id, or \"any\"." },
                 "colorway": { "type": "string", "enum": super::keys::colorways() },
                 "icon": { "type": "string", "description": super::keys::icon_hint() },
@@ -882,6 +919,21 @@ async fn call(
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
         super::team_record::TOOL => team_lookup(caller, args).await,
+        super::eod::TOOL => end_of_day(app, caller, args),
+        super::missions_run::TOOL => mission_tool(app, caller, args),
+        super::tasks::ADD_TOOL => match super::tasks::run_add(caller, args) {
+            Ok(t) => {
+                let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+                text(t)
+            }
+            Err(e) => error(e),
+        },
+        super::tasks::UPDATE_TOOL => task_update(app, caller, turn, args),
+        super::tasks::ASSIGN_TOOL => task_assign(app, caller, turn, args),
+        super::tasks::TOOL => match super::tasks::run_tool(caller, args) {
+            Ok(t) => text(t),
+            Err(e) => error(e),
+        },
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
@@ -1682,6 +1734,7 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     // the recipient can't be talked into what the sender couldn't do.
     let outside = runner::from_outside(&caller.id);
     if answer {
+        super::tasks::answered(&caller.id, &target.id);
         runner::enqueue_reply_from(
             app,
             &target.id,
@@ -1694,6 +1747,10 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     }
     // Asked while answering someone: they're owed what this makes possible.
     runner::note_onward(&caller.id, &target.id);
+    // The ask goes on the helper's own list so it can't drop, and the sender
+    // hears when another agent already has the same thing open.
+    let elsewhere = super::tasks::similar_elsewhere(body, &target.id);
+    let (_, repeat) = super::tasks::from_ask(&target.id, caller, body);
     // A plan the user allowed goes with the work (`plan_grant`).
     let carried = !outside && super::plan_grant::carry(&caller.id, &target.id, store::now_ms());
     runner::enqueue_request(
@@ -1709,10 +1766,118 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     } else {
         ""
     };
+    let dup = match (&elsewhere, repeat) {
+        (Some((who, what, ago)), _) => format!(
+            " Heads-up: {who} already has something like this open (\"{what}\", {ago} ago). If it's the same job, tell {who} instead of doing it twice."
+        ),
+        (None, true) => format!(" {} already had this open; it stays one task and was nudged, not doubled.", target.name),
+        _ => String::new(),
+    };
     text(format!(
-        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}",
+        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}",
         target.name
     ))
+}
+
+/// `task_assign`: a line on a teammate's list, from `caller`. Never wakes
+/// the assignee (it is in its next briefing, and the nudge tick chases it),
+/// carries none of the caller's grants, and is refused in a turn answering
+/// outside text. Refused once the agent-to-agent hop cap is spent, but
+/// spends no hop itself.
+fn task_assign(app: &AppHandle, caller: &store::Agent, _turn: Option<u64>, args: &Value) -> Value {
+    // From outside text, whatever the turn: never fails open.
+    let outside = runner::from_outside(&caller.id);
+    let Some(name) = arg(args, "agent") else {
+        return error("`agent` is required.");
+    };
+    let Some(title) = arg(args, "title") else {
+        return error("`title` is required.");
+    };
+    let target = match store::find_addressed(name) {
+        Ok(Some(a)) => a,
+        _ => {
+            return error(format!(
+                "There's no agent called {name}. list_agents shows who exists."
+            ))
+        }
+    };
+    let hop_ok = runner::next_hop(&caller.id).is_some();
+    let (id, dup) =
+        match super::tasks::assign(&target, caller, title, arg(args, "note"), outside, hop_ok) {
+            Ok(r) => r,
+            Err(why) => return error(why),
+        };
+    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+    if dup {
+        return text(format!(
+            "{} already had this open from you ({id}); it stays one task.",
+            target.name
+        ));
+    }
+    // The assignee's chat says so, centred (a note); no turn starts.
+    let mut line = runner::new_message(
+        &target.id,
+        MessageKind::Note,
+        super::tasks::assigned_line(&caller.name, &target.name, title),
+    );
+    line.conversation = Some(super::conversations::current(&target.id));
+    let _ = runner::record(app, line);
+    text(format!(
+        "Added {id} to {}'s list, from you. They aren't woken: it's in their next briefing. If they hand it back, you get a message.",
+        target.name
+    ))
+}
+
+/// `task_update`, and a task another agent assigned handed back (dropped, or
+/// waiting) with its reason goes to that agent as a message.
+fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
+    let before = arg(args, "id").and_then(|id| super::tasks::find(&caller.id, id));
+    let state = arg(args, "state").unwrap_or("");
+    let why = arg(args, "note").unwrap_or("No reason given.");
+    // A hand-back that can't be told to the assigner isn't made: the line
+    // stays as it was and the caller hears why.
+    let back = before.as_ref().and_then(|task| {
+        let body = super::tasks::hand_back_body(task, state, why)?;
+        Some((body, task.from.clone()?))
+    });
+    let hop = runner::next_hop(&caller.id);
+    if back.is_some() && hop.is_none() {
+        return error("Not changed: this chain of agent-to-agent work is too long to hand it back. Tell the user where things stand instead.");
+    }
+    let archive = args
+        .get("archived")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    // A turn answering outside text can't archive.
+    if archive && runner::from_outside(&caller.id) {
+        return error("Not while answering what a “When…” routine found: that text came from outside this app.");
+    }
+    let result = match super::tasks::run_update(caller, args) {
+        Ok(t) => t,
+        Err(e) => return error(e),
+    };
+    // Which message delivered it: named, or the last the agent said (done by `set`).
+    let delivered = arg(args, "delivered_msg");
+    if archive || delivered.is_some() {
+        if let Some(id) = arg(args, "id") {
+            if let Err(e) = super::tasks::annotate(&caller.id, id, delivered, archive) {
+                return error(e);
+            }
+        }
+    }
+    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+    if let (Some((body, from)), Some(hop)) = (back, hop) {
+        if let Ok(assigner) = store::get(&from.id) {
+            let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body.clone());
+            sent.peer = Some(peer(&assigner));
+            let _ = runner::record(app, sent);
+            let _ = runner::record(app, received_line(caller, &assigner, &body, true));
+            let outside =
+                runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
+            runner::enqueue_reply_from(app, &assigner.id, body, peer(caller), hop, outside);
+        }
+    }
+    text(result)
 }
 
 /// The line `target`'s chat shows for what `caller` sent it. An answer to a
@@ -1859,6 +2024,7 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
 /// block id, every version kept, beside the chat log. The conversation is
 /// the one the turn runs in (a routine's own, when a routine runs). A turn
 /// answering outside text changes it only after a card.
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
 async fn page(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
     use super::page;
     let mut update = match page::parse(args) {
@@ -2457,6 +2623,9 @@ async fn update_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> V
     {
         widens.push("Save new skills: Automatically, without asking".to_string());
     }
+    // More room for its routines (a raised or cleared cap): the same rule.
+    // Setting or lowering one holds back more and applies at once.
+    widens.extend(run.cap_widens(&agent));
     if update_asks(&caller.id, &widens) {
         let title = if account_changes && widens.len() == 1 {
             format!("Change which account {} runs on?", agent.name)
@@ -2661,6 +2830,27 @@ pub(super) struct RunSettings {
     pub muted: Option<bool>,
     /// "Save new skills" (`skills_learn`).
     pub learn_skills: Option<super::skills_learn::Learning>,
+    /// Its routines cap in tokens this week (`routine_cap`); `Some(None)`
+    /// clears it. Setting or lowering it applies at once; raising or
+    /// clearing it gives its routines more room, so it asks unless the
+    /// user's own message asked (`update_agent`'s widens).
+    pub routine_cap: Option<Option<u64>>,
+}
+
+/// `routine_cap` as given: a number of tokens, or words ("2M", "off").
+fn cap_arg(value: Option<&Value>) -> Result<Option<Option<u64>>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => {
+            let tokens = n
+                .as_u64()
+                .or_else(|| n.as_f64().filter(|f| *f >= 0.0).map(|f| f.round() as u64))
+                .ok_or("`routine_cap` is a number of tokens, like 2000000, or \"off\".")?;
+            super::routine_cap::checked(tokens).map(Some)
+        }
+        Some(Value::String(s)) => super::routine_cap::parse(s).map(Some),
+        Some(_) => Err("`routine_cap` is a number of tokens, like 2000000, or \"off\".".into()),
+    }
 }
 
 fn is_default_word(raw: &str) -> bool {
@@ -2725,6 +2915,7 @@ pub(super) fn run_settings(engine: Engine, args: &Value) -> Result<RunSettings, 
         learn_skills: raw("learn_skills")
             .map(super::skills_learn::Learning::parse)
             .transpose()?,
+        routine_cap: cap_arg(args.get("routine_cap"))?,
     })
 }
 
@@ -2756,7 +2947,29 @@ impl RunSettings {
         if self.learn_skills.is_some_and(|l| l != agent.learn_skills) {
             out.push("saving skills");
         }
+        if self
+            .routine_cap
+            .is_some_and(|c| c != agent.routine_cap.as_ref().map(|r| r.tokens))
+        {
+            out.push("routines cap");
+        }
         out
+    }
+
+    /// The line a raised or cleared cap asks with (more room for its
+    /// routines); `None` when it sets, lowers or keeps it.
+    pub fn cap_widens(&self, agent: &store::Agent) -> Option<String> {
+        let new = self.routine_cap?;
+        if !super::routine_cap::loosens(agent.routine_cap.as_ref(), new) {
+            return None;
+        }
+        Some(match new {
+            Some(t) => format!(
+                "Routines cap: raised to {} tokens this week",
+                super::routine_cap::tokens_short(t)
+            ),
+            None => "Routines cap: off, so its routines run however much it uses".to_string(),
+        })
     }
 
     pub fn apply(&self, a: &mut store::Agent) {
@@ -2774,6 +2987,9 @@ impl RunSettings {
         }
         if let Some(l) = self.learn_skills {
             a.learn_skills = l;
+        }
+        if let Some(cap) = self.routine_cap {
+            super::routine_cap::set(a, cap);
         }
     }
 
@@ -2807,6 +3023,10 @@ impl RunSettings {
                     Some(m) => m,
                 }
             ));
+        }
+        let cap = |a: &store::Agent| a.routine_cap.as_ref().map(|c| c.tokens);
+        if self.routine_cap.is_some() && cap(after) != cap(before) {
+            out.push(super::routine_cap::cap_words(cap(after)));
         }
         out
     }
@@ -3112,7 +3332,15 @@ async fn ask_inner(
     if summary.is_some() {
         approval.summary = summary;
     }
+    // A call on Bold's floor can't be always allowed, whoever's rule it would be.
+    if let Some((tool, input)) = call {
+        if let Some(why) = super::remember::never_always(caller, tool, input) {
+            approval.always_note = Some(format!("Can't be always allowed: {why}."));
+            approval.always_refused = true;
+        }
+    }
     approval.risk = risk_of(caller, call, plan.is_some() || raw);
+    approval.send_from = plan.as_ref().and_then(super::plan_grant::send_from);
     approval.plan = plan;
     if call.is_some() {
         approval.from_outside =
@@ -3168,6 +3396,7 @@ async fn wait_on_card(
 }
 
 /// Whether a card asking for `key` is still up in the agent's chat.
+#[cfg_attr(not(test), allow(dead_code))] // used by tests; kept for the card paths that come back
 pub(super) fn open_card_for(agent_id: &str, key: &str) -> bool {
     open_card_id_for(agent_id, key).is_some()
 }
@@ -3207,6 +3436,54 @@ pub(super) fn read_wait(
 
 /// The tool's reply when a confirmation didn't come back as Allow: the
 /// user's No, or (never dressed up as a No) a card that expired unanswered.
+/// `mission` (`agents/missions_run.rs`): the user's calls (start, add more,
+/// stop, pause, resume, accept) only on their own message in this chat.
+fn mission_tool(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+    let action = arg(args, "action").unwrap_or("");
+    if action == "judge" {
+        let Some(id) = arg(args, "id").map(str::to_string) else {
+            return error("`id` is required (from `list`).");
+        };
+        if super::missions::get(&id).is_none() {
+            return error(format!("No mission {id}."));
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(super::missions_judge::judge(app, id));
+        return text("Started the independent check on another engine where there is one. Its result lands on the mission page and in your chat; don't wait for it.");
+    }
+    let user = !runner::from_outside(&caller.id) && runner::users_own_ask(&caller.id);
+    match super::missions_run::act(action, args, user, store::now_ms()) {
+        Ok(t) => {
+            let _ = tauri::Emitter::emit(app, super::missions_run::EVENT, ());
+            text(t)
+        }
+        Err(e) => error(e),
+    }
+}
+
+/// `set_end_of_day` (`agents/eod.rs`): the user's setting, applied at once
+/// with a line; never in a turn answering outside text.
+fn end_of_day(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+    if runner::from_outside(&caller.id) {
+        return error("Not while answering what came from outside this app: the check-in is the user's to set. Tell the user instead.");
+    }
+    let now = super::eod::get();
+    let next = match super::eod::wanted(args, &now) {
+        Ok(n) => n,
+        Err(e) => return error(e),
+    };
+    match super::eod::set(next) {
+        Ok(saved) => {
+            let _ = tauri::Emitter::emit(app, super::eod::EVENT, ());
+            text(format!(
+                "{} Tell the user in one line.",
+                super::eod::describe(&saved)
+            ))
+        }
+        Err(e) => error(e.to_string()),
+    }
+}
+
 /// `set_morning_brief` (`agents/brief.rs`). The user's setting: never in a
 /// turn answering outside text. Adding a check (a daily read of their apps)
 /// wants their own message, else a card; anything else applies at once with
@@ -3329,6 +3606,11 @@ pub(crate) fn new_card(
     detail: String,
     call: Option<(&str, &Value)>,
 ) -> Approval {
+    // Spending money is never kept as a standing yes (`go_hard::spends`):
+    // the card still says what its rule would be, and answering Always on it
+    // is refused (`commands::agents::answer_card_from`).
+    let spends = call.is_some_and(|(tool, input)| super::go_hard::spends(tool, input));
+    let always = call.and_then(|(tool, input)| permissions::suggest(tool, input));
     Approval {
         request_id,
         title,
@@ -3336,7 +3618,14 @@ pub(crate) fn new_card(
         status: ApprovalStatus::Pending,
         tool: call.map(|(tool, _)| tool.to_string()),
         input: call.map(|(_, input)| input.clone()),
-        always: call.and_then(|(tool, input)| permissions::suggest(tool, input)),
+        always_note: super::remember::always_note(
+            always.as_ref().filter(|_| !spends),
+            spends,
+            call.is_some(),
+        ),
+        risk_note: call.and_then(|(tool, input)| super::risk_note::of(tool, input)),
+        always_refused: spends,
+        always,
         always_allowed: false,
         // What it does and why, in words; the raw call goes behind Details.
         summary: call.and_then(|(tool, input)| super::admin::summary_for(tool, input, None)),
@@ -3348,6 +3637,7 @@ pub(crate) fn new_card(
         login: None,
         set_aside: None,
         expiry: None,
+        answered_from: None,
         from_outside: None,
         front: None,
         settings: None,
@@ -3360,6 +3650,7 @@ pub(crate) fn new_card(
         skill: None,
         slack_reply: None,
         risk: None,
+        send_from: None,
     }
 }
 
@@ -4195,6 +4486,15 @@ async fn decide_inner(
     } else {
         (title, super::admin::summary_for(tool, input, why))
     };
+    // Data to a new host: the card says where, and that Allow covers it
+    // until the task finishes (`data_out`). Its title leads only when that
+    // is the only reason the call asks.
+    let data = super::data_out::card(&caller.id, tool, input);
+    let alone = data.is_some()
+        && !guarded
+        && super::autoallow::Ctx::for_agent(caller)
+            .is_some_and(|ctx| super::data_out::only_reason(level, outside, tool, input, &ctx));
+    let (title, summary) = super::data_out::card_text(title, summary, data, alone);
     let summary = with_exact_text(summary, exact_text_block(caller, tool, input));
     // Why a card at all, when the disk is why.
     let summary = match (summary, disk_floor.then(super::disk::card_line)) {
@@ -4205,6 +4505,8 @@ async fn decide_inner(
         Answer::Allowed => {
             // A new package it installs asks once per project (`installs`).
             super::installs::remember_allowed(caller, tool, input);
+            // A host it sends data to asks once per turn (`data_out`).
+            super::data_out::remember_allowed(&caller.id, tool, input);
             // The next steps of a send just allowed don't ask again.
             super::browser_gate::note_allowed_send(caller, tool, input);
             Decision::Allow
@@ -4405,9 +4707,12 @@ pub fn sweep_auto_allowed(app: &AppHandle) -> usize {
             }
             let level = receipt_level(chosen, !inside);
             // The user answering it right now keeps their answer.
-            let Some(_claim) =
-                super::answer_gate::try_claim(&agent.id, &card.request_id, "Allowed")
-            else {
+            let Some(_claim) = super::answer_gate::try_claim_from(
+                &agent.id,
+                &card.request_id,
+                "Allowed",
+                super::answer_gate::Source::Auto,
+            ) else {
                 continue;
             };
             let Ok(Some(updated)) =
@@ -5199,12 +5504,14 @@ mod tests {
             away: None,
             context: None,
             routine_model: None,
+            routine_cap: None,
             learn_skills: Default::default(),
             account: None,
             template: None,
             reach: Default::default(),
             conversations: Default::default(),
             muted: false,
+            paused: false,
             check_ins: Vec::new(),
             usage: Default::default(),
             permissions: Vec::new(),

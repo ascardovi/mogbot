@@ -6,7 +6,7 @@
  */
 
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import {
   alpha,
+  catchUp,
   chromeScale,
   depthOf,
   fonts,
@@ -80,6 +81,7 @@ type Variant =
   | 'read'
   | 'small'
   | 'caption'
+  | 'label'
   | 'subhead'
   | 'headline'
   | 'title'
@@ -90,6 +92,11 @@ type Variant =
 const useVariants = makeStyles(() => ({
   body: { fontFamily: fonts.regular, fontSize: type.body, lineHeight: lineHeight(type.body, 1.5) },
   small: { fontFamily: fonts.regular, fontSize: type.small, lineHeight: lineHeight(type.small) },
+  label: {
+    fontFamily: fonts.regular,
+    fontSize: type.label,
+    lineHeight: lineHeight(type.label),
+  },
   caption: {
     fontFamily: fonts.regular,
     fontSize: type.caption,
@@ -116,7 +123,7 @@ const useVariants = makeStyles(() => ({
   display: {
     fontFamily: fonts.semibold,
     fontSize: type.display,
-    lineHeight: lineHeight(type.display, 1.15),
+    lineHeight: lineHeight(type.display, 1.25),
     letterSpacing: track(type.display, tracking.display),
   },
   mono: { fontFamily: fonts.mono, fontSize: type.small, lineHeight: lineHeight(type.small, 1.5) },
@@ -192,6 +199,15 @@ const buttonColorsOf = (
 
 /** Every disabled control, filled or not. */
 export const DISABLED_OPACITY = 0.4;
+/** Send with nothing to send: fainter than the rest, so it reads as not yet (the composer audit's 30%). */
+export const SEND_OFF_OPACITY = 0.3;
+
+/**
+ * Inside a screen that is itself the card (Catch up): the chat's cards drop
+ * their own surface, border, shadow and padding, and every Button in them is
+ * flat (48 tall, 15pt, a 1pt outline), not only the ones that ask for it.
+ */
+export const FlatCardContext = createContext(false);
 
 export function Button({
   title,
@@ -200,6 +216,7 @@ export function Button({
   busy = false,
   icon,
   style,
+  flat: flatOwn = false,
   disabled,
   onPress,
   lines = 1,
@@ -213,12 +230,16 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   /** A choice someone must read in full (a session's options) wraps instead of truncating. */
   lines?: number;
+  /** No keycap: a solid fill, no lit edge or shadow (Catch up's buttons). */
+  flat?: boolean;
 }) {
   const colors = useColors();
   const styles = useStyles();
   const ripple = useRipple();
   const accent = useAccent();
   const answer = useAnswerAccent();
+  const flatFromCard = useContext(FlatCardContext);
+  const flat = flatOwn || flatFromCard;
   const filled = variant === 'primary' || variant === 'answer';
   const a = variant === 'answer' ? answer : accent;
   const off = !!disabled && !busy;
@@ -228,12 +249,13 @@ export function Button({
   const c: ButtonColors = filled
     ? { bg: a.accent, pressed: a.pressed, fg: a.onAccent }
     : buttonColorsOf(colors)[variant];
-  const height = size === 'large' ? 50 : size === 'compact' ? 32 : 44;
+  // Flat (Catch up's): 48 tall, 15pt, a 12 corner, a 1pt outline.
+  const height = flat ? catchUp.button : size === 'large' ? 50 : size === 'compact' ? 32 : 44;
   // Primary and the answer are keycaps, as on the desk: a lit edge, a short
   // side in the fill's own shade, and a press that travels down by what the
   // side gives up (no scale, so the label never shrinks). Disabled sits flat.
   const depth = depthOf(colors);
-  const key = filled && !off;
+  const key = filled && !off && !flat;
   return (
     <Pressable
       accessibilityRole="button"
@@ -247,6 +269,7 @@ export function Button({
         styles.button,
         {
           minHeight: height,
+          ...(flat && { borderWidth: 1 }),
           paddingHorizontal: size === 'compact' ? space.md : space.lg,
           backgroundColor: pressed ? c.pressed : c.bg,
           borderColor: c.border ?? 'transparent',
@@ -270,7 +293,10 @@ export function Button({
             color={c.fg}
             numberOfLines={lines}
             maxFontSizeMultiplier={lines > 1 ? 2 : chromeScale}
-            style={lines > 1 ? { flexShrink: 1, paddingVertical: space.sm } : undefined}
+            style={[
+              flat && { fontSize: catchUp.buttonText },
+              lines > 1 ? { flexShrink: 1, paddingVertical: space.sm } : undefined,
+            ]}
           >
             {title}
           </T>
@@ -383,6 +409,7 @@ export function IconButton({
   size = iconSize.button,
   fallback,
   disabled = false,
+  compact = false,
 }: {
   name: SFName;
   label: string;
@@ -392,6 +419,8 @@ export function IconButton({
   fallback?: string;
   /** Takes no tap while something it would change is already on its way. */
   disabled?: boolean;
+  /** 32 pt, a row's action, not the 44 pt bar button. */
+  compact?: boolean;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -408,6 +437,7 @@ export function IconButton({
       android_ripple={{ ...ripple, borderless: true, radius: 22 }}
       style={({ pressed }) => [
         styles.iconButton,
+        compact && styles.iconButtonCompact,
         pressed && { backgroundColor: colors.surfaceControl },
         disabled && PRESSED,
       ]}
@@ -636,10 +666,13 @@ export function Segmented<V extends string>({
   value,
   options,
   onChange,
+  compact = false,
 }: {
   value: V;
   options: { value: V; label: string }[];
   onChange: (v: V) => void;
+  /** A row's height (32 with its tray), not a page's (40). */
+  compact?: boolean;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -657,7 +690,7 @@ export function Segmented<V extends string>({
               onChange(o.value);
             }}
             hitSlop={4}
-            style={[styles.segment, on && styles.segmentOn]}
+            style={[styles.segment, compact && styles.segmentCompact, on && styles.segmentOn]}
           >
             <T
               variant="small"
@@ -717,10 +750,12 @@ const useStyles = makeStyles((colors) => ({
   segment: {
     flex: 1,
     minHeight: 36,
+    paddingHorizontal: space.md,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.inner,
   },
+  segmentCompact: { minHeight: 28 },
   segmentOn: { backgroundColor: depthOf(colors).keyFill, boxShadow: depthOf(colors).key },
   button: {
     flexDirection: 'row',
@@ -749,6 +784,7 @@ const useStyles = makeStyles((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconButtonCompact: { width: 32, height: 32 },
   section: { marginBottom: space.xl },
   sectionTitle: { marginLeft: space.lg, marginBottom: space.sm },
   // Groups sit on a sheet or a grouped screen (surfacePanel): a fill and the

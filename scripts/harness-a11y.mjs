@@ -41,8 +41,21 @@ const args = process.argv.slice(2);
 const themeIdx = args.indexOf('--theme');
 const themes = themeIdx === -1 ? ['light', 'dark'] : [args[themeIdx + 1]];
 const updateBaseline = args.includes('--update-baseline');
+// --shard 2/4: every fourth scenario starting at the second, so CI can split a
+// theme across runners. Each shard checks only its own scenarios' baseline.
+const shardIdx = args.indexOf('--shard');
+const [shard, shards] =
+  shardIdx === -1 ? [1, 1] : args[shardIdx + 1].split('/').map((n) => Number(n));
+if (!(shards >= 1 && shard >= 1 && shard <= shards)) throw new Error('--shard wants i/n, e.g. 2/4');
+if (updateBaseline && shards > 1)
+  throw new Error('--update-baseline needs a full run, not a shard');
 const filter =
-  args.filter((a, i) => !a.startsWith('--') && (themeIdx === -1 || i !== themeIdx + 1))[0] ?? '';
+  args.filter(
+    (a, i) =>
+      !a.startsWith('--') &&
+      (themeIdx === -1 || i !== themeIdx + 1) &&
+      (shardIdx === -1 || i !== shardIdx + 1)
+  )[0] ?? '';
 
 /**
  * WCAG 2.1 A and AA, which is the bar the design system holds (docs/design-system.md,
@@ -97,12 +110,34 @@ class Page {
 
 let CDP_PORT = BASE_CDP_PORT;
 
+/**
+ * The browser's own CDP session, for making and closing tab contexts.
+ * Opened once per run (after launchChrome sets CDP_PORT).
+ */
+let browser = null;
+async function browserSession() {
+  if (!browser) {
+    const { webSocketDebuggerUrl } = await (
+      await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)
+    ).json();
+    browser = await Page.attach(webSocketDebuggerUrl);
+  }
+  return browser;
+}
+
+/**
+ * Each page opens in a browser context of its own: its own localStorage.
+ * Four tabs scan at once, and in one shared context every page's start-up
+ * (resetStorage.ts wiping storage and seeding `?theme=`) reached the others:
+ * the app's theme follows other windows through the `storage` event, so a
+ * "dark" page turned light whenever a light one loaded beside it (and the
+ * reverse), and contrast was measured in the wrong theme.
+ */
 async function open(url, viewport) {
-  const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent(url)}`, {
-    method: 'PUT',
-  });
-  const target = await res.json();
-  const page = await Page.attach(target.webSocketDebuggerUrl);
+  const b = await browserSession();
+  const { browserContextId } = await b.send('Target.createBrowserContext', {});
+  const { targetId } = await b.send('Target.createTarget', { url, browserContextId });
+  const page = await Page.attach(`ws://127.0.0.1:${CDP_PORT}/devtools/page/${targetId}`);
   // Every page is read with Reduce Motion on: that is the setting the motion
   // check below holds, and a settled page is what contrast is measured on.
   await page.send('Emulation.setEmulatedMedia', {
@@ -116,10 +151,14 @@ async function open(url, viewport) {
     });
   }
   await page.send('Page.reload', {});
-  return { page, id: target.id };
+  return { page, id: browserContextId };
 }
 
-const close = (id) => fetch(`http://127.0.0.1:${CDP_PORT}/json/close/${id}`).catch(() => {});
+/** Close a page's tab by disposing of its context. */
+const close = (contextId) =>
+  browserSession()
+    .then((b) => b.send('Target.disposeBrowserContext', { browserContextId: contextId }))
+    .catch(() => {});
 
 async function waitReady(page, ms) {
   const deadline = Date.now() + ms;
@@ -204,6 +243,18 @@ async function scanPage(s, theme) {
     // reproduced alone). Finish every finite animation and transition: what is
     // measured is the screen as it settles. Loops are left for MOTION_CHECK.
     await page.eval(SETTLE);
+    // `pointAt`: the pointer rests on this element, as in the capture, so what
+    // shows only on hover (a tab's ×) is on the page axe reads.
+    if (s.pointAt) {
+      const at = await page.eval(
+        `(() => { const el = document.querySelector(${JSON.stringify(s.pointAt)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`
+      );
+      if (at) {
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+        await sleep(100);
+        await page.eval(SETTLE);
+      }
+    }
     await page.eval(AXE_SOURCE + ';true');
     let axeFound = JSON.parse(await page.eval(RUN_AXE));
     // A slow CI runner can still be mid-fade at 500 ms (main run 43497996791:
@@ -214,10 +265,7 @@ async function scanPage(s, theme) {
       await page.eval(SETTLE);
       axeFound = JSON.parse(await page.eval(RUN_AXE));
     }
-    const violations = [
-      ...axeFound,
-      ...JSON.parse(await page.eval(MOTION_CHECK)),
-    ];
+    const violations = [...axeFound, ...JSON.parse(await page.eval(MOTION_CHECK))];
     return { id: s.id, theme, ready, violations };
   } catch (e) {
     return { id: s.id, theme, ready: false, error: e.message, violations: [] };
@@ -268,9 +316,11 @@ async function main() {
   }
   const scenarios = JSON.parse(
     await probe.page.eval(
-      'JSON.stringify(window.__harness.scenarios.map(s=>({id:s.id,command:s.command,viewport:s.viewport})))'
+      'JSON.stringify(window.__harness.scenarios.map(s=>({id:s.id,command:s.command,viewport:s.viewport,pointAt:s.pointAt})))'
     )
-  ).filter((s) => s.id.startsWith(filter));
+  )
+    .filter((s) => s.id.startsWith(filter))
+    .filter((_, i) => i % shards === shard - 1);
   probe.page.close();
   await close(probe.id);
 
@@ -299,6 +349,7 @@ async function main() {
     const r = await scan(s, old.theme);
     results[results.indexOf(old)] = r;
   }
+  browser?.close();
   chrome.close();
   results.sort((a, b) => (a.id + a.theme).localeCompare(b.id + b.theme));
 

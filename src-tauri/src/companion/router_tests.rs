@@ -375,51 +375,6 @@ async fn a_phone_sign_in_may_ask_for_the_agents_browser() {
     assert!(record.contains("way: None"), "{record}");
 }
 
-/// Step in from the phone: the caller's own device begins it, the same
-/// frames and input drive it, Done is Hand back, and the router audits
-/// none of it (the session writes its own line).
-#[tokio::test]
-async fn a_phone_step_in_begins_for_the_caller_and_hands_back() {
-    use crate::companion::testkit::{Stub, AGENT};
-    let (c, stub) = Stub::companion();
-    let me = caller("dev_a");
-    let begun = dispatch(
-        &c,
-        &me,
-        "agents.stepInBegin",
-        json!({ "agentId": AGENT, "requestId": "q_step" }),
-    )
-    .await
-    .unwrap();
-    assert_eq!(begun["stepIn"], true);
-    let id = begun["sessionId"].as_str().unwrap().to_string();
-    dispatch(&c, &me, "agents.signinFrame", json!({ "sessionId": id }))
-        .await
-        .unwrap();
-    let done = dispatch(&c, &me, "agents.signinDone", json!({ "sessionId": id }))
-        .await
-        .unwrap();
-    assert_eq!(done["outcome"], "handed_back");
-    // Malformed: refused at the parse.
-    for bad in [
-        json!({ "agentId": "", "requestId": "q_step" }),
-        json!({ "agentId": AGENT }),
-    ] {
-        assert!(dispatch(&c, &me, "agents.stepInBegin", bad).await.is_err());
-    }
-    let record = stub.logins.lock().unwrap().join("\n");
-    assert!(
-        record.contains("StepIn { agent_id: \"") && record.contains("q_step"),
-        "{record}"
-    );
-    assert!(record.lines().all(|l| l.ends_with("by dev_a")), "{record}");
-    assert!(stub
-        .audited()
-        .iter()
-        .all(|(_, m, _, _)| m != "agents.stepInBegin"));
-    assert!(super::super::wire::MAC_FEATURES.contains(&"stepIn.phone"));
-}
-
 /// Signing in on the phone itself: the sheet is begun for the caller's
 /// own device, its answer is relayed with the caller's device id, and
 /// neither the URL nor the code ever reaches the audit.
@@ -1026,6 +981,54 @@ async fn a_phone_reads_and_sets_the_morning_brief() {
 }
 
 #[tokio::test]
+async fn a_phone_reads_and_sets_the_end_of_day_check_in() {
+    use crate::companion::testkit::Stub;
+    let (c, stub) = Stub::companion();
+    let me = caller("dev_a");
+    let read = dispatch(&c, &me, "agents.endOfDay", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(read["on"], true);
+    assert_eq!(read["at"], 18 * 60);
+    assert!(READ_ONLY_METHODS.contains(&"agents.endOfDay"));
+    assert!(!READ_ONLY_METHODS.contains(&"agents.setEndOfDay"));
+    let set = |params: Value| dispatch(&c, &me, "agents.setEndOfDay", params);
+    assert!(set(json!({ "on": true })).await.is_err());
+    assert!(set(json!({ "on": true, "at": 1440 })).await.is_err());
+    assert!(set(json!({ "on": "yes", "at": 1080 })).await.is_err());
+    let on = set(json!({ "on": true, "at": 1110 })).await.unwrap();
+    assert_eq!(on["at"], 1110);
+    let off = set(json!({ "on": false, "at": 1110 })).await.unwrap();
+    assert_eq!(off["on"], false);
+    let audited = stub.audited();
+    assert!(audited
+        .iter()
+        .any(|(_, m, detail, ok)| m == "agents.setEndOfDay"
+            && *ok
+            && detail == "end-of-day check-in: 18:30"));
+    assert!(audited
+        .iter()
+        .any(|(_, m, detail, ok)| m == "agents.setEndOfDay"
+            && *ok
+            && detail == "end-of-day check-in: off"));
+}
+
+#[tokio::test]
+async fn a_phone_reads_an_agents_open_asks() {
+    use crate::companion::testkit::Stub;
+    let (c, _stub) = Stub::companion();
+    let me = caller("dev_a");
+    assert!(READ_ONLY_METHODS.contains(&"agents.tasks"));
+    assert!(dispatch(&c, &me, "agents.tasks", json!({})).await.is_err());
+    let read = dispatch(&c, &me, "agents.tasks", json!({ "agentId": "ops" }))
+        .await
+        .unwrap();
+    assert_eq!(read["agentId"], "ops");
+    assert_eq!(read["open"][0]["state"], "doing");
+    assert_eq!(read["open"][1]["waitingOn"], "Dana's reply");
+}
+
+#[tokio::test]
 async fn a_phone_reads_and_sets_how_independent_agents_are() {
     use crate::agents::independence::Level;
     use crate::companion::testkit::Stub;
@@ -1481,6 +1484,53 @@ async fn fetch_path_stages_a_file_for_this_device_and_refuses_folders() {
     }
 }
 
+/// The phone's half of paths in a reply: the same check as the desk's, kinds
+/// only, never the real path back.
+#[tokio::test]
+async fn check_paths_says_what_each_path_is_and_never_the_real_one() {
+    use crate::companion::testkit::{Stub, AGENT};
+    let (c, stub) = Stub::companion();
+    let home = stub.home.path();
+    std::fs::write(home.join("shot.png"), [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::write(home.join("notes.md"), "# hi").unwrap();
+    std::fs::write(home.join("logo.svg"), "<svg/>").unwrap();
+    std::fs::create_dir(home.join("folder")).unwrap();
+    let shot = home.join("shot.png").to_string_lossy().to_string();
+    let gone = home.join("gone.pdf").to_string_lossy().to_string();
+    let checks = dispatch(
+        &c,
+        &caller("dev_a"),
+        "agents.checkPaths",
+        json!({ "agentId": AGENT, "paths": [shot, "notes.md", "logo.svg", "folder", gone, "/etc/hosts"] }),
+    )
+    .await
+    .unwrap();
+    let kinds: Vec<&str> = checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["image", "file", "file", "folder", "missing", "outside"]
+    );
+    assert!(checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c.get("full").is_none()));
+    let many: Vec<String> = (0..65).map(|i| format!("f{i}.md")).collect();
+    assert!(dispatch(
+        &c,
+        &caller("dev_a"),
+        "agents.checkPaths",
+        json!({ "agentId": AGENT, "paths": many })
+    )
+    .await
+    .is_err());
+}
+
 #[tokio::test]
 async fn schedule_methods_need_an_id_except_create() {
     use crate::companion::testkit::{Stub, AGENT};
@@ -1735,6 +1785,56 @@ async fn a_preview_screenshot_is_a_private_blob() {
     )
     .await
     .is_err());
+}
+
+#[tokio::test]
+async fn the_phone_lists_the_dictation_words_and_can_remove_one() {
+    use crate::companion::testkit::Stub;
+    use crate::voice::words::Word;
+    let (c, stub) = Stub::companion();
+    {
+        let mut store = stub.words.lock().unwrap();
+        store.words = vec![
+            Word {
+                word: "Mogbot".into(),
+                learned: false,
+                added: 1,
+            },
+            Word {
+                word: "Tailscale".into(),
+                learned: true,
+                added: 2,
+            },
+        ];
+        store.fixes = vec![crate::voice::words::Fix {
+            heard: "tail scale".into(),
+            fixed: "Tailscale".into(),
+            count: 2,
+            last: 3,
+        }];
+    }
+    let me = caller("dev_a");
+    let listed = dispatch(&c, &me, "dictation.words", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["words"][0]["word"], "Mogbot");
+    assert_eq!(listed["words"][0]["learned"], false);
+    assert_eq!(listed["words"][1]["heardAs"][0], "tail scale");
+    let after = dispatch(
+        &c,
+        &me,
+        "dictation.removeWord",
+        json!({ "word": "Tailscale" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(after["words"].as_array().unwrap().len(), 1);
+    assert!(dispatch(&c, &me, "dictation.removeWord", json!({}))
+        .await
+        .is_err());
+    // Reading isn't audited; removing is.
+    assert!(READ_ONLY_METHODS.contains(&"dictation.words"));
+    assert!(!READ_ONLY_METHODS.contains(&"dictation.removeWord"));
 }
 
 #[tokio::test]
@@ -2182,4 +2282,131 @@ fn session_input_is_audited_by_length_only() {
     let line = audit_detail("sessions.send", &json!({ "text": "hunter2-secret" }));
     assert_eq!(line, "typed 14 chars");
     assert!(!line.contains("hunter2"));
+}
+
+#[tokio::test]
+async fn a_phone_adds_moves_and_drops_a_task_and_each_is_audited() {
+    use crate::companion::testkit::Stub;
+    let (c, stub) = Stub::companion();
+    let me = caller("dev_a");
+    for m in ["agents.taskAdd", "agents.taskMove", "agents.taskDrop"] {
+        assert!(METHODS.contains(&m), "{m} is offered");
+        assert!(!READ_ONLY_METHODS.contains(&m), "{m} writes");
+    }
+    let added = dispatch(
+        &c,
+        &me,
+        "agents.taskAdd",
+        json!({ "agentId": "a1", "title": "  Chase Globex  " }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(added["title"], "Chase Globex");
+    assert_eq!(added["state"], "next");
+    // Bad input is refused before the Mac is asked.
+    for (m, p) in [
+        ("agents.taskAdd", json!({ "agentId": "a1" })),
+        (
+            "agents.taskAdd",
+            json!({ "agentId": "a1", "title": "x".repeat(401) }),
+        ),
+        ("agents.taskAdd", json!({ "title": "no agent" })),
+        (
+            "agents.taskMove",
+            json!({ "agentId": "a1", "taskId": "t1", "direction": "sideways" }),
+        ),
+        (
+            "agents.taskMove",
+            json!({ "agentId": "a1", "direction": "up" }),
+        ),
+        ("agents.taskDrop", json!({ "agentId": "a1" })),
+    ] {
+        assert!(dispatch(&c, &me, m, p).await.is_err(), "{m} refuses");
+    }
+    // A drop needs no reason: the Mac writes "Dropped by you".
+    assert!(dispatch(
+        &c,
+        &me,
+        "agents.taskDrop",
+        json!({ "agentId": "a1", "taskId": "t1" })
+    )
+    .await
+    .is_ok());
+    let up = dispatch(
+        &c,
+        &me,
+        "agents.taskMove",
+        json!({ "agentId": "a1", "taskId": "t2", "direction": "up" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(up, json!(true));
+    let end = dispatch(
+        &c,
+        &me,
+        "agents.taskMove",
+        json!({ "agentId": "a1", "taskId": "end", "direction": "down" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(end, json!(false), "at the end: not moved, not an error");
+    let dropped = dispatch(
+        &c,
+        &me,
+        "agents.taskDrop",
+        json!({ "agentId": "a1", "taskId": "t2", "reason": "stale" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(dropped, json!(true));
+    let said: Vec<String> = stub.audited().into_iter().map(|(_, _, d, _)| d).collect();
+    assert!(
+        said.iter().any(|d| d.contains("tasks: add Chase Globex")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|d| d.contains("tasks: move t2 up")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|d| d.contains("tasks: drop t2")),
+        "{said:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_phone_pauses_and_resumes_an_agent_and_it_is_audited() {
+    use crate::companion::testkit::Stub;
+    let (c, stub) = Stub::companion();
+    let me = caller("dev_a");
+    assert!(METHODS.contains(&"agents.pause"));
+    assert!(!READ_ONLY_METHODS.contains(&"agents.pause"));
+    for p in [
+        json!({ "agentId": "a1" }),
+        json!({ "paused": true }),
+        json!({ "agentId": "a1", "paused": "yes" }),
+    ] {
+        assert!(dispatch(&c, &me, "agents.pause", p).await.is_err());
+    }
+    let off = dispatch(
+        &c,
+        &me,
+        "agents.pause",
+        json!({ "agentId": "a1", "paused": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(off["paused"], true);
+    let on = dispatch(
+        &c,
+        &me,
+        "agents.pause",
+        json!({ "agentId": "a1", "paused": false }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(on["paused"], false);
+    let said: Vec<String> = stub.audited().into_iter().map(|(_, _, d, _)| d).collect();
+    assert!(said.iter().any(|d| d == "a1: pause"), "{said:?}");
+    assert!(said.iter().any(|d| d == "a1: resume"), "{said:?}");
 }

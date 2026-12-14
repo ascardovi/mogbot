@@ -15,13 +15,23 @@
  *
  *   pnpm qa:web                          # everything, into qa-shots/
  *   pnpm qa:web --only chat-,composer-   # shots whose name starts with chat- or composer-
- *   pnpm qa:web --phases heavy           # only these phases (demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture)
+ *   pnpm qa:web --phases heavy           # only these phases (demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture,catchup-dir2,chat-spec,reply,cards-tonight,tasks,nested-list)
+ *   pnpm qa:web --no-pair               # skip the pairing screens (minutes, an unreachable host times out)
+ *   The default run includes catchup-dir2, chat-spec, reply, cards-tonight, tasks and nested-list.
  *   pnpm qa:web --themes dark            # one theme
  *   pnpm qa:web --size 375x667           # another phone (default 402x874)
  *   pnpm qa:web --phases send            # a send, frame by frame (not in the default run)
  *   pnpm qa:web --phases perf            # a 5,000-line chat: first render and scroll jank (not in the default run)
  *   pnpm qa:web --phases net             # requests the Mac sees and React renders: cold start, tabs, chats, reconnect, a streaming reply (not in the default run)
  *   pnpm qa:web --phases reconnecting    # the Mac going away under an open app (not in the default run)
+ *   pnpm qa:web --phases project-preview # a project's picture on its card: empty, phone, desktop (not in the default run)
+ *   pnpm qa:web --phases catchup-dir2    # Catch up, direction 2: one left, several, summary, all clear
+ *   pnpm qa:web --phases nested-list     # a reply that is only a nested list
+ *   pnpm qa:web --phases chat-spec       # the chat in six agent colours: your bubble, the reply tint, Send
+ *   pnpm qa:web --phases reply           # reply to a message: pills, swipe, the line in the box, the menu
+ *   pnpm qa:web --phases cards-tonight   # copy, risk, folded and answered cards
+ *   pnpm qa:web --phases tasks           # the task line, the ⋯ menu's Tasks row, the list sheet
+ *   pnpm qa:web --phases dictation-words # Settings → Dictation words: the list, and Remove (not in the default run)
  *   pnpm qa:web --phases quiet-drops     # a short drop shows nothing; a 4-minute one shows the bar (not in the default run)
  *   pnpm qa:web --phases link-down       # the connection bar: away, back, the Mac's app stuck or closing (not in the default run)
  *   pnpm qa:web --out /tmp/shots
@@ -62,7 +72,7 @@ const MAX_MS = Number(opt('--max-ms', 'QA_MAX_MS', 75 * 60 * 1000));
 const PHASES = opt(
   '--phases',
   'QA_PHASES',
-  'demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture'
+  'demo,fresh,first-run,live,cached,impostor,bars,usage-accounts,folders,heavy,importing,team-setup,live-work,engine,probe,torture,catchup-dir2,chat-spec,reply,cards-tonight,tasks,nested-list,cards-gallery'
 ).split(',');
 const phase = (name) => PHASES.includes(name);
 // Ports other tools in this repo own: the desktop app, its harness, the phone's Metro.
@@ -210,8 +220,18 @@ async function portFree(port) {
 }
 
 let mock = null;
+/** What the app cached of the last mock's chats: gone, so a fresh Mac is seen fresh. */
+async function dropCaches(page) {
+  await page
+    .eval(
+      `Object.keys(localStorage).filter((k) => /cache-.*\\.json$/.test(k)).forEach((k) => localStorage.removeItem(k))`
+    )
+    .catch(() => {});
+}
 async function startMock(...flags) {
   await stop(mock);
+  // A fresh Mac each time when asked: what an earlier run answered is not remembered.
+  if (process.env.QA_FRESH_STATE) rmSync(mockState, { force: true, recursive: true });
   mock = run('mock', path.join(ROOT, 'node_modules/.bin/tsx'), [
     'dev/mock.ts',
     '--http',
@@ -836,6 +856,45 @@ const tablesReadDown = async (page) => {
   if (stacked < 3) throw new Error(`expected 3 stacked tables, found ${stacked}`);
 };
 
+/**
+ * Press on the message whose words start with `start`, drag it `dx` to the right and
+ * either hold there (for a shot mid-swipe) or let go. A finger, in steps.
+ */
+const dragMessage = async (page, start, dx, { release = true } = {}) => {
+  const box = await page.eval(`(() => {
+    const want = ${JSON.stringify(start)};
+    const el = [...document.querySelectorAll('body *')]
+      .filter((e) => (e.innerText ?? '').trim().startsWith(want) && e.children.length === 0)
+      .pop();
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + Math.min(r.width / 2, 60), y: r.y + r.height / 2 };
+  })()`);
+  if (!box) throw new Error(`No message to drag: ${start}`);
+  const at = (type, x, buttons) =>
+    page.send('Input.dispatchMouseEvent', {
+      type,
+      x,
+      y: box.y,
+      button: 'left',
+      buttons,
+      clickCount: 1,
+    });
+  await at('mouseMoved', box.x, 0);
+  await at('mousePressed', box.x, 1);
+  for (let i = 1; i <= 10; i++) {
+    await at('mouseMoved', box.x + (dx * i) / 10, 1);
+    await sleep(25);
+  }
+  await sleep(300);
+  if (release) {
+    await at('mouseReleased', box.x + dx, 0);
+    await sleep(700);
+  }
+  return box;
+};
+
 /** Long-press the message whose words start with `start`, as a finger held on it. */
 const holdMessage = async (page, start) => {
   const box = await page.eval(`(() => {
@@ -846,7 +905,10 @@ const holdMessage = async (page, start) => {
     if (!el) return null;
     el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect();
-    return { x: r.x + Math.min(r.width / 2, 120), y: r.y + Math.min(r.height / 2, 20) };
+    // On the part of it that's on screen (a message taller than the screen has its top off it).
+    const top = Math.max(r.y, 90);
+    const bottom = Math.min(r.y + r.height, innerHeight - 160);
+    return { x: r.x + Math.min(r.width / 2, 120), y: Math.min(top + 20, (top + bottom) / 2) };
   })()`);
   if (!box) throw new Error(`No message to hold: ${start}`);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...box });
@@ -960,7 +1022,7 @@ const PROBE = [
     ready: 'Request',
     act: () => sleep(1200),
     check:
-      'A request the Mac marked risky, in full: the warning icon on the card, “rm -r ~/Exports/2024”, Deny outlined and Allow in the danger style (never the neutral answer)',
+      'A request the Mac marked risky, in full: the warning icon on the card, “rm -r ~/Exports/2024”, Deny outlined and Allow the neutral answer, as on every request (the warning icon says it is risky, never a red Allow)',
   },
   {
     name: 'probe-request-long',
@@ -1002,8 +1064,8 @@ const PROBE = [
     {
       name: 'probe-step-in-largest',
       to: '/chat/browse',
-      ready: 'needs you in its browser',
-      check: 'The step-in card at Largest: title and lines wrap, Not now · Step in whole',
+      ready: 'This sign-in used the old browser',
+      check: 'The retired step-in line at Largest: one muted line that wraps whole, no buttons',
     },
     {
       name: 'probe-agents-largest',
@@ -1070,9 +1132,9 @@ const PROBE = [
   {
     name: 'probe-step-in',
     route: '/chat/browse',
-    ready: 'needs you in its browser',
+    ready: 'This sign-in used the old browser',
     check:
-      'The step-in card as the desk draws it: a globe, the title with the reason, the site · page title under it, “Its tab shows here and you do it by touch…”, Not now (outlined) and Step in (neutral answer, never the accent); no Allow',
+      'An old step-in card, closed: one muted line, “This sign-in used the old browser; ask again”; no card, no Allow, no Deny',
   },
   {
     name: 'probe-draft-card',
@@ -1089,6 +1151,21 @@ const PROBE = [
     act: () => sleep(1200),
     check:
       'A message sent while the agent works: under your bubble one quiet “Next · after this one” with a Send now action, the one working line, and nothing else (no “Keeps running…” line)',
+  },
+  {
+    name: 'probe-working',
+    route: '/chat/worker',
+    ready: 'In Chrome on linkedin.com',
+    act: () => sleep(1200),
+    check:
+      'The working row: the agent’s key and “In Chrome on linkedin.com” with its timer after 8s, no step count',
+  },
+  {
+    name: 'probe-working-quiet',
+    route: '/chat/quietw',
+    ready: 'Still working',
+    act: () => sleep(1200),
+    check: 'Quiet for over a minute: “Still working” and the time, no shimmer',
   },
   {
     name: 'probe-stale-card',
@@ -1120,6 +1197,153 @@ const PROBE = [
     act: scrollToText('Accounts'),
     check:
       'Accounts, one list per engine: the three Claude accounts, sam@example.com in use; Work out of usage with when it refills and Builder running only on it; Personal not signed in; each row opens its own page',
+  },
+  {
+    // Missions: the desk's page as a card, from the shared rules. One running
+    // with something waiting on the user, one paused at its share, one ready.
+    name: 'probe-mission-running',
+    route: '/missions?id=m-standard',
+    ready: 'Usage to spend',
+    check:
+      'Running, day 2: “11 of 20 leads with a call booked”, 11 of 20 ticks lit; Claude Code “About 11% of about 30%”, Codex “About 10% of about 50%”; Waiting on you with one ask and a real Review button; three agents with their engines; the note “It stops at about 30% of Claude’s week, 50% of Codex’s week, or on …”; Pause',
+  },
+  {
+    name: 'probe-mission-over-cap',
+    route: '/missions?id=m-over-cap',
+    ready: 'Usage to spend',
+    check:
+      'Amber banner “Reached about 30% of Claude’s week” with Add 10% of Claude and Stop here; Claude’s share “About 31% of about 30% · over” with amber beyond the marker; agents say Paused',
+  },
+  {
+    name: 'probe-mission-asleep',
+    route: '/missions?id=m-asleep',
+    ready: 'Usage to spend',
+    check:
+      'Chip and banner both say “Paused while your Mac sleeps”, no buttons and no Pause; the last numbers read; never “Running”',
+  },
+  {
+    name: 'probe-mission-blocked',
+    route: '/missions?id=m-blocked',
+    ready: 'Usage to spend',
+    check:
+      'Red-outlined banner “Can’t read Native OS” saying who it affects and that usage isn’t being spent, with Reconnect Native OS and Pause mission',
+  },
+  {
+    name: 'probe-mission-new',
+    route: '/mission-new',
+    ready: 'What do you want to be true?',
+    check:
+      'One question to a screen: “Question 1 of 5”, “What do you want to be true?”, one box, Next; no other fields on the screen',
+  },
+  {
+    name: 'probe-mission-new-summary',
+    route: '/mission-new?id=m-draft',
+    ready: 'Start mission',
+    check:
+      'A saved draft reopened on its summary card: the goal, two criteria, “Codex: about 40% of its week”, then Start mission, Save for later and, if Start is off, the reason in a muted line',
+  },
+  {
+    // Real taps through the phone's set-up: with no criterion Start is off,
+    // says why, and a tap on it does nothing.
+    name: 'probe-mission-new-start-off',
+    route: '/mission-new',
+    ready: 'What do you want to be true?',
+    check:
+      'The summary card with a goal and no criterion: Start mission is dimmed, Save for later is on, and the muted line says “Add what counts as done”',
+    act: async (page) => {
+      await page.type('Clean up the support inbox', 'textarea');
+      for (let i = 0; i < 5; i++) {
+        await page.clickText('Next');
+        await sleep(500);
+      }
+      await page.waitFor(
+        `document.body.innerText.includes('Save for later')`,
+        10_000,
+        'the summary'
+      );
+      const off = await page.eval(`(() => {
+        const el = [...document.querySelectorAll('body *')].filter((e) => e.innerText?.trim() === 'Start mission').pop();
+        let n = el;
+        while (n) {
+          if (n.getAttribute?.('aria-disabled') === 'true' || n.disabled) return true;
+          n = n.parentElement;
+        }
+        return false;
+      })()`);
+      if (!off) throw new Error('Start mission was not disabled with no criterion');
+      if (!(await page.eval(`document.body.innerText.includes('Add what counts as done')`))) {
+        throw new Error('no reason line under the buttons');
+      }
+      await page.clickText('Start mission').catch(() => {});
+      await sleep(600);
+      if (!(await page.eval(`document.body.innerText.includes('Save for later')`))) {
+        throw new Error('a tap on a disabled Start left the summary');
+      }
+    },
+  },
+  {
+    // Save for later, then reopen the draft from the list: the fields come back.
+    name: 'probe-mission-new-save-reopen',
+    route: '/mission-new',
+    ready: 'What do you want to be true?',
+    check:
+      'A draft saved and reopened from the Missions list: the summary card has the goal “Answer the easy support emails” and the criterion “Inbox under 20 unread”, Start mission on, no reason line',
+    act: async (page) => {
+      await page.type('Answer the easy support emails', 'textarea');
+      await page.clickText('Next');
+      await sleep(500);
+      await page.clickText('Add what counts as done');
+      await sleep(500);
+      await page.type('Inbox under 20 unread', 'input[aria-label="Criterion 1"]');
+      for (let i = 0; i < 4; i++) {
+        await page.clickText('Next');
+        await sleep(500);
+      }
+      await page.waitFor(
+        `document.body.innerText.includes('Save for later')`,
+        10_000,
+        'the summary'
+      );
+      if (
+        await page.eval(
+          `document.body.innerText.includes('Add a goal') || document.body.innerText.includes('Add what counts as done')`
+        )
+      ) {
+        throw new Error('Start was offered a reason with a goal, a criterion and a share');
+      }
+      await page.clickText('Save for later');
+      await sleep(1200);
+      await page.goto(`${WEB}/missions`);
+      await page.waitFor(`document.body.innerText.includes('Draft ·')`, 15_000, 'the draft row');
+      await page.clickWhere(
+        `() => [...document.querySelectorAll('body *')].filter((e) => e.innerText?.trim().startsWith('Draft ·') && e.innerText.includes('Answer the easy') && e.getBoundingClientRect().width).pop()`,
+        'the draft row'
+      );
+      await page.waitFor(
+        `document.body.innerText.includes('Start mission')`,
+        15_000,
+        'the summary again'
+      );
+      if (await page.eval(`document.body.innerText.includes('Choose how much usage to spend')`)) {
+        throw new Error('the reopened draft lost its usage share');
+      }
+      for (const want of [
+        'Answer the easy support emails',
+        'Inbox under 20 unread',
+        'about 30% of its week',
+      ]) {
+        if (!(await page.eval(`document.body.innerText.includes(${JSON.stringify(want)})`))) {
+          throw new Error(`the reopened draft lost "${want}"`);
+        }
+      }
+    },
+  },
+  {
+    name: 'probe-mission-done',
+    route: '/missions?id=m-done',
+    ready: 'Usage to spend',
+    check:
+      'Ready for review, “Took 2 days 6 hours”: “Your call” with Accept; 20 of 20; the note “It used about 11% of Claude’s week, 10% of Codex’s week. Nothing more is spent.”; agents say Done',
   },
   {
     name: 'probe-runs-on',
@@ -1338,13 +1562,6 @@ const LIVE = [
     ready: 'Ops',
     pages: 2,
     check: '"Start of your conversation" is a Line with no stacked padding',
-  },
-  {
-    name: 'signin-linkedin',
-    route: '/signin?agentId=qa&requestId=req_login_linkedin',
-    ready: 'Close',
-    settle: 2500,
-    check: 'Sign in on the Mac from here, on a route that cannot carry it: refused in words, Close',
   },
   {
     name: 'chat-qa',
@@ -2310,7 +2527,7 @@ const LIVE = [
       await scrollToText('Not needed')(page);
     },
     check:
-      'Gmail card, Other ways open: why there is no connector, Connect on claude.ai and Sign in from here each with what it means, then Not needed; "Hide other ways" closes it',
+      'Gmail card, Other ways open: why there is no connector, Connect on claude.ai with what it means, then Not needed; "Hide other ways" closes it',
   },
   {
     name: 'login-on-mac',
@@ -3424,7 +3641,7 @@ const ENGINE = [
       await sleep(700);
     },
     check:
-      'The card’s row: the model chip reads “Opus 5.5” with “· High” lighter and a small chevron (no engine name: the model is known)',
+      'The card’s row: only the + at the left and a neutral Send at the right (no model chip, no mic once there are words); the model lives in the ⋯ menu',
     after: clearField,
   },
   {
@@ -4239,7 +4456,8 @@ async function main() {
   // it waits, then the reason, never a spinner forever.
   const link = await (await fetch(`${MOCK}/dev/link`)).text();
   const d = new URL(link.replace(/^[^:]+:\/\//, 'http://x/')).searchParams.get('d');
-  await prePairShots(page, d);
+  // The pairing screens take minutes (an unreachable host times out); `--no-pair` skips them.
+  if (!args.includes('--no-pair')) await prePairShots(page, d);
   if (phase('demo')) await demoShots(page);
 
   // Pair through the real confirm screen. The demo's shots end on the last
@@ -4392,7 +4610,7 @@ async function main() {
           '"Runs on" with one line under it, then a card with one row per agent (its key, name, the account it runs on at the right); the first opened in place: "Any account" ticked, then each account with "Only this one, never another".',
       },
     ]);
-    for (const variant of ['two-claude', 'one-read']) {
+    for (const variant of ['two-claude', 'one-read', 'stale']) {
       await startMock('--usage', variant);
       await page.goto(`${WEB}/agents`);
       await sleep(4000);
@@ -4403,7 +4621,7 @@ async function main() {
           ready: 'Usage',
           act: scrollToText('Accounts'),
           check:
-            'Your accounts: a sheet with one headline, ONE bar of the total (an unread account left out of it and said so, never a segment per account) and the next refill; then each account as a card: a numbered keycap (the one in use filled), its name, plan and who, a state pill ("In use", "Out of usage until …", "Not signed in"), its 5-hour and Weekly bars with "Resets in …", and a pace line in secondary ink (never amber) when the Mac sent one; no account named "This Mac"',
+            'Your accounts: a sheet with one headline, ONE bar of the total (an unread account left out of it and said so, never a segment per account) and the next refill; then each account as a card: a numbered keycap (the one in use filled), its name, plan and who, a state pill ("In use", "Out of usage until …", "Not signed in"), its 5-hour and Weekly bars with "Resets in …", and a pace line in secondary ink (never amber) when the Mac sent one; no account named "This Mac". In the stale variant the Mac\'s figures say "as of <a time 7 hours ago>" (headline and its card), the other account\'s do not',
         },
       ]);
     }
@@ -4452,6 +4670,957 @@ async function main() {
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     await sleep(4000);
     await each(FIRST_RUN);
+  }
+
+  if (phase('message-sheet')) {
+    // The long-press sheet (message-actions spec): your message, a reply with
+    // code and links, a very long one; and neither a scroll nor a swipe opens it.
+    const open = (what) => `/${what}/i.test(document.body.innerText)`;
+    const sheetUp = () => page.eval(`/Select text/.test(document.body.innerText)`);
+    // The sheet's own backdrop ("Close menu") closes it.
+    // The web build's sheet doesn't take a synthetic tap outside it: the chat
+    // is opened again instead, so every case starts with no sheet up.
+    const close = async () => {
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(5000);
+      if (await sheetUp()) throw new Error('The sheet would not close');
+    };
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--replies', '--sheet-messages');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(7000);
+      await holdMessage(page, 'Is this the right sheet?');
+      await screen(page, theme, {
+        name: 'sheet-yours',
+        check:
+          'Your message held: Copy, Reply, Edit and resend, Fork from here, Rewind to here, Remember this, Select text; the time it was sent as the title',
+      });
+      await close();
+      await holdMessage(page, 'Fixed it. The change');
+      await screen(page, theme, {
+        name: 'sheet-agent-code',
+        check:
+          'A reply with code and links held: Copy, Reply, Copy as Markdown, Remember this, Select text',
+      });
+      await close();
+      await holdMessage(page, 'Here is everything');
+      await screen(page, theme, {
+        name: 'sheet-long',
+        check: 'A very long message held: the same sheet, nothing cut off',
+      });
+      await close();
+      // A finger that moves (a scroll) never opens it.
+      const box = await page.eval(`(() => {
+        const el = [...document.querySelectorAll('[tabindex="0"]')].filter((e) => (e.innerText ?? '').trim().startsWith('Fixed it. The change')).pop();
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + 60, y: r.y + 20 };
+      })()`);
+      if (box) {
+        const at = (type, y, buttons) =>
+          page.send('Input.dispatchMouseEvent', {
+            type,
+            x: box.x,
+            y,
+            button: 'left',
+            buttons,
+            clickCount: 1,
+          });
+        await at('mousePressed', box.y, 1);
+        for (let i = 1; i <= 8; i++) {
+          await at('mouseMoved', box.y - i * 30, 1);
+          await sleep(30);
+        }
+        await sleep(600);
+        await at('mouseReleased', box.y - 240, 0);
+        await sleep(800);
+      }
+      const afterScroll = await sheetUp();
+      console.log(
+        `[qa:web] long-press after a scroll-drag: ${afterScroll ? 'OPENED (bad)' : 'not opened'}`
+      );
+      await screen(page, theme, {
+        name: 'sheet-not-on-scroll',
+        check: 'A drag up the chat (a scroll) held past 300 ms: no sheet',
+      });
+      if (afterScroll) await close();
+      // A swipe to reply sets a reply, never the sheet.
+      await dragMessage(page, 'Is this the right sheet?', 70).catch(() => {});
+      await sleep(600);
+      const afterSwipe = await sheetUp();
+      console.log(
+        `[qa:web] long-press after a swipe: ${afterSwipe ? 'OPENED (bad)' : 'not opened'}`
+      );
+      await screen(page, theme, {
+        name: 'sheet-not-on-swipe',
+        check: 'A swipe right on your message: the reply line in the box, no sheet',
+      });
+      void open;
+    }
+  }
+
+  if (phase('catchup-wide')) {
+    // Catch up with the waiting keys, long titles and many rows: nothing wider than the screen, no clipped heading.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--heavy');
+      await dropCaches(page);
+      await page.goto(`${WEB}/catch-up`);
+      await sleep(8000);
+      const wide = await page.eval(`(() => {
+        const vw = document.documentElement.clientWidth;
+        let max = 0, who = '';
+        for (const e of document.querySelectorAll('body *')) {
+          const r = e.getBoundingClientRect();
+          if (r.width > 0 && r.right > max) { max = r.right; who = (e.innerText || e.tagName).slice(0, 40); }
+        }
+        return { vw, max: Math.round(max), who, sw: document.documentElement.scrollWidth };
+      })()`);
+      console.log(
+        `[qa:web] catch-up width: viewport ${wide.vw}, rightmost ${wide.max} (${wide.who}), scrollWidth ${wide.sw}`
+      );
+      await screen(page, theme, {
+        name: 'catchup-wide',
+        check:
+          'Nothing past the right margin; the heading whole (no clipped glyph tops); keys on one line with +N; titles one line, ellipsised',
+      });
+    }
+  }
+
+  if (phase('catchup-entry')) {
+    // Catch up's entry, option A (spec-catchup-entry): one card into the flow, quiet rows under it.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      // The web build draws the tab strip at the top, over the hero's title
+      // (on iOS the tabs sit at the bottom): hidden for these shots.
+      const hideTabs = () =>
+        page.eval(`(() => {
+          const all = [...document.querySelectorAll('body *')].filter((e) => {
+            const t = e.innerText ?? '';
+            return ['Catch up', 'Agents', 'Projects', 'Search'].every((w) => t.includes(w)) && e.getBoundingClientRect().top < 120 && e.getBoundingClientRect().height < 120;
+          });
+          const strip = all.pop();
+          if (strip) strip.style.visibility = 'hidden';
+          // The web's small header title sits over the card too (iOS shows the large title above it).
+          for (const e of document.querySelectorAll('body *')) {
+            const r = e.getBoundingClientRect();
+            if (e.children.length === 0 && (e.innerText ?? '').trim() === 'Catch up' && r.top < 60) {
+              e.style.visibility = 'hidden';
+            }
+          }
+          return !!strip;
+        })()`);
+      const shot = async (s) => {
+        await hideTabs();
+        await sleep(300);
+        await screen(page, theme, s);
+      };
+      const open = async (...flags) => {
+        await startMock(...flags);
+        await dropCaches(page);
+        await page.goto(`${WEB}/catch-up`);
+        await sleep(7000);
+      };
+      await open('--solo');
+      await shot({
+        name: 'catchup-entry-nothing',
+        check: 'Nothing waiting: no card; “All caught up”, calm, and the way to Agents',
+      });
+      await open('--catchup-single');
+      await shot({
+        name: 'catchup-entry-one',
+        check: 'One: “1 thing needs you”, what it is with the agent, its key, Review it; no list',
+      });
+      await open();
+      await shot({
+        name: 'catchup-entry-many',
+        check:
+          'Many: “N things need you”, “From N agents” (no minutes), the waiting keys, Start catching up; “Or pick one” rows with no buttons; no pill in the header',
+      });
+      // Part of a run: Start, back to the tab, three answered (on the desk here).
+      await page.clickText('Start catching up');
+      await sleep(3000);
+      await page.eval('history.back()');
+      await sleep(1500);
+      await fetch(`${MOCK}/dev/answer?n=3`);
+      await sleep(3500);
+      await shot({
+        name: 'catchup-entry-midrun',
+        check:
+          'Back part way: “N left”, “2 done · from N agents”, a thin progress bar, the remaining keys, Continue',
+      });
+      // Offline: the same card, its button off, the stale line; the rows dimmed.
+      await open();
+      await stopMock();
+      await sleep(17000);
+      await shot({
+        name: 'catchup-entry-offline',
+        check:
+          'Offline: the card with Start catching up off, “From hh:mm · couldn’t reach your Mac”; rows dimmed',
+      });
+    }
+  }
+
+  if (phase('file-chip')) {
+    // A big file an agent sent: the chip while it downloads, done, and cut off.
+    const NAME = 'launch-walkthrough.mp4';
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--big-file');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(6000);
+      await scrollToIncludes(NAME)(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'file-chip-rest',
+        check: 'The video as a file chip: MP4 badge, its name, “20 MB”',
+      });
+      await page.clickText(NAME);
+      await sleep(3500);
+      await screen(page, theme, {
+        name: 'file-chip-progress',
+        check: 'Downloading: a spinner on the badge, “6.0 MB of 20 MB” counting up under the name',
+      });
+      await sleep(10000);
+      await screen(page, theme, {
+        name: 'file-chip-done',
+        check: 'Done: the chip as at rest (the viewer opens on a phone; the web has none)',
+      });
+      await startMock('--big-file-cut');
+      await dropCaches(page);
+      // The first run's download is in the web stand-in's cache: forget it, or it just opens.
+      await page.eval(
+        `Object.keys(localStorage).filter((k) => k.includes('launch-walkthrough')).forEach((k) => localStorage.removeItem(k))`
+      );
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(6000);
+      await scrollToIncludes(NAME)(page).catch(() => {});
+      await sleep(700);
+      await page.clickText(NAME);
+      await sleep(4800);
+      await screen(page, theme, {
+        name: 'file-chip-failed',
+        check:
+          'Cut off part way: the chip back at rest and the chat’s note saying it couldn’t be fetched',
+      });
+    }
+  }
+
+  if (phase('reply-paths')) {
+    // Paths in a reply (the four states): an image under it, a file as a link,
+    // a missing one struck through, one outside the allowlist as plain words.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--reply-paths');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(8000);
+      await scrollToIncludes('The notes are in')(page).catch(() => {});
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'reply-paths',
+        check:
+          'One reply, four paths: hero-after.png as a link with its picture under the reply; HERO-NOTES.md a link; hero-draft.png struck through “(Not found on this Mac)”; /etc/hosts.txt plain words',
+      });
+    }
+  }
+
+  if (phase('catchup-dir2')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      // Several: the first decision, the queue under it ("Up next · N") ending on the summary row.
+      await startMock('--catchup-several');
+      await dropCaches(page);
+      await page.goto(`${WEB}/one-at-a-time`);
+      await sleep(5000);
+      await screen(page, theme, {
+        name: 'catchup2-several',
+        check:
+          'Header: back, “Catch up”, “1 of N”; the card (key, name, age, amber eyebrow, the ask), actions stacked (strong, outline, ghosts); “Up next · N” rows under it',
+      });
+      // Allow / Deny: Later through the default queue (bounded) to the first approval.
+      await startMock('--catchup-several');
+      await dropCaches(page);
+      await page.goto(`${WEB}/one-at-a-time`);
+      await page.waitFor(`/up next/i.test(document.body.innerText)`, 45000, 'the queue');
+      for (let i = 0; i < 12; i++) {
+        if (await page.eval(`document.body.innerText.includes('Deny')`)) break;
+        await page.clickText('Later').catch(() => {});
+        await sleep(700);
+      }
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'catchup2-allow',
+        check:
+          'An approval in front: Allow (strong, 48 tall, 15pt) and Deny (1pt outline), the ghosts under them, Up next below',
+      });
+      // One decision and what happened after it: “1 left”, “Then · While you were away”.
+      await startMock('--catchup-one', '--catchup-several');
+      await dropCaches(page);
+      await page.goto(`${WEB}/one-at-a-time`);
+      // The second decision's chat loads after the first (Ops' push arrives a few seconds in):
+      // wait for the queue to settle, then answer it if it came, so the state is always “one left”.
+      await sleep(12000);
+      if (await page.eval(`document.body.innerText.includes('1 of 2')`)) {
+        await screen(page, theme, {
+          name: 'catchup2-two',
+          check:
+            'Two decisions: “1 of 2”, the card (flat, one container, the ask as its title), Up next · 1 with the kind under its title',
+        });
+        await page.clickText('Later');
+        await page.waitFor(`document.body.innerText.includes('Deny')`, 15000, 'the push');
+        await sleep(2500); // a card arms a moment after it arrives
+        await page.clickText('Deny');
+        await sleep(4000);
+      }
+      await page
+        .waitFor(`/\\bthen\\b/i.test(document.body.innerText)`, 30000, 'one decision left')
+        .catch(async (e) => {
+          console.log('[debug]', JSON.stringify((await page.text()).slice(0, 400)));
+          throw e;
+        });
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'catchup2-one',
+        check:
+          'One decision: “1 left”, the card, then “Then” and the “While you were away” row (“N things, no decisions”)',
+      });
+      // Later on the only decision: on to the summary.
+      await page.clickText('Later');
+      await page.waitFor(`document.body.innerText.includes('Got it')`, 15000, 'the summary');
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'catchup2-summary',
+        check:
+          'Summary: header “Summary”; the card “While you were away” with a clock tile, its rows with the time at the right; Got it in a fixed bar',
+      });
+      await page.clickText('Got it');
+      await sleep(1200);
+      await screen(page, theme, {
+        name: 'catchup2-clear',
+        check:
+          'All clear: a ring with a check, “All clear”, “Nothing needs you.”, one outline “What’s in flight”',
+      });
+    }
+  }
+
+  if (phase('chat-spec')) {
+    // The user's bubble takes the agent's key colour (ink picked for contrast);
+    // the agent's bubble is a 4% / 6% tint at 15/20.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      for (const colorway of ['blue', 'mustard', 'sage', 'pink', 'graphite', 'forest']) {
+        await startMock(`--design-colorway=${colorway}`);
+        await page.goto(`${WEB}/chat/design`);
+        await sleep(5000);
+        await scrollToIncludes('Fix the release path')(page);
+        await sleep(600);
+        await screen(page, theme, {
+          name: `chat-spec-${colorway}`,
+          check: `Chat in ${colorway}: your bubble in the key colour with readable ink, the reply a quiet tint at 15/20`,
+        });
+        // Words in the box: Send turns into the key colour (muted while it's empty, above).
+        await page.type('Hello there', 'textarea');
+        await sleep(500);
+        await screen(page, theme, {
+          name: `chat-spec-${colorway}-send`,
+          check: `Composer in ${colorway} with text: the + at the left, the words, the dictation mic, one round Send arrow in the key colour with readable ink`,
+        });
+      }
+    }
+  }
+
+  if (phase('reply')) {
+    // Reply to a message: the pills on sent replies, the swipe (mid-pull, armed), the line in the box.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--replies');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(6000);
+      await page.eval(FIND_SCROLLER);
+      await page.eval(
+        'window.__qaScroller && (window.__qaScroller.scrollTop = window.__qaScroller.scrollHeight)'
+      );
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'reply-sent',
+        check:
+          'Sent replies: a one-line outlined pill above each bubble, outside it (quoting the agent’s words, yours, a picture as “Attachment · icons@2x.png”); the last says “Message not available”',
+      });
+      // Tap the pill: the original is found and lit once.
+      await page.clickText('Here’s the sheet before I copy it over.');
+      await sleep(1200);
+      await screen(page, theme, {
+        name: 'reply-jump',
+        check: 'After tapping a pill: the chat scrolled to the original and it glows once',
+      });
+      // Long-press: Reply is the first item of the sheet.
+      await holdMessage(page, 'Is this the right sheet?').catch(() => {});
+      await screen(page, theme, {
+        name: 'reply-menu',
+        check:
+          'Long-press on a message: the sheet starts with Reply, then Copy, Quote, Select text',
+      });
+      // Reply from the sheet: the line is set in the box, then cancelled with its ×.
+      await page.clickText('Reply');
+      await sleep(900);
+      await screen(page, theme, {
+        name: 'reply-set',
+        check:
+          'Reply set from the menu: one outlined 32-tall line at the top of the box with the first words of the original and a ×; the box grew by that line',
+      });
+      await page.clickWhere(
+        `() => document.querySelector('[aria-label="Cancel reply"]')`,
+        'the reply’s ×'
+      );
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'reply-cancelled',
+        check: 'Reply cancelled with the ×: the line is gone and the box is a single line again',
+      });
+      // Mid-pull: under 48 the circle is outlined, the bubble follows the finger.
+      await dragMessage(page, 'Is this the right sheet?', 40, { release: false });
+      await screen(page, theme, {
+        name: 'reply-swipe',
+        check:
+          'Mid swipe at 40: the bubble pulled right, the arrow circle outlined (not yet filled)',
+      });
+      await page.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: 10,
+        y: 10,
+        button: 'left',
+        buttons: 0,
+        clickCount: 1,
+      });
+      await sleep(600);
+      await dragMessage(page, 'Is this the right sheet?', 110, { release: false });
+      await screen(page, theme, {
+        name: 'reply-armed',
+        check: 'Past the threshold: the circle filled in the inverse colour with its arrow',
+      });
+      await page.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: 200,
+        y: 10,
+        button: 'left',
+        buttons: 0,
+        clickCount: 1,
+      });
+      await sleep(900);
+      await screen(page, theme, {
+        name: 'reply-set-swipe',
+        check: 'Reply set by the swipe: the same line at the top of the box',
+      });
+      await page.type('The second one, please.', 'textarea');
+      await sleep(400);
+      await screen(page, theme, {
+        name: 'reply-typed',
+        check:
+          'Reply set and a message typed: the line on top, the words under it, Send in the agent’s colour',
+      });
+      await page.clickLabel('Send');
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'reply-sent-new',
+        check:
+          'The reply just sent: its pill sits above your new bubble, the box is back to one line',
+      });
+    }
+  }
+
+  if (phase('tasks')) {
+    // The task line under the name, the ⋯ menu's Tasks row, and the list: full, then empty.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--tasks');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(7000);
+      await screen(page, theme, {
+        name: 'chat-header2-task-line',
+        check:
+          'The header: key, name, and under it the task line (a dot, what it is doing, “· 4 to do · 1 waits” with the waits amber, a chevron); no pill',
+      });
+      await page.clickLabel('More');
+      await sleep(900);
+      await screen(page, theme, {
+        name: 'agent-menu-sheet',
+        check:
+          'The ⋯ menu: Tasks is the first row with “1 waits · 4 to do” under it, then Usage, Conversations, About',
+      });
+      await page.clickText('Tasks');
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'tasks-sheet',
+        check:
+          'The task list sheet: Doing, Next, Waits on you (amber, “since … · on Dana’s reply”), Done today (struck, muted), marks per state, “4 to do” under the title',
+      });
+      await startMock('--tasks-empty');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(7000);
+      await screen(page, theme, {
+        name: 'chat-header2',
+        check:
+          'Nothing open and not working: the muted line under the name is the agent’s role again',
+      });
+      await page.goto(`${WEB}/tasks?id=design`);
+      await sleep(5000);
+      await screen(page, theme, {
+        name: 'tasks-empty',
+        check:
+          'The empty list: “Nothing on the list” and “Nothing on the list. Ask for something and it lands here.”',
+      });
+    }
+  }
+
+  if (phase('md-tables')) {
+    // Julian's blank grey bubble (19 Nov): two long replies with bold, bullets and a 4-column table.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--md-tables');
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(6000);
+      await page.eval(FIND_SCROLLER);
+      await page.eval(
+        'window.__qaScroller && (window.__qaScroller.scrollTop = window.__qaScroller.scrollHeight)'
+      );
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'md-tables-newest',
+        check: 'The newest reply (bold, a table, bullets) draws its text, not an empty grey bubble',
+      });
+      await scrollToIncludes('Of 234 spec states')(page);
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'md-tables-first',
+        check:
+          'The earlier reply with the 4-column table: stacked rows, readable text, bubble as tall as its words',
+      });
+    }
+  }
+
+  if (phase('quiet-header')) {
+    // The quiet chat header (spec-header-dropdown): key, name, ⌄ and one hint dot; the name opens the sheet.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--header-states', '--tasks');
+      await dropCaches(page);
+      const states = [
+        ['qa', 'header-idle', 'QA 2: key, name, ⌄, no dot; ⋯ at the right; no role or task line'],
+        ['ops', 'header-working', 'Ops: a blue 6px dot after the ⌄'],
+        ['design', 'header-waits', 'Designer: an amber dot (2 requests, 2 tasks wait on you)'],
+        ['fin', 'header-failed', 'Finance: a red dot (the last turn didn’t finish)'],
+        ['site', 'header-long-name', 'A long name: one line, cut with an ellipsis before the ⋯'],
+      ];
+      for (const [id, name, check] of states) {
+        await page.goto(`${WEB}/chat/${id}`);
+        await sleep(4500);
+        await screen(page, theme, { name, check });
+      }
+      // The name opens the sheet (Designer: every group).
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(4500);
+      await page.clickLabel('Designer, Waits on you');
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'header-sheet-waits',
+        check:
+          'The sheet: identity (key, name, role, Runs on), Now “Waiting for your OK” in amber, Tasks with “5 to do · 2 wait on you”, top lines and All tasks, Needs your OK with Review, Conversations (current ticked), New conversation, Edit agent · Instructions and memory',
+      });
+      for (const [id, name, check] of [
+        ['ops', 'header-sheet-working', 'Now: a blue dot, “Rotating the staging certificates”, 3m'],
+        ['fin', 'header-sheet-failed', 'Now: a red dot, “Didn’t finish: …” in red'],
+        ['qa', 'header-sheet-idle', 'Now: Idle; no Tasks or Needs your OK groups'],
+      ]) {
+        await page.goto(`${WEB}/agent-now?id=${id}`);
+        await sleep(4000);
+        await screen(page, theme, { name, check });
+      }
+    }
+  }
+
+  if (phase('tasks-menu')) {
+    // The task sheet's ⋯ (Reorder / Drop / Add): closed, open, and each action.
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--tasks');
+      await dropCaches(page);
+      await page.goto(`${WEB}/tasks?id=design`);
+      await sleep(6000);
+      await screen(page, theme, {
+        name: 'tasks-menu-closed',
+        check: 'The sheet: Tasks, “4 to do” and a ⋯ at the right where the × was',
+      });
+      const open = async () => {
+        await page.clickLabel('Tasks menu');
+        await sleep(700);
+      };
+      await open();
+      await screen(page, theme, {
+        name: 'tasks-menu-open',
+        check: 'The ⋯ open: Add a task, Reorder, Drop a task (destructive)',
+      });
+      await page.clickText('Add a task');
+      await sleep(700);
+      await page.type('Book the venue for March', 'input');
+      await sleep(400);
+      await screen(page, theme, {
+        name: 'tasks-add',
+        check: 'Add: one field under the title with Add and Cancel; Add on once there are words',
+      });
+      await page.clickLabel('Add');
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'tasks-added',
+        check: 'The new line in Next, in the words typed, “you asked …”',
+      });
+      await open();
+      await page.clickText('Reorder');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'tasks-reorder',
+        check:
+          'Reorder: a bar “Move a line up or down” with Done; ↑ ↓ on each Next line (the first has no ↑, the last no ↓)',
+      });
+      await page.clickLabel('Move Update the pricing page copy up');
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'tasks-reordered',
+        check: 'The line moved up one place in Next',
+      });
+      await page.clickText('Done');
+      await sleep(500);
+      await open();
+      await page.clickText('Drop a task');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'tasks-drop',
+        check: 'Drop: a bar “Tap the line to drop” with Done; a red minus on each open line',
+      });
+      await page.clickText('Chase the Globex invoice');
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'tasks-drop-confirm',
+        check: 'Drop “Chase the Globex invoice”? with Drop it (destructive) and Cancel',
+      });
+      await page.clickText('Drop it');
+      await sleep(1500);
+      await screen(page, theme, {
+        name: 'tasks-dropped',
+        check: 'The line is gone from the list; “3 to do”',
+      });
+    }
+  }
+
+  if (phase('states-1.1')) {
+    // The remaining phone states of the 1.1 gate that the mock can show (ids as Fidelity QA suggested).
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--probe');
+      await dropCaches(page);
+      // A turn running with nothing typed: Stop where Send would be.
+      await page.goto(`${WEB}/chat/worker`);
+      await sleep(6000);
+      await screen(page, theme, {
+        name: 'composer-working-empty',
+        check:
+          'A running turn, empty box: the + , the placeholder, the mic and Stop; the working row names what it is doing',
+      });
+      // Scrolled up in a long chat: the round ↓ button; timestamps and team lines centred.
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(6000);
+      await page.eval(FIND_SCROLLER);
+      await page.eval(
+        'window.__qaScroller && (window.__qaScroller.scrollTop = window.__qaScroller.scrollTop - window.__qaScroller.clientHeight * 1.5)'
+      );
+      await sleep(900);
+      await screen(page, theme, {
+        name: 'chat-scrolled-up',
+        check: 'Scrolled up: a round ↓ button at the lower right to get back to the newest',
+      });
+      await page.eval(
+        'window.__qaScroller && (window.__qaScroller.scrollTop = window.__qaScroller.scrollTop - window.__qaScroller.clientHeight * 4)'
+      );
+      await sleep(900);
+      await screen(page, theme, {
+        name: 'chat-timestamps',
+        check: 'Day and time lines and the team lines centred between the bubbles',
+      });
+      // The agents list: a long-press on a row.
+      await page.goto(`${WEB}/agents`);
+      await sleep(5000);
+      await holdMessage(page, 'Designer').catch(() => {});
+      await screen(page, theme, {
+        name: 'agents-longpress',
+        check: 'Long-press on a row: its menu (Pin, Mute, Move to folder, Hide)',
+      });
+      await page.clickText('Cancel').catch(() => {});
+      await sleep(500);
+    }
+  }
+
+  if (phase('states-b')) {
+    // The 1.1 gate's last phone states the mock can show (Fidelity QA's c2 MISSING list).
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock('--states-b');
+      await dropCaches(page);
+      // A sign-in that failed: the reason in red, Try again on the way it used.
+      await page.goto(`${WEB}/chat/qa`);
+      await sleep(5000);
+      await scrollToIncludes('closed before it finished')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'login-failed',
+        check:
+          'QA 2’s Gmail card: “The sign-in window was closed before it finished.” in red, Try again on that way',
+      });
+      // A Slack post draft, and an email already sent (its answered line).
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(5000);
+      await scrollToIncludes('#design-team')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'card-post-draft',
+        check: 'A post draft: where it goes (#design-team), the exact words, Discard · Edit · Post',
+      });
+      await scrollToIncludes('Email Dana')(page).catch(() => {});
+      await sleep(700);
+      await screen(page, theme, {
+        name: 'card-draft-sent',
+        check: 'An email that went: one answered line, “Allowed · Email Dana the new icon set”',
+      });
+      // Agents list: Ops muted, then a row swiped left.
+      await page.goto(`${WEB}/agents`);
+      await sleep(5000);
+      await screen(page, theme, {
+        name: 'agents-row-muted',
+        check: 'Ops’s row muted: a bell-slash by its name, its line quieter',
+      });
+      await dragMessage(page, 'QA 2', -170, { release: false }).catch(() => {});
+      await screen(page, theme, {
+        name: 'agents-swipe',
+        check: 'A row swiped left: its actions (Mute, Hide) showing at the right edge',
+      });
+      await dragMessage(page, 'Finance', 0).catch(() => {});
+      // Catch up: a card sent Later is tagged in Up next; the long ask.
+      await startMock('--states-b', '--catchup-several');
+      await dropCaches(page);
+      await page.goto(`${WEB}/one-at-a-time`);
+      await page.waitFor(`/up next/i.test(document.body.innerText)`, 45000, 'the queue');
+      await sleep(3000);
+      // Later is the card's swipe left (a click on its text button doesn't reach it in the web build).
+      await dragMessage(page, 'All 48 checks passed', -260).catch(() => {});
+      await sleep(1200);
+      await screen(page, theme, {
+        name: 'catchup2-later',
+        check: 'The card sent Later sits at the end of Up next with a “Later” tag',
+      });
+      // The long ask, opened from its Up next row.
+      await scrollToIncludes('quarterly planning')(page).catch(() => {});
+      await page
+        .clickWhere(
+          `() => [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && (e.innerText ?? '').includes('quarterly planning')).pop()`,
+          'the long ask’s row'
+        )
+        .catch(() => {});
+      await sleep(1500);
+      await page.eval('window.scrollTo(0, 0)');
+      await screen(page, theme, {
+        name: 'catchup2-long',
+        check: 'A long ask: the title over three lines, the body cut at six with Details',
+      });
+      // The task sheet while the list loads, and once a read failed (the stale line).
+      await startMock('--tasks-slow');
+      await dropCaches(page);
+      await page.goto(`${WEB}/tasks?id=design`);
+      await sleep(4000);
+      await screen(page, theme, {
+        name: 'tasks-sheet-loading',
+        check:
+          'The sheet before the list arrives: the title and its loading state, no empty-list words',
+      });
+      await startMock('--tasks', '--tasks-flaky');
+      await dropCaches(page);
+      await page.goto(`${WEB}/tasks?id=design`);
+      await sleep(5000);
+      await page.clickLabel('Tasks menu').catch(() => {});
+      await sleep(700);
+      await page.clickText('Add a task').catch(() => {});
+      await sleep(600);
+      await page.type('Book the venue for March', 'input').catch(() => {});
+      await page.clickLabel('Add').catch(() => {});
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'tasks-sheet-failed',
+        check:
+          'A read that failed after one that worked: the list stays, with “From your Mac at <time>” in amber',
+      });
+    }
+  }
+
+  if (phase('cards-gallery')) {
+    // The card states of spec-cards.md that the Mac's own fixtures carry (`/chat/fixtures`), one shot each.
+    const CARDS = [
+      [
+        'card-approval-ask',
+        'Run a command',
+        'Approval ask: the title, the command, Allow and Deny stacked 48 tall, no chips',
+      ],
+      ['card-folded-expired', 'Send an email', 'Answered: Expired, a muted line with its glyph'],
+      ['card-secret', 'Bank login', 'A key (secret) pending: masked field, Save, Not now'],
+      [
+        'card-prompt',
+        'Do you want to make this edit to Header.tsx?',
+        'Needs your input: the question with its choices',
+      ],
+      ['card-plan', 'Do these under your name?', 'Plan card: the listed actions with one Allow'],
+      ['card-error', 'Something broke.', 'Error card: what failed, in words'],
+      [
+        'card-signed-out',
+        'Claude Code is signed out.',
+        'A signed-out engine as a line with its action',
+      ],
+      ['card-result', 'October invoice summary', 'Result card: title, summary, Ask for changes'],
+    ];
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await dropCaches(page);
+      await page.goto(`${WEB}/chat/fixtures`);
+      await sleep(7000);
+      for (const [name, text, check] of CARDS) {
+        await scrollToIncludes(text)(page).catch(() => {});
+        await sleep(700);
+        await screen(page, theme, { name, check });
+      }
+      // The same approval with its details open, and an answered line opened on tap.
+      await scrollToIncludes('Run a command')(page).catch(() => {});
+      await page.clickText('Details').catch(() => {});
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'card-approval-details',
+        check: 'The approval in full: the exact command under Details',
+      });
+      await scrollToIncludes('Fetch a page')(page).catch(() => {});
+      await page.clickText('Fetch a page').catch(() => {});
+      await sleep(800);
+      await screen(page, theme, {
+        name: 'card-folded-open',
+        check: 'An answered line opened on tap: what it was about, unfolded under it',
+      });
+    }
+  }
+
+  if (phase('nested-list')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(5000);
+      await scrollToIncludes('Fix the release path')(page);
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'nested-list',
+        check:
+          'A reply that is only a nested list: the numbers, the bullets and every line of text, on the bubble’s full width',
+      });
+    }
+  }
+
+  if (phase('cards-tonight')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await page.goto(`${WEB}/chat/design`);
+      await sleep(5000);
+      for (const [name, text, check] of [
+        [
+          'card-cp-path',
+          'Exported 24 icons. I need to copy them into the site repo.',
+          'The copy card under it: the title names where it goes, the whole path wrapped in the command',
+        ],
+        [
+          'card-risk-note',
+          'Deletes this folder and everything in it. It can’t be undone.',
+          'A risky call: the warning icon, the command, the Mac’s one-line why under it, the always-allow sentence as the card note',
+        ],
+        ['card-folded-phone', 'Allowed on your phone', 'A folded card: “Allowed on your phone”'],
+        [
+          'card-folded-lock',
+          'Allowed from the Lock Screen',
+          'A folded card: “Allowed from the Lock Screen”',
+        ],
+        ['card-folded-rule', 'Declined by your rule', 'A folded card: “Declined by your rule”'],
+      ]) {
+        await scrollToIncludes(text)(page);
+        await sleep(600);
+        await screen(page, theme, { name, check });
+      }
+    }
+  }
+
+  if (phase('dictation-words')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await page.goto(`${WEB}/settings`);
+      await sleep(4000);
+      await scrollToText('Dictation words')(page);
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'dictation-words',
+        check:
+          'Settings → Dictation words: two typed words (“Added on your Mac”) and two learned (“Learned from your fixes · heard as …”), the footer',
+      });
+      await page.clickText('Tailscale');
+      await sleep(600);
+      await screen(page, theme, {
+        name: 'dictation-words-remove',
+        check: 'Tapping a word offers Remove, and only that',
+      });
+    }
+  }
+
+  if (phase('project-preview')) {
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await startMock();
+      await page.goto(`${WEB}/projects`);
+      await sleep(4000);
+      await screen(page, theme, {
+        name: 'project-preview-empty',
+        check: 'Each project card has one quiet Preview row with "Show the site"',
+      });
+      await page.clickLabel('Show the site');
+      await sleep(3500);
+      await screen(page, theme, {
+        name: 'project-preview-phone',
+        check: 'The phone-width picture on the card, "Taken just now", refresh beside the toggle',
+      });
+      await page.clickText('Desktop');
+      await sleep(500);
+      await page.clickText('Show it at desktop width');
+      await sleep(3500);
+      await screen(page, theme, {
+        name: 'project-preview-desktop',
+        check: 'The desktop picture, wide, on the same card',
+      });
+      await page.clickText('Show the site');
+      await sleep(2500);
+      await screen(page, theme, {
+        name: 'project-preview-notrunning',
+        check: 'A site that isn’t running: one plain sentence and Try again, on its own card',
+      });
+    }
   }
 
   if (phase('team-setup')) {
