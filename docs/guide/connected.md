@@ -52,4 +52,5 @@ each. Its pages open in a tab group called Terminal. It works while Mogbot is op
 closed, the tools say so.
 
 From a project tab or your Terminal, anything that sends, posts, pays, deletes or shares asks you
-first on a card in the Chief of Staff's chat (and on your phone), the same as for agents.
+first on a card in the Chief of Staff's chat (and on your phone). These follow your team's
+Independence, but never past Bold: even on Unleashed, a send from a tab or the Terminal asks.
