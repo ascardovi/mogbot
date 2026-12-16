@@ -708,6 +708,32 @@ describe('the total, across every account', () => {
     expect(g.total.left).toBe(43);
   });
 
+  it('an account out on its 5-hour limit keeps its weekly figure', () => {
+    const five = { ...week(97, 3 * H), kind: 'five_hour' };
+    const out = { out: true, outUntil: NOW + 3 * H };
+    const key = (windows: UsageAccountLine['windows']) =>
+      usageGlance([acct('default', { out: true })], inv([line('default', { ...out, windows })]), {
+        now: NOW,
+      }).keys[0];
+    // The limit it waits for is out; its week is as read.
+    const both = key([five, week(79, 96 * H)]);
+    expect(both.limits.map((l) => [l.label, l.used])).toEqual([
+      ['5-hour', 100],
+      ['Weekly', 79],
+    ]);
+    expect(both.limits[1].figure).toBe('79% used');
+    // Out, so it adds nothing now, and its refill is the one it waits for.
+    expect([both.state, both.share, both.refillLimit?.resetsAtMs]).toEqual(['out', 0, NOW + 3 * H]);
+    // The same when the 5-hour limit was never read.
+    const weekly = key([week(79, 96 * H)]);
+    expect(weekly.limits.map((l) => [l.label, l.used])).toEqual([['Weekly', 79]]);
+    expect([weekly.state, weekly.share, weekly.refillLimit?.resetsAtMs]).toEqual([
+      'out',
+      0,
+      NOW + 3 * H,
+    ]);
+  });
+
   it('uses the tighter limit only when an engine reported no week', () => {
     const fiveHour = {
       kind: 'five_hour',

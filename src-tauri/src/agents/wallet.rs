@@ -898,8 +898,11 @@ pub fn reported_out_with_twins(engine: Engine, id: &str, resets_at: i64, now: i6
 /// room again: every plan window it names (5-hour, weekly) has a figure
 /// under 100% and isn't limited, and it names the window that was out (one
 /// resetting when the limit said) or both kinds. A reading that names only
-/// the other window can't say the one that was out is back, so it doesn't.
-pub fn room_clears(limit: &LimitHit, reading: &super::quota::Quota) -> bool {
+/// the other window can't say the one that was out is back, so it doesn't,
+/// unless the reading is `whole`: Claude's usage answer names every window
+/// that applies, so one it doesn't name can't be what is used up (an account
+/// with only a weekly limit stayed marked out on a 5-hour one it doesn't have).
+pub fn room_clears(limit: &LimitHit, reading: &super::quota::Quota, whole: bool) -> bool {
     use super::compute::{family, Family};
     const SAME_RESET_MS: i64 = 30 * 60 * 1000;
     let plan: Vec<&super::quota::QuotaWindow> = reading
@@ -919,7 +922,12 @@ pub fn room_clears(limit: &LimitHit, reading: &super::quota::Quota) -> bool {
     });
     let both = plan.iter().any(|w| family(w) == Some(Family::Session))
         && plan.iter().any(|w| family(w) == Some(Family::Weekly));
-    room && (names_it || both)
+    // A per-model limit may be what was hit: none may be used up either.
+    let nothing_spent = reading
+        .windows
+        .iter()
+        .all(|w| !w.limited && w.used_percent.is_some_and(|p| p < 100.0));
+    room && (names_it || both || (whole && nothing_spent))
 }
 
 /// A reading without a turn shows an account marked out has room again (an
@@ -927,7 +935,13 @@ pub fn room_clears(limit: &LimitHit, reading: &super::quota::Quota) -> bool {
 /// on its other sign-ins too, so turns use it again rather than waiting for
 /// a reset that no longer binds (persona review 2026-11-09). True when a
 /// mark went.
-pub fn back_by_reading(engine: Engine, id: &str, reading: &super::quota::Quota, now: i64) -> bool {
+pub fn back_by_reading(
+    engine: Engine,
+    id: &str,
+    reading: &super::quota::Quota,
+    whole: bool,
+    now: i64,
+) -> bool {
     let mut ids = vec![id.to_string()];
     let marked = |file: &WalletFile, id: &str| {
         file.accounts
@@ -942,7 +956,7 @@ pub fn back_by_reading(engine: Engine, id: &str, reading: &super::quota::Quota, 
     let Some(limit) = known else {
         return false;
     };
-    if !room_clears(&limit, reading) {
+    if !room_clears(&limit, reading, whole) {
         return false;
     }
     ids.extend(twins_of(engine, id));
@@ -2055,7 +2069,8 @@ mod tests {
         // The window that was out, now with room: cleared.
         assert!(room_clears(
             &hit,
-            &q(vec![w("five_hour", 40.0, now() + 3 * H, now())])
+            &q(vec![w("five_hour", 40.0, now() + 3 * H, now())]),
+            false
         ));
         // Both kinds with room: cleared, whatever the reset says.
         assert!(room_clears(
@@ -2063,28 +2078,42 @@ mod tests {
             &q(vec![
                 w("five_hour", 10.0, now() + 5 * H, now()),
                 w("seven_day", 50.0, now() + 90 * H, now())
-            ])
+            ]),
+            false
         ));
         // Only the other window: it can't say the one that was out is back.
         assert!(!room_clears(
             &hit,
-            &q(vec![w("seven_day", 50.0, now() + 90 * H, now())])
+            &q(vec![w("seven_day", 50.0, now() + 90 * H, now())]),
+            false
         ));
         // Still used up, or limited: not cleared.
         assert!(!room_clears(
             &hit,
-            &q(vec![w("five_hour", 100.0, now() + 3 * H, now())])
+            &q(vec![w("five_hour", 100.0, now() + 3 * H, now())]),
+            false
         ));
         let mut limited = w("five_hour", 60.0, now() + 3 * H, now());
         limited.limited = true;
-        assert!(!room_clears(&hit, &q(vec![limited])));
+        assert!(!room_clears(&hit, &q(vec![limited]), false));
         // A reading from before the limit was hit says nothing about after.
         assert!(!room_clears(
             &hit,
-            &q(vec![w("five_hour", 40.0, now() + 3 * H, now() - 2 * H)])
+            &q(vec![w("five_hour", 40.0, now() + 3 * H, now() - 2 * H)]),
+            false
         ));
         // No plan windows at all: nothing to go on.
-        assert!(!room_clears(&hit, &q(vec![])));
+        assert!(!room_clears(&hit, &q(vec![]), false));
+        // Claude's whole answer, weekly only: there is no 5-hour limit to wait for.
+        let weekly = q(vec![w("seven_day", 79.0, now() + 90 * H, now())]);
+        assert!(room_clears(&hit, &weekly, true));
+        // Not when anything it names is used up, a per-model limit included.
+        let opus = w("seven_day_opus", 100.0, now() + 3 * H, now());
+        let week = w("seven_day", 79.0, now() + 90 * H, now());
+        assert!(!room_clears(&hit, &q(vec![week, opus]), true));
+        // Nor from before the limit was hit.
+        let old = q(vec![w("seven_day", 79.0, now() + 90 * H, now() - 2 * H)]);
+        assert!(!room_clears(&hit, &old, true));
     }
 
     /// Found live (`nf-account-pin`): an agent set to an account marked out

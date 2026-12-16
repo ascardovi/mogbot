@@ -349,3 +349,37 @@ fn no_offer_without_a_roomy_other_account() {
     let unread = line("b", "Personal");
     assert!(suggestion_of(&[nearly_out_work(), unread], Some("a"), &Utc, now()).is_none());
 }
+
+/// 16 Dec: a chat that ended on one account's 5-hour limit was carried to the
+/// next account, and the copied entry marked that one out too.
+#[test]
+fn a_limit_carried_from_another_account_is_not_this_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = |uuid: &str| LIMIT_ENTRY.replacen('{', &format!("{{\"uuid\":\"{uuid}\","), 1);
+    let place = |account: &str, lines: &[String]| {
+        let dir = root.path().join(account).join("projects").join("-p");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s1.jsonl");
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        path
+    };
+    let (theirs, ours) = (entry("aaa"), entry("bbb"));
+    let first = place("first", std::slice::from_ref(&theirs));
+    let folders = [root.path().join("first"), root.path().join("next")];
+    // Hit here, with no other copy: this account's.
+    let hit = Some(Some(1_793_022_600_000));
+    assert_eq!(
+        own_limit_in(std::slice::from_ref(&theirs), &first, &folders),
+        hit
+    );
+    // The same entry in the copy on the next account: not its own.
+    let next = place("next", std::slice::from_ref(&theirs));
+    assert_eq!(
+        own_limit_in(std::slice::from_ref(&theirs), &next, &folders),
+        None
+    );
+    // That account then reaches its own limit: marked.
+    let both = [theirs, ours];
+    let next = place("next", &both);
+    assert_eq!(own_limit_in(&both, &next, &folders), hit);
+}

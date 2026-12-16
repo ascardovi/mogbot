@@ -30,7 +30,8 @@ Click it for the full view, also in **Settings → Accounts & usage**.
 - OpenCode doesn't report plan limits, so no limits are shown for it, only tokens.
 
 Limits come back by themselves. The app calls that the **refill**. When an account runs out, the
-chat shows a quiet line with when it refills and a **Retry** button.
+chat shows a quiet line with when it refills and a **Retry** button. An account can be out on its
+5-hour limit with room left in its week: its page shows each limit's own figure.
 
 To keep one agent's routines from using too much, give it a routines cap in tokens: see
 [Routines](routines.md#a-cap-per-agent).
