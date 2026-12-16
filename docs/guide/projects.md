@@ -22,6 +22,16 @@ install it while a checklist ticks off each one. GitHub sign-in is optional.
 
 Projects are shared with Ship Studio: each app opens the other's projects.
 
+## The projects sidebar
+
+The sidebar lists the projects you have open. Agents' temporary scratch folders never show up as
+projects, and an agent never pins a project for you.
+
+**Pinned projects** (Settings → Projects → Sidebar) adds a Pinned group at the top, with **Pin to
+sidebar** in each project's menu and pinned projects first in ⌘1…⌘9. With it off there's no
+Pinned group and no pin item, and ⌘1…⌘9 go to your open projects. Turning it off keeps your pins,
+so they come back when you turn it on again. You can also ask the Chief to turn it on or off.
+
 ## The workspace
 
 Opening a project opens its workspace, on an agent's chat: the agent you last worked with there,

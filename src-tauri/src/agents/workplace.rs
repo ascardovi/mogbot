@@ -12,28 +12,28 @@
 //! the app doesn't know yet is registered as an external project (the same
 //! registry "Add local folder" writes, through the same checks:
 //! `ensure_external_project_registered` refuses anything that doesn't look
-//! like a project), and pinned to the top of the sidebar the first time it is
-//! found. Only the first time: [`FOUND`] remembers what was pinned, so a
-//! project the user unpinned stays unpinned.
+//! like a project). It is never pinned: the sidebar's Pinned group holds only
+//! what the user pinned (the owner, 13 Dec 2026).
 //!
 //! **Never a guess.** Only a folder with a `.git` *directory* counts, found by
 //! walking up from a path a call actually named. A `.git` file (a submodule or
 //! someone's own worktree) stops the walk rather than skipping past it to a
 //! parent repository. The home folder and anything above it, a projects root
-//! itself, the app's own data (agents' homes) and task copies (`.worktrees/`,
-//! whose project the turn already knows) never count.
+//! itself, the app's own data (agents' homes), task copies (`.worktrees/`,
+//! whose project the turn already knows) and temporary folders (an agent's
+//! scratchpad under `/tmp`, `/private/tmp` or the system temp folder) never
+//! count.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use super::work::Action;
 
 /// Emitted when a turn finds a project it is working in that the app just
-/// registered or pinned: the sidebar and the project list re-read.
+/// registered: the sidebar and the project list re-read.
 pub const EVENT_FOUND: &str = "agents://project-found";
 
 /// The project each agent's turn in progress works in, by agent id.
@@ -102,6 +102,30 @@ pub struct Exclusions {
     pub roots: Vec<PathBuf>,
     /// The app's own data: agents' homes, bridge config.
     pub app_data: Vec<PathBuf>,
+    /// Temporary folders: an agent's scratchpad is never a project.
+    pub temp: Vec<PathBuf>,
+}
+
+/// The temporary folders on this machine, as written and as resolved
+/// (`/tmp` is `/private/tmp` on macOS, `$TMPDIR` is under `/private/var`).
+fn temp_dirs() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut add = |p: PathBuf| {
+        if let Ok(real) = std::fs::canonicalize(&p) {
+            if !out.contains(&real) {
+                out.push(real);
+            }
+        }
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    };
+    add(std::env::temp_dir());
+    #[cfg(unix)]
+    for p in ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"] {
+        add(PathBuf::from(p));
+    }
+    out
 }
 
 impl Exclusions {
@@ -115,6 +139,7 @@ impl Exclusions {
             home,
             roots: crate::utils::allowed_project_roots(),
             app_data,
+            temp: temp_dirs(),
         })
     }
 }
@@ -181,7 +206,12 @@ pub fn repo_root(
     ex: &Exclusions,
     probe: &dyn Fn(&Path) -> GitEntry,
 ) -> Option<PathBuf> {
-    if ex.app_data.iter().any(|d| path.starts_with(d)) {
+    if ex
+        .app_data
+        .iter()
+        .chain(&ex.temp)
+        .any(|d| path.starts_with(d))
+    {
         return None;
     }
     if path.components().any(|c| c.as_os_str() == ".worktrees") {
@@ -215,7 +245,7 @@ pub fn project_of(
 }
 
 /// A call the turn made: if it works in a codebase, that is where the turn
-/// works now. A new one is registered and pinned in the background.
+/// works now. A new one is registered in the background.
 pub fn note(app: &AppHandle, agent_id: &str, cwd: &Path, action: &Action) {
     if let Some(named) = action.project.clone() {
         // A project tool: the project is already one of the user's; only its
@@ -256,45 +286,10 @@ fn set(app: &AppHandle, agent_id: &str, root: PathBuf) {
 
 /* ------------------------------------------------------------ registering */
 
-/// Projects found and pinned once, so an unpinned one stays unpinned.
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Found {
-    #[serde(default)]
-    pinned: Vec<String>,
-}
-
-static FOUND: Mutex<()> = Mutex::new(());
-
-fn found_path() -> Option<PathBuf> {
-    super::store::agents_root()
-        .ok()
-        .map(|r| r.join("found-projects.json"))
-}
-
-/// Whether `path` is pinned for the first time (and remember it either way).
-fn first_pin(path: &str) -> bool {
-    let _guard = FOUND.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(file) = found_path() else {
-        return false;
-    };
-    let mut found: Found = std::fs::read(&file)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    if found.pinned.iter().any(|p| p == path) {
-        return false;
-    }
-    found.pinned.push(path.to_string());
-    match serde_json::to_vec_pretty(&found) {
-        Ok(json) => super::store::write_atomic(&file, &json).is_ok(),
-        Err(_) => false,
-    }
-}
-
 /// A folder an agent names as its work's project (`share_result`): the
-/// repository it is in, registered and pinned as any found project is, by
-/// the same rules (never a home, an agent's own folder or a task copy).
+/// repository it is in, registered as any found project is, by the same
+/// rules (never a home, an agent's own folder, a task copy or a temporary
+/// folder).
 /// Returns the repository's path once the app lists it.
 pub async fn adopt_named(app: &AppHandle, agent_id: &str, folder: &Path) -> Option<String> {
     let ex = Exclusions::current()?;
@@ -305,7 +300,7 @@ pub async fn adopt_named(app: &AppHandle, agent_id: &str, folder: &Path) -> Opti
 }
 
 /// Make the project one the app lists (registered when it's outside the
-/// projects folder) and, the first time, pin it to the top of the sidebar.
+/// projects folder). Never pinned: pins are the user's alone.
 async fn adopt(app: &AppHandle, agent_id: &str, path: &str) {
     let registered = crate::commands::external_projects::ensure_external_project_registered(
         app.clone(),
@@ -319,9 +314,8 @@ async fn adopt(app: &AppHandle, agent_id: &str, path: &str) {
             return;
         }
     };
-    let pinned = first_pin(path) && crate::commands::projects::pin_to_top(path).unwrap_or(false);
-    if newly || pinned {
-        tracing::info!(path, newly, pinned, "agent working in a project");
+    if newly {
+        tracing::info!(path, "agent working in a new project");
         let _ = app.emit(
             EVENT_FOUND,
             serde_json::json!({ "path": path, "agentId": agent_id }),
@@ -340,6 +334,11 @@ mod tests {
             app_data: vec![
                 PathBuf::from("/Users/sam/Library/Application Support/Mogbot"),
                 PathBuf::from("/Users/sam/ShipStudio/.shipstudio/agents"),
+            ],
+            temp: vec![
+                PathBuf::from("/tmp"),
+                PathBuf::from("/private/tmp"),
+                PathBuf::from("/private/var/folders/xy/abc123/T"),
             ],
         }
     }
@@ -463,6 +462,60 @@ mod tests {
             project_of(&bash("cd $PROJECT && make"), cwd, &ex(), &probe),
             None
         );
+    }
+
+    // Unix only: the fixtures are Unix paths, which a Windows Path doesn't read as absolute.
+    #[cfg(unix)]
+    #[test]
+    fn an_agents_temporary_scratchpad_is_never_a_project() {
+        // Each holds a `.git` directory, as an agent's `git init` scratchpad does.
+        let probe = disk(
+            &[
+                "/private/tmp/claude-501/s/42/scratchpad",
+                "/tmp/try-it",
+                "/private/var/folders/xy/abc123/T/agent-run",
+            ],
+            &[],
+        );
+        let cwd = Path::new("/Users/sam/ShipStudio/.shipstudio/agents/a1");
+        for command in [
+            "cd /private/tmp/claude-501/s/42/scratchpad && git status",
+            "cd /tmp/try-it && npm test",
+            "git -C /private/var/folders/xy/abc123/T/agent-run log",
+        ] {
+            assert_eq!(
+                project_of(&bash(command), cwd, &ex(), &probe),
+                None,
+                "{command}"
+            );
+        }
+        assert_eq!(
+            repo_root(
+                Path::new("/private/tmp/claude-501/s/42/scratchpad/notes.md"),
+                &ex(),
+                &probe
+            ),
+            None
+        );
+        // A real repository elsewhere still counts.
+        let probe = disk(REPOS, &[]);
+        assert_eq!(
+            project_of(
+                &bash("cd ~/Desktop/Projects/lumen-site && ls"),
+                cwd,
+                &ex(),
+                &probe
+            ),
+            Some(PathBuf::from("/Users/sam/Desktop/Projects/lumen-site"))
+        );
+    }
+
+    #[test]
+    fn this_machines_temp_folder_is_excluded() {
+        let temp = temp_dirs();
+        assert!(temp.contains(&std::env::temp_dir()));
+        #[cfg(target_os = "macos")]
+        assert!(temp.contains(&PathBuf::from("/private/tmp")));
     }
 
     #[test]

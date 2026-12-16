@@ -57,7 +57,7 @@ The macOS menu bar (`src-tauri/src/app_menu.rs`), the Dock menu
 | | Previous Agent / Next Agent | ⌘[ / ⌘] | Agents (also ⌥↑ / ⌥↓) |
 | | Workspace ▸ 1–9 | ⌥1–9 | always |
 | | Terminal Tab ▸ 1–9 | ⌃1–9 | a project |
-| | *the numbered places, by name* | ⌘1–9 | Agents: the agents in list order. Elsewhere: pinned, then open, projects (`projectShortcutOrder`). Only as many as exist, so a free number stays the page's |
+| | *the numbered places, by name* | ⌘1–9 | Agents: the agents in list order. Elsewhere: pinned (with Settings' "Pinned projects" on), then open, projects (`projectShortcutOrder`). Only as many as exist, so a free number stays the page's |
 | Window | Minimize, Zoom, Bring All to Front, the open windows | ⌘M | macOS's own |
 | Help | Keyboard Shortcuts | ⌘/ (and F1) | always |
 | | Show Logs | | always |

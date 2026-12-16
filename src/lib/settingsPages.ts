@@ -164,9 +164,12 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   {
     id: 'projects',
     title: 'Projects',
-    lead: 'Where projects live, what goes into their commits, and their previews and terminals.',
+    lead: 'Where projects live, what goes into their commits, the sidebar, and their previews and terminals.',
     keywords: [
       'projects folder',
+      'pinned projects',
+      'pin',
+      'sidebar',
       'shared libraries',
       'commits',
       'commit message',

@@ -963,6 +963,11 @@ pub struct AppState {
     /// Defaults to false so existing users retain the classic two-row layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compact_workspace_toolbar_enabled: Option<bool>,
+    /// Whether the Projects sidebar has a Pinned group (pin/unpin in project
+    /// menus, pinned rows first in ⌘1…⌘9). Unset means the product default,
+    /// `commands::settings::PINNED_PROJECTS_DEFAULT`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_projects_enabled: Option<bool>,
     /// Whether the selected element's DOM breadcrumb is shown in the preview.
     /// Defaults to true so existing users retain the current preview layout.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -370,6 +370,30 @@ pub fn set_compact_workspace_toolbar_enabled(enabled: bool) -> Result<(), Comman
     write_app_state(&state).map_err(CommandError::from)
 }
 
+/// What "Pinned projects" is when the user never set it. The product's call:
+/// flip this one constant to change it for everyone who hasn't chosen.
+pub const PINNED_PROJECTS_DEFAULT: bool = false;
+
+/// Get whether the Projects sidebar has a Pinned group.
+#[tauri::command]
+#[tracing::instrument]
+pub fn get_pinned_projects_enabled() -> Result<bool, CommandError> {
+    let state = read_app_state();
+    Ok(state
+        .pinned_projects_enabled
+        .unwrap_or(PINNED_PROJECTS_DEFAULT))
+}
+
+/// Set whether the Projects sidebar has a Pinned group. Turning it off keeps
+/// the saved pins (`pins.json`), so turning it back on brings them back.
+#[tauri::command]
+#[tracing::instrument]
+pub fn set_pinned_projects_enabled(enabled: bool) -> Result<(), CommandError> {
+    let mut state = read_app_state();
+    state.pinned_projects_enabled = Some(enabled);
+    write_app_state(&state).map_err(CommandError::from)
+}
+
 /// Get whether the selected element's DOM breadcrumb is shown in the preview.
 #[tauri::command]
 #[tracing::instrument]

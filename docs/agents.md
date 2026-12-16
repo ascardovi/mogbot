@@ -1433,15 +1433,20 @@ got there: its own commands (`cd ~/Desktop/Projects/site && npm run build`,
 `git -C …`, `--prefix`/`--cwd`/`--dir`), reading or editing files there, a
 project tool (`project`), or its binding. Each tool call's paths are walked up
 to the nearest folder with a `.git` **directory** (a `.git` file stops the
-walk); the home folder and above, a projects root, the app's own data and task
-copies (`.worktrees/`) never count. The folder rides on the live status as
+walk); the home folder and above, a projects root, the app's own data, task
+copies (`.worktrees/`) and temporary folders never count. The folder rides on the live status as
 `TurnWork.project`, while the turn runs only.
 
-- **Registered and pinned once.** A repository the app doesn't list yet is
+- **Registered, never pinned.** A repository the app doesn't list yet is
   registered through `ensure_external_project_registered` (its "looks like a
-  project" check included) and pinned to the top of the sidebar the first time
-  it is found (`found-projects.json` beside the agents), so one the user
-  unpinned stays unpinned. `agents://project-found` re-reads pins and the list.
+  project" check included). Agents never pin it: the Pinned group holds only
+  what the user pinned (the owner, 13 Dec 2026; the old `found-projects.json`
+  beside the agents is no longer read). `agents://project-found` re-reads pins
+  and the list.
+- **Temporary folders never count.** An agent's scratchpad under `/tmp`,
+  `/private/tmp`, `/var/tmp` or the system temp folder (`$TMPDIR`, as written
+  and resolved) is not a project even with a `.git` in it: it is neither shown
+  nor registered (`Exclusions::temp`).
 - **Desk:** under the project's sidebar row, "Acme Site · Running the build"
   (the working line's words, `atWorkText`); the row shows as working; an
   unpinned project with an agent in it appears under Active. In the open

@@ -51,6 +51,7 @@ import {
   setTerminalGpuEnabled,
   getCompactWorkspaceToolbarEnabled,
   setCompactWorkspaceToolbarEnabled,
+  setPinnedProjectsEnabled,
   getCommitAttributionEnabled,
   getElementBreadcrumbEnabled,
   getTeamSharingEnabled,
@@ -104,6 +105,7 @@ import {
 import { useActiveAccount } from '../../hooks/useActiveAccount';
 import { useOpenModal } from '../../contexts/ModalContext';
 import { useKeepDevServersRunning } from '../../hooks/useKeepDevServersRunning';
+import { usePinnedProjectsEnabled } from '../../hooks/usePinnedProjectsEnabled';
 import { BRAND } from '../../lib/brand';
 import { SLACK_INVITE_URL } from '../../lib/links';
 
@@ -201,6 +203,7 @@ export function SettingsModal({
   const { activeAccount, accounts } = useActiveAccount();
   const multipleWorkspaces = accounts.length > 1;
   const keepDevServersRunning = useKeepDevServersRunning() ?? true;
+  const pinnedProjectsEnabled = usePinnedProjectsEnabled();
 
   const [analyticsEnabled, setLocalAnalyticsEnabled] = useState(true);
   const [slackCtaVisible, setLocalSlackCtaVisible] = useState(true);
@@ -403,6 +406,16 @@ export function SettingsModal({
       $screen_name: 'Settings',
     });
   }, [compactWorkspaceToolbarEnabled]);
+
+  const handlePinnedProjectsToggle = useCallback(() => {
+    const enabled = !pinnedProjectsEnabled;
+    void setPinnedProjectsEnabled(enabled);
+    void trackEvent('setting_changed', {
+      setting: 'pinned_projects',
+      value: enabled,
+      $screen_name: 'Settings',
+    });
+  }, [pinnedProjectsEnabled]);
 
   const handleElementBreadcrumbToggle = useCallback(() => {
     const enabled = !elementBreadcrumbEnabled;
@@ -707,6 +720,19 @@ export function SettingsModal({
                         on={commitAttributionEnabled}
                         label="Credit the agent in commits"
                         onChange={handleCommitAttributionToggle}
+                        disabled={loading}
+                      />
+                    </Row>
+                  </Group>
+                  <Group id="projects-sidebar" title="Sidebar">
+                    <Row
+                      label="Pinned projects"
+                      description="A Pinned group at the top of the projects sidebar, with Pin to sidebar in each project's menu and pinned projects first in ⌘1…⌘9. Turning it off keeps your pins for when you turn it back on."
+                    >
+                      <Toggle
+                        on={pinnedProjectsEnabled}
+                        label="Pinned projects"
+                        onChange={handlePinnedProjectsToggle}
                         disabled={loading}
                       />
                     </Row>
