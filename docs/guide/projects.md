@@ -50,6 +50,9 @@ agent or a terminal in the sidebar switches between them.
   12"). Enter and ⇧Enter (or the arrows) go to the next and previous, and Esc closes it and puts
   you back in the terminal. It searches everything the terminal still keeps, not just what's on
   screen.
+- **Links in a terminal:** clicking a web address opens it in your browser, including a link behind
+  other text (Claude Code prints those), with no "Do you want to navigate…?" prompt. Only web
+  addresses open this way.
 - **Live preview:** your site as it runs, with device sizes, zoom and full screen. **Every
   breakpoint** shows every device size at once, each page in full. When the dev server returns an
   error, the preview shows it with **Copy error** and **Send to agent**. Send to agent asks first,

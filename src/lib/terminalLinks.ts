@@ -2,9 +2,11 @@
  * Clickable web links for xterm terminals.
  *
  * Makes plain-text URLs (e.g. a dev server printing http://localhost:3000)
- * clickable. OSC 8 explicit hyperlinks already work via xterm's built-in
- * support; this covers everything that isn't emitted as a hyperlink escape.
- * Links open in the system browser via the Tauri opener plugin.
+ * clickable, and opens OSC 8 hyperlinks (a link behind other text, which
+ * Claude Code prints) through `terminalLinkHandler`. Both open in the system
+ * browser via the Tauri opener plugin. xterm's own handler for OSC 8 asked
+ * "Do you want to navigate…?" and then called `window.open()`, which the
+ * webview refuses, so OK did nothing.
  *
  * This is a custom link provider rather than `@xterm/addon-web-links`
  * because the stock addon only joins rows the terminal soft-wrapped
@@ -25,7 +27,7 @@
  * @module lib/terminalLinks
  */
 
-import type { ILink, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
+import type { ILink, ILinkHandler, ITerminalAddon, IDisposable, Terminal } from '@xterm/xterm';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { logger } from './logger';
 
@@ -299,14 +301,7 @@ class MultilineWebLinksAddon implements ITerminalAddon {
             (link): ILink => ({
               text: link.text,
               range: link.range,
-              activate: (_event, uri) => {
-                openUrl(uri).catch((err: unknown) => {
-                  logger.warn('[terminalLinks] Failed to open link', {
-                    uri,
-                    error: String(err),
-                  });
-                });
-              },
+              activate: (_event, uri) => openInBrowser(uri),
             })
           )
         );
@@ -318,6 +313,28 @@ class MultilineWebLinksAddon implements ITerminalAddon {
     this._provider?.dispose();
   }
 }
+
+/** Open a terminal link in the system browser: web addresses only. */
+export function openInBrowser(uri: string): void {
+  if (!/^https?:\/\//i.test(uri) || !isUrl(uri)) {
+    logger.warn('[terminalLinks] Not opening a link that is not a web address', { uri });
+    return;
+  }
+  openUrl(uri).catch((err: unknown) => {
+    logger.warn('[terminalLinks] Failed to open link', { uri, error: String(err) });
+  });
+}
+
+/**
+ * Every terminal's handler for OSC 8 hyperlinks (`createTerminalOptions`):
+ * straight to the browser, no prompt, like a plain URL. Only http(s): xterm
+ * doesn't activate other schemes while `allowNonHttpProtocols` is off, and
+ * `openInBrowser` checks again.
+ */
+export const terminalLinkHandler: ILinkHandler = {
+  activate: (_event, uri) => openInBrowser(uri),
+  allowNonHttpProtocols: false,
+};
 
 /** Create the web-links addon that opens links in the system browser. */
 export function createWebLinksAddon(): ITerminalAddon {
