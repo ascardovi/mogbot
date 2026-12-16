@@ -81,6 +81,7 @@ const busyCommands = {
     dashboardProject('northwind-docs'),
   ],
   list_pinned_projects: [SITE, ACME, MEMBER],
+  get_pinned_projects_enabled: true,
   agents_overview: overview(busyTeam()),
   agents_with_projects: busyTeam(),
 };
@@ -91,6 +92,7 @@ const chatCommands = {
   get_hide_main_branch_warning: true,
   get_dashboard_projects: [dashboardProject('lumen-site'), dashboardProject('acme-marketing')],
   list_pinned_projects: [SITE],
+  get_pinned_projects_enabled: true,
   agents_overview: overview(team()),
   agents_with_projects: team(),
   agents_messages: messagesFor,
@@ -289,6 +291,7 @@ export const projectsAtWorkScenarios: Scenario[] = [
     commands: {
       get_dashboard_projects: [dashboardProject('lumen-site'), dashboardProject('acme-marketing')],
       list_pinned_projects: [SITE],
+      get_pinned_projects_enabled: true,
       agents_overview: overview(team()),
       agents_with_projects: team(),
     },

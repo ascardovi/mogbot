@@ -138,6 +138,7 @@ export const baseCommands: CommandMap = {
   list_projects: projects,
   list_folders: [],
   list_pinned_projects: [],
+  get_pinned_projects_enabled: false,
   get_keep_dev_servers_running: true,
   get_agents_fix_previews: true,
   get_low_power_on_battery: true,
