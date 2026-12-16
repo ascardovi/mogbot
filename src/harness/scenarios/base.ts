@@ -278,6 +278,32 @@ export const baseCommands: CommandMap = {
       model: null,
     },
   },
+  // ⌘K "New plain agent" (and any create): what `agents_create` returns, echoing the input.
+  agents_create: (args: Record<string, unknown>) => {
+    const input = (args.input ?? {}) as Record<string, unknown>;
+    return {
+      id: 'created',
+      name: input.name ?? 'New agent',
+      role: input.role ?? '',
+      shape: 0,
+      color: input.color ?? 'blue',
+      colorway: input.colorway,
+      icon: input.icon,
+      isMain: false,
+      pinned: false,
+      hidden: false,
+      sessionId: null,
+      createdAt: 1_790_000_000_000,
+      lastActivityAt: 1_790_000_000_000,
+      preview: null,
+      unread: 0,
+      pendingApprovals: 0,
+      model: null,
+      muted: false,
+      engine: 'claude',
+      ...(input.plain ? { plain: true } : {}),
+    };
+  },
   // A new Chief opens on its stored greeting (`agents::ensure_main`).
   agents_messages: (args: Record<string, unknown>) =>
     args.agentId === 'chief' ? [chiefGreeting('chief')] : [],

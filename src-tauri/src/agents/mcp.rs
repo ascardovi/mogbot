@@ -642,6 +642,16 @@ pub(super) fn tools_list_for_tests(caller: &store::Agent) -> Value {
 }
 
 fn tools_list(caller: &store::Agent) -> Value {
+    // A plain agent: only what its engine doesn't have (`plain`).
+    if caller.plain() {
+        let mut tools: Vec<Value> = TOOLS
+            .iter()
+            .filter(|t| super::plain::serves(t.name))
+            .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() }))
+            .collect();
+        tools.extend(super::mac_apps::definitions());
+        return json!({ "tools": tools });
+    }
     let mut tools: Vec<Value> = TOOLS
         .iter()
         .filter(|t| serves(t, caller))
@@ -724,6 +734,13 @@ pub async fn handle_rpc(
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            // A plain agent is served only its own short list, on every call.
+            if caller.plain()
+                && !super::plain::serves(name)
+                && super::mac_apps::find(name).is_none()
+            {
+                return fail(-32602, &format!("Unknown tool: {name}"));
+            }
             if let Some(tool) = super::sessions::find(name) {
                 return ok(super::sessions::call(app, &caller, tool, &args).await);
             }
@@ -1424,6 +1441,8 @@ fn list_agents(caller: &store::Agent) -> Value {
     };
     let lines: Vec<String> = agents
         .iter()
+        // A plain agent isn't on the team: nobody hands it work (`plain`).
+        .filter(|a| !a.plain())
         .map(|a| {
             let me = if a.id == caller.id { " (you)" } else { "" };
             let chief = if a.is_main { " [Chief of Staff]" } else { "" };
@@ -1485,7 +1504,7 @@ fn search_team(caller: &store::Agent, query: &str, limit: usize) -> Value {
     let everyone: Vec<store::Agent> = store::list()
         .unwrap_or_default()
         .into_iter()
-        .filter(|a| !a.hidden)
+        .filter(|a| !a.off_team())
         .collect();
     let mut out = Vec::new();
     let remembered: Vec<String> = everyone
@@ -1697,6 +1716,13 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
     };
     if target.id == caller.id {
         return error("That's you.");
+    }
+    // A plain agent takes work from the user only (`plain`).
+    if target.plain() {
+        return error(format!(
+            "{} works only with the user directly. Do this yourself or hand it to another agent.",
+            target.name
+        ));
     }
     let Some(hop) = runner::next_hop(&caller.id) else {
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");

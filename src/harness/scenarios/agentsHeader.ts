@@ -82,6 +82,17 @@ export const agentsHeaderScenarios: Scenario[] = [
     RUNNING
   ),
   {
+    id: 'agents-header-plain',
+    title: 'Agents — chat header, a plain agent',
+    looksRightWhen:
+      'Finance’s header: “Plain” in small neutral text with a thin outline right after the name (never the accent colour), the chevron after it; hovering “Plain” says what it means.',
+    viewport: { width: 1100, height: 800 },
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="finance"]' }],
+    requires: '.agent-chat__header .agent-chat__plain-tag',
+    commands: commands(overview(TEAM.map((a) => (a.id === 'finance' ? { ...a, plain: true } : a)))),
+  },
+  {
     id: 'agents-header-compact',
     title: 'Agents — chat header, compact window',
     looksRightWhen:

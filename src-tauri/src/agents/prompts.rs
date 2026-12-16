@@ -434,6 +434,32 @@ the line. Don't log events there; it is memory, not a diary.\n\n{context}\n\n\
     ]
 }
 
+/// A plain agent's whole briefing from the app (`plain`): who it is, the
+/// short brief, and its memory (a bound one's project and CLAUDE.md, which
+/// its engine doesn't load from an added folder).
+pub fn plain_system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
+    let identity = if agent.role.is_empty() {
+        format!("You are {}, one of the user's agents.", agent.name)
+    } else {
+        format!(
+            "You are {}, one of the user's agents. Your role: {}",
+            agent.name, agent.role
+        )
+    };
+    let mut sections = vec![identity, super::plain::BRIEF.to_string()];
+    if agent.engine == super::engine::Engine::Codex {
+        sections.push(CODEX_SANDBOX.to_string());
+    }
+    if agent.engine == super::engine::Engine::OpenCode {
+        sections.push(OPENCODE_ASKS.to_string());
+    }
+    match bound {
+        None => sections.push(super::plain::MEMORY.to_string()),
+        Some(b) => sections.extend(bound_sections(b)),
+    }
+    sections.join("\n\n")
+}
+
 pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
     let identity = if agent.role.is_empty() {
         format!("You are {}, one of the user's agents.", agent.name)
@@ -486,7 +512,7 @@ pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
 pub fn team(agents: &[Agent], me: &str) -> Option<String> {
     let lines: Vec<String> = agents
         .iter()
-        .filter(|a| a.id != me && !a.hidden)
+        .filter(|a| a.id != me && !a.off_team())
         .map(|a| match a.role.trim() {
             "" => format!("- {}", a.name),
             role => format!("- {}: {role}", a.name),
@@ -514,7 +540,7 @@ pub fn team(agents: &[Agent], me: &str) -> Option<String> {
 fn copies_note(agents: &[Agent], me: &str) -> Option<String> {
     let names: Vec<String> = agents
         .iter()
-        .filter(|a| a.id != me && !a.hidden)
+        .filter(|a| a.id != me && !a.off_team())
         .filter(|a| {
             let n = a.name.to_lowercase();
             n.split(|c: char| !c.is_alphanumeric())

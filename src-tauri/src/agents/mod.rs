@@ -153,6 +153,7 @@ pub mod paste;
 pub mod paths;
 pub mod permissions;
 pub mod phone_signin;
+pub mod plain;
 pub mod plan_grant;
 pub mod policy;
 pub mod policy_card;

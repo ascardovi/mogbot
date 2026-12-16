@@ -231,7 +231,32 @@ impl AgentReach {
     }
 }
 
+/// The registry key of [`Agent::plain`].
+pub const PLAIN_KEY: &str = "plain";
+
 impl Agent {
+    /// A plain agent runs the way its engine does on its own (`plain`): a
+    /// short briefing, the engine's own task list, helpers and compaction,
+    /// and none of the team's machinery (messages between agents, the
+    /// app's task list, nudges, tidying). Kept in `extra`, so a build that
+    /// doesn't know it carries it along untouched.
+    pub fn plain(&self) -> bool {
+        self.extra.get(PLAIN_KEY).and_then(|v| v.as_bool()) == Some(true)
+    }
+
+    pub fn set_plain(&mut self, on: bool) {
+        if on {
+            self.extra.insert(PLAIN_KEY.into(), true.into());
+        } else {
+            self.extra.remove(PLAIN_KEY);
+        }
+    }
+
+    /// Not one of the team as other agents see it: hidden, or plain.
+    pub fn off_team(&self) -> bool {
+        self.hidden || self.plain()
+    }
+
     /// Move it to another engine from its next turn. A session can't cross
     /// engines, and neither can a model.
     pub fn switch_engine(&mut self, engine: super::engine::Engine) {

@@ -968,6 +968,10 @@ pub struct CreateAgentInput {
     /// them; the user keeps the ones they ticked).
     #[serde(default)]
     pub routines: Vec<agents::draft::NewRoutine>,
+    /// A plain agent: its engine working the way it does on its own
+    /// (`agents::plain`).
+    #[serde(default)]
+    pub plain: bool,
     /// Its welcome, first tasks and the apps its job needs, from a draft
     /// (`agents::starters`).
     #[serde(flatten)]
@@ -1025,6 +1029,7 @@ pub async fn agents_create(
     };
     // Its folder, CLAUDE.md, registry entry and routines: off the async workers.
     let opening = input.opening;
+    let plain = input.plain;
     let (agent, added) = blocking(move || {
         let agent = store::create(store::NewAgent {
             name: input.name,
@@ -1045,6 +1050,7 @@ pub async fn agents_create(
         let agent = if model.is_some()
             || project.is_some()
             || template.is_some()
+            || plain
             || engine != Engine::default()
         {
             store::update(&agent.id, |a| {
@@ -1052,6 +1058,7 @@ pub async fn agents_create(
                 a.model = model;
                 a.project = project;
                 a.template = template;
+                a.set_plain(plain);
             })?
         } else {
             agent

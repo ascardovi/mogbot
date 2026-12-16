@@ -27,7 +27,13 @@ import { onMenuAction } from '../lib/nativeMenu';
 import { requestMissionSetup } from '../lib/missions';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { setStayOn, type StayOnChange } from '../lib/remoteAccess';
-import { useAgentsSelector, type AgentsState } from '../lib/agentsStore';
+import {
+  getAgentsSnapshot,
+  refreshAgents,
+  useAgentsSelector,
+  type AgentsState,
+} from '../lib/agentsStore';
+import { createPlainAgent } from '../lib/plainAgent';
 import type { AppView } from '../lib/types';
 import {
   AGENT_EVENTS,
@@ -350,6 +356,24 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
         run: () => {
           requestAgentsIntent({ kind: 'new' });
           setView('agents');
+        },
+      },
+      // A plain agent at once, no dialog: the engine's own behaviour, the user's default engine.
+      {
+        id: 'agents.newPlain',
+        title: 'New plain agent',
+        icon: <PlusIcon size={14} />,
+        category: 'navigation',
+        keywords: ['plain', 'simple', 'engine', 'claude code', 'codex', 'opencode', 'create'],
+        run: async () => {
+          try {
+            const created = await createPlainAgent(getAgentsSnapshot().agents);
+            void refreshAgents();
+            requestAgentsIntent({ kind: 'open', agentId: created.id });
+            setView('agents');
+          } catch (e) {
+            showToast(errorText(e), 'error');
+          }
         },
       },
       {

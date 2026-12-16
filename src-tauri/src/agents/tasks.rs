@@ -920,7 +920,7 @@ pub fn all_loads(now: i64) -> Vec<Load> {
     let mut v: Vec<Load> = store::list()
         .unwrap_or_default()
         .iter()
-        .filter(|a| !a.hidden)
+        .filter(|a| !a.off_team())
         .map(|a| load_of(a, now))
         .collect();
     v.sort_by_key(|l| std::cmp::Reverse((l.overloaded, l.open.len())));
@@ -933,7 +933,7 @@ pub fn closed_since(since: i64) -> Vec<(String, usize)> {
     let mut out: Vec<(String, usize)> = store::list()
         .unwrap_or_default()
         .iter()
-        .filter(|a| !a.hidden)
+        .filter(|a| !a.off_team())
         .filter_map(|a| {
             let n = read(&a.id)
                 .iter()
@@ -952,7 +952,7 @@ pub fn similar_elsewhere(title: &str, except: &str) -> Option<(String, String, S
     store::list()
         .unwrap_or_default()
         .iter()
-        .filter(|a| a.id != except && !a.hidden)
+        .filter(|a| a.id != except && !a.off_team())
         .find_map(|a| {
             open_of(&a.id)
                 .into_iter()
@@ -1240,7 +1240,7 @@ pub fn tick(app: &tauri::AppHandle) {
     }
     let agents = store::list().unwrap_or_default();
     let chief = agents.iter().find(|a| a.is_main).cloned();
-    for agent in agents.iter().filter(|a| !a.hidden) {
+    for agent in agents.iter().filter(|a| !a.off_team()) {
         if super::runner::driven(&agent.id)
             || super::runner::queued(&agent.id)
             || super::runner::status_of(&agent.id).state != "idle"

@@ -44,6 +44,7 @@ import { TextButton } from '../primitives/TextButton';
 import { AgentComposer, LiveSecretHint } from './AgentComposer';
 import { AgentRequestsBar } from './AgentRequests';
 import { AgentKey } from './AgentKey';
+import { PlainAgentTag } from './PlainAgentTag';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
 import { TakeoverBanner, TakeoverTerminal } from './AgentTakeover';
 import { AgentLine, ConversationBar, ConversationBars } from './AgentCard';
@@ -740,6 +741,7 @@ export const AgentChat = memo(function AgentChat({
           size="sm"
         />
         <h2 className="agent-chat__name">{agent.name}</h2>
+        {agent.plain && <PlainAgentTag />}
       </span>
     </span>
   );

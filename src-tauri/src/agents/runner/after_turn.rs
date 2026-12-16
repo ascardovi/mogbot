@@ -20,6 +20,10 @@ pub(super) async fn maybe_tidy(app: &AppHandle, agent_id: &str, finished: bool) 
     let Ok(agent) = store::get(agent_id) else {
         return;
     };
+    // A plain agent's engine compacts its own conversation (`plain`).
+    if agent.plain() {
+        return;
+    }
     if !super::tidy::due(agent.context.as_ref()) {
         return;
     }

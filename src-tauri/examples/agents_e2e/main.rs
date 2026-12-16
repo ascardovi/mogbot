@@ -55,6 +55,7 @@ mod core_jobs;
 mod import_muse;
 mod new_features;
 mod nf_more;
+mod plain_jobs;
 
 type Check = Result<(), String>;
 
@@ -2119,6 +2120,7 @@ fn main() {
                 "slots" => slots(&h).await,
                 "session-prompt" => session_prompt(&h).await,
                 "behaviour" => behaviour::suite(&h).await,
+                "plain" => plain_jobs::suite(&h).await,
                 "adversarial" => adversarial::suite(&h).await,
                 "import" => import_muse::suite(&h).await,
                 "core" => {

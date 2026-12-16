@@ -620,6 +620,8 @@ impl Backend for DesktopBackend {
             project: None,
             template: template.map(|t| t.id.clone()),
             routines: input.routines,
+            // Made at the desk only, for now (`agents::plain`).
+            plain: false,
             opening: crate::agents::starters::Opening {
                 welcome: input.welcome,
                 starters: input.starters,

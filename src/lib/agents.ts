@@ -254,6 +254,11 @@ export interface Agent {
   routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agentTemplates.ts`), if any. */
   template?: string;
+  /**
+   * A plain agent: runs the way its engine does on its own (its own task list
+   * and helpers, a short briefing, no team messages, no app nudges). Absent: false.
+   */
+  plain?: boolean;
   /** Its first-open starters, until the user sends anything (`agents/starters.rs`). */
   starters?: AgentStarter[];
   /** The header's quiet line: what it is doing, how many to do and waiting (`agents/tasks.rs`). */
@@ -1080,6 +1085,8 @@ export interface NewAgentInput {
   welcome?: string;
   starters?: StarterIdea[];
   apps?: string[];
+  /** A plain agent (see `Agent.plain`); omitted is false. */
+  plain?: boolean;
 }
 
 export interface UpdateAgentInput {

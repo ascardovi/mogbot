@@ -271,6 +271,8 @@ export interface Agent {
   routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agents.templates`), if any. */
   template?: string;
+  /** A plain agent: runs the way its engine does on its own. Absent: false. */
+  plain?: boolean;
   /**
    * Its first-open starters (`agents/starters.rs`): three tasks under its
    * welcome, until the user sends anything. Older Macs never send it.
@@ -1812,6 +1814,8 @@ export interface NewAgentInput {
   welcome?: string;
   starters?: StarterIdea[];
   apps?: string[];
+  /** A plain agent (see `Agent.plain`); omitted is false. */
+  plain?: boolean;
 }
 
 /** A ready-made agent, as `agents.templates` offers it (its briefing stays on the Mac). */

@@ -38,6 +38,22 @@ You can also ask the Chief in chat: "Make me an agent that…". It replies with 
 
 There are also ready-made agents to start from (Research assistant, Inbox triage, Weekly review).
 
+## A plain agent
+
+A plain agent works the way its engine does on its own, as if you were using Claude Code, Codex
+or OpenCode directly: it keeps its own task list, uses its engine's own helpers, and gets a short
+briefing instead of the team's full one. To make one, press ⌘K and choose **New plain agent**. It
+is made at once, called "Plain" ("Plain 2" and so on if that name is taken), on your default
+engine and model, and its chat opens. Its chat header says **Plain** beside its name.
+
+What it doesn't do:
+
+- It isn't on the Chief's team list, so the Chief doesn't hand it work.
+- Other agents can't message it, and it doesn't message them.
+- The app doesn't nudge it or keep a task list for it; its engine keeps its own.
+
+You can still talk to it, rename it and change it in **Edit agent** like any other agent.
+
 ## The briefing
 
 An agent's briefing is what it's told to do and how. Change it in the agent's editor (**Edit

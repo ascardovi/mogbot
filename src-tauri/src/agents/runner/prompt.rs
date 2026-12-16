@@ -128,6 +128,15 @@ pub(in crate::agents) fn system_prompt_for(
     layout: &super::project::Layout,
 ) -> String {
     let mut prompt = system_prompt_base(agent, home, layout);
+    // A plain agent: the short brief and how much to do on its own, nothing
+    // else of the app's (`plain`).
+    if agent.plain() {
+        prompt.push_str("\n\n");
+        prompt.push_str(&super::independence::prompt_section(
+            super::policy::independence_for(agent, from_outside(&agent.id)),
+        ));
+        return prompt;
+    }
     prompt.push_str("\n\n");
     prompt.push_str(&prompts::usage_section(
         super::usage_plan::mode().0,
@@ -204,21 +213,26 @@ pub(super) fn system_prompt_base(
     home: &std::path::Path,
     layout: &super::project::Layout,
 ) -> String {
+    let plain = agent.plain();
     let Some(project) = &layout.project else {
-        return prompts::system_prompt(agent, None);
+        return match plain {
+            true => prompts::plain_system_prompt(agent, None),
+            false => prompts::system_prompt(agent, None),
+        };
     };
     let identity: String = std::fs::read_to_string(home.join("CLAUDE.md"))
         .unwrap_or_default()
         .chars()
         .take(40_000)
         .collect();
-    prompts::system_prompt(
-        agent,
-        Some(&prompts::Bound {
-            home: &home.to_string_lossy(),
-            project: &project.to_string_lossy(),
-            identity: &identity,
-            copy: layout.copy.as_ref(),
-        }),
-    )
+    let bound = prompts::Bound {
+        home: &home.to_string_lossy(),
+        project: &project.to_string_lossy(),
+        identity: &identity,
+        copy: layout.copy.as_ref(),
+    };
+    match plain {
+        true => prompts::plain_system_prompt(agent, Some(&bound)),
+        false => prompts::system_prompt(agent, Some(&bound)),
+    }
 }

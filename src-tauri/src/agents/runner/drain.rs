@@ -664,7 +664,10 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 settle_as = Some(note.unwrap_or("Stopped"));
             }
             Ok(Ended::Finished) => {
-                if room_ref.is_none() {
+                // A plain agent's engine keeps its own list: the app adds
+                // no follow-up, kept task or nudge (`plain`).
+                let plain = store::get(&agent_id).map(|a| a.plain()).unwrap_or(false);
+                if room_ref.is_none() && !plain {
                     // Read before `return_results` takes what it owes.
                     let eligible = follow_up_eligible(&agent_id);
                     leave_labels_only_note(&agent_id, &user_said, since);
