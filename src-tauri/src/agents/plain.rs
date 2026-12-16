@@ -239,7 +239,7 @@ mod tests {
         for gone in [
             "## Other agents",
             "## Your task list",
-            "## Projects",
+            "session_message",
             "## Usage limits",
             "## Do it, don't ask",
             "message_agent",

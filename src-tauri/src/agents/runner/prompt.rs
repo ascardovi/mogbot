@@ -131,6 +131,13 @@ pub(in crate::agents) fn system_prompt_for(
     // A plain agent: the short brief and how much to do on its own, nothing
     // else of the app's (`plain`).
     if agent.plain() {
+        // Where a new project goes, so it shows in the user's Projects.
+        if let Ok(root) = crate::utils::projects_root() {
+            prompt.push_str(&format!(
+                "\n\n## Projects\n\nA new site or app is a new folder in `{}` (git init it): there it shows in the user's Projects. Work on an existing project in its own folder.",
+                root.to_string_lossy()
+            ));
+        }
         prompt.push_str("\n\n");
         prompt.push_str(&super::independence::prompt_section(
             super::policy::independence_for(agent, from_outside(&agent.id)),
