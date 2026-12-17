@@ -45,7 +45,7 @@ export function NoteFixLine({ message, arrived }: { message: AgentMessage; arriv
       return;
     }
     requestSettingsTabOnOpen('agents');
-    requestSettingsSectionOnOpen(SECTION[fix as keyof typeof SECTION] ?? 'agent-user-chrome');
+    requestSettingsSectionOnOpen(SECTION[fix] ?? 'agent-user-chrome');
     openModal('settings');
   };
   return (
