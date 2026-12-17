@@ -160,7 +160,98 @@ export const workCommands = (working: boolean) => ({
 
 const openAcme = { click: '[data-agent-id="acme"]' };
 
+/**
+ * The Chief handed the TestFlight build to Native App 1m 50s ago and is
+ * waiting on it (`message_agent`, call-and-wait): its running call names
+ * Native App, whose own turn is six steps in and running the tests.
+ */
+const ASKED = {
+  startedAt: at(2, 0),
+  stepCount: 3,
+  fileCount: 0,
+  doing: 'Messaging Native App',
+  steps: [
+    step(2, 3, 'read', 'Looked at what the team is asking for'),
+    step(2, 6, 'read', 'Checked the team'),
+    step(2, 10, 'message', 'Messaged Native App', { agentId: 'native' }),
+  ],
+  current: {
+    kind: 'message',
+    label: 'Messaging Native App',
+    startedAt: at(2, 10),
+    streams: false,
+    canStop: false,
+    agentId: 'native',
+  },
+  lastSignAt: now,
+};
+
+const HELPER = {
+  startedAt: at(1.8, 0),
+  stepCount: 6,
+  fileCount: 1,
+  doing: 'Running the tests',
+  steps: [
+    step(1.8, 2, 'read', 'Read app.json'),
+    step(1.8, 9, 'search', 'Searched for “buildNumber”'),
+    step(1.8, 20, 'edit', 'Edited app.json'),
+    step(1.8, 31, 'command', 'Installed packages'),
+    step(1.8, 70, 'command', 'Ran the type check'),
+    step(1.8, 90, 'command', 'Running the tests'),
+  ],
+  current: {
+    kind: 'command',
+    label: 'Running the tests',
+    startedAt: at(1.8, 90),
+    streams: true,
+    canStop: true,
+  },
+  lastSignAt: now,
+};
+
+const CHIEF_ASKING = [
+  msg('user', 'Get the new build onto TestFlight.', 2.1),
+  msg('agent', 'Handing this to Native App; it owns the build.', 0, { ts: at(2, 8) }),
+];
+
+const delegating = () => ({
+  agents_overview: overview(
+    TEAM.map((a) =>
+      a.id === 'chief'
+        ? { ...a, status: { ...status('working', 'Messaging Native App'), work: ASKED } }
+        : a.id === 'native'
+          ? { ...a, status: { ...status('working', 'Running the tests'), work: HELPER } }
+          : a
+    )
+  ),
+  agents_messages: (args: Record<string, unknown>) =>
+    args.agentId === 'chief' ? CHIEF_ASKING : messagesFor(args),
+});
+
 export const agentsWorkScenarios: Scenario[] = [
+  {
+    id: 'agents-work-asked',
+    title: 'Agents — waiting on a teammate: the line says what the teammate is doing',
+    looksRightWhen:
+      'The Chief’s chat. Your message, then no bubble for “Handing this to Native App…” (it is under the working line instead, muted). The working line: the Chief’s key, “Native App: Running the tests · 6 steps · 1m 48s” (Native App’s own step, count and time, not the Chief’s).',
+    requires: '.agent-chat__row--working .agent-working__toggle',
+    openSelector: AGENTS_TAB,
+    steps: [{ click: '[data-agent-id="chief"]' }],
+    commands: delegating(),
+  },
+  {
+    id: 'agents-work-asked-open',
+    title: 'Agents — waiting on a teammate, the steps open',
+    looksRightWhen:
+      'The working line opened. The Chief’s steps (Looked at what the team is asking for, Checked the team, its line “Handing this to Native App…” with a speech icon), then the current row “Messaging Native App”, underlined as a link to Native App’s chat, with its timer; under it, one column in, Native App’s own steps (Read app.json … Ran the type check) ending on “Running the tests” with its time.',
+    requires: '.agent-work__nested .agent-work__step',
+    openSelector: AGENTS_TAB,
+    steps: [
+      { click: '[data-agent-id="chief"]' },
+      { click: '.agent-chat__row--working .agent-working__toggle' },
+    ],
+    commands: delegating(),
+  },
   {
     id: 'agents-work-folded',
     title: 'Agents — what a turn did, folded under each reply',

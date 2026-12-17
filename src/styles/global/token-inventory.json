@@ -6026,7 +6026,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 425
+      "consumerCount": 426
     },
     {
       "name": "--border-subtle",
@@ -6970,7 +6970,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 304
+      "consumerCount": 305
     },
     {
       "name": "--spacing-xs",
@@ -7682,7 +7682,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 425
+      "consumerCount": 426
     },
     {
       "name": "--border-subtle",

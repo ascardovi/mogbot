@@ -33,7 +33,8 @@ import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
 import { WorkMenu } from './AgentWorkMenu';
-import { useLiveWork, useTurnChatter } from './AgentWork';
+import { helperWork, useHelper, useLiveWork, useTurnChatter } from './AgentWork';
+import { plainActivity } from '../../lib/agents';
 
 interface WorkingIndicatorProps {
   activity: string | null;
@@ -103,14 +104,23 @@ export function WorkingIndicator({
   // "Working on it" before any, "Still working" when quiet, "3 of 8" only when
   // the step reports it, the timer from 8s. The Mac's own "No progress" line
   // (`step.text`) still wins when it says so.
-  const said = indicatorWords(shown, work, step.now);
+  // Waiting on a teammate it asked (`message_agent`): what that teammate is
+  // doing now, from its own turn: "Native Builder: Running the tests".
+  const helper = useHelper(work?.current?.agentId);
+  const helped = helperWork(helper);
+  const own = indicatorWords(shown, work, step.now);
+  const said = helped
+    ? indicatorWords(plainActivity(helper?.status.activity), helped, step.now)
+    : own;
+  const counted = helped ?? work;
+  const phrase = helped && helper ? `${helper.name}: ${said.phrase}` : said.phrase;
   const words = needsOk
     ? needsOk.line
-    : (step.text ??
-      (bare || leaving ? null : shown && !work ? shown : (said.phrase ?? NO_STEP_YET)));
+    : ((helped && !step.quiet ? null : step.text) ??
+      (bare || leaving ? null : shown && !work ? shown : (phrase ?? NO_STEP_YET)));
   const steps =
-    work && work.stepCount > 0
-      ? `${work.stepCount} ${work.stepCount === 1 ? 'step' : 'steps'}`
+    counted && counted.stepCount > 0
+      ? `${counted.stepCount} ${counted.stepCount === 1 ? 'step' : 'steps'}`
       : null;
   const meta =
     needsOk || step.quiet ? '' : [said.progress, steps, said.elapsed].filter(Boolean).join(' · ');

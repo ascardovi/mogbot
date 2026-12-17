@@ -114,6 +114,8 @@ export interface WorkStep {
   summary?: string;
   /** The last lines a long or failed command printed (finished timelines only). */
   output?: string[];
+  /** A `message_agent` step: the teammate it asked, by id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** A tool known to take a while (`agents::describe::Slow`); a newer Mac may send another. */
@@ -144,6 +146,8 @@ export interface LiveCall {
   chrome?: boolean;
   /** A Claude in Chrome call while the Mac's screen is locked: its Allow window can't show. */
   locked?: boolean;
+  /** A `message_agent` call waiting on a teammate's turn: that agent's id. Older Macs omit it. */
+  agentId?: string;
 }
 
 /** `agents::work::StepOutcome`. */

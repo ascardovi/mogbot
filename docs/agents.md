@@ -1058,6 +1058,17 @@ steps has no line.
   chat" below for the desk: the lines are still the user's news, now on
   the working line instead of as a bubble each (Julian, 2026-12-17: "I also
   don't want to have it just send a bazillion messages").
+- **Waiting on a teammate** (`message_agent`, call-and-wait through
+  `runner/switchboard.rs`). The call and its step carry the teammate's id
+  (`agentId` on `LiveCall` and `WorkStep`, resolved as the call itself
+  resolves it), and the call counts as a wait, so it never reads "Still
+  working". While it is open and the teammate is working, the asker's
+  working line speaks for the teammate from its own live turn in the store:
+  "Native App: Running the tests · 6 steps · 1m 49s". Opened, the
+  teammate's steps so far sit one column in under "Messaging Native App",
+  whose words open the teammate's chat (its steps open while it works).
+  After the call returns, or the window lapses, the "Messaged …" step keeps
+  that link. Desk only.
 - **Outcomes are observed**: a call is a request, so each step is matched to
   what came back by id (Claude Code's `tool_result` by `tool_use_id`, with
   `is_error` and the permission decision beside it; a Codex item's

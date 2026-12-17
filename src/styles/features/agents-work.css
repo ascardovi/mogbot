@@ -172,6 +172,28 @@
   font-style: italic;
 }
 
+/* A step that asked a teammate: its words open that teammate's chat. */
+.text-button.button.agent-work__asked {
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-default);
+  text-underline-offset: 0.2em;
+}
+
+/* Under the call waiting on a teammate: the teammate's own steps, one
+   column in, so whose work is whose stays plain. */
+.agent-work__nested {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+.agent-work__nested .agent-work__steps {
+  padding: var(--spacing-2xs) 0 0;
+}
+
 /* What it said on the way: its words in full, wrapping, a shade brighter
    than the steps' labels so they read as its voice, not one more step. */
 .agent-work__step--said {

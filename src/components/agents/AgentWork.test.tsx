@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { resetTurnStepsForTests } from '../../lib/turnSteps';
 import { AgentBubble, WorkingIndicator } from './AgentChatItems';
 import { TurnChatterContext } from './AgentWork';
+import { __resetAgentsStore, refreshAgents } from '../../lib/agentsStore';
+import { act } from '@testing-library/react';
 import type { Agent, AgentMessage, TurnWork } from '../../lib/agents';
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -262,5 +264,96 @@ describe('a timeline its page sent without steps', () => {
     fail = false;
     fireEvent.click(retry);
     expect(await screen.findByText('Its steps are no longer kept.')).toBeInTheDocument();
+  });
+});
+
+describe('waiting on a teammate it asked', () => {
+  afterEach(() => {
+    cleanup();
+    __resetAgentsStore();
+    clearMocks();
+  });
+
+  const t0 = Date.now() - 100_000;
+  const helperTurn: TurnWork = {
+    startedAt: t0 + 5_000,
+    stepCount: 6,
+    fileCount: 0,
+    steps: [
+      { at: t0 + 6_000, kind: 'read', label: 'Read app.json' },
+      { at: t0 + 60_000, kind: 'command', label: 'Running the tests' },
+    ],
+    current: {
+      kind: 'command',
+      label: 'Running the tests',
+      startedAt: t0 + 60_000,
+      streams: true,
+      canStop: false,
+    },
+    lastSignAt: Date.now(),
+  };
+  const asking: TurnWork = {
+    startedAt: t0,
+    stepCount: 1,
+    fileCount: 0,
+    steps: [{ at: t0 + 4_000, kind: 'message', label: 'Messaged Builder', agentId: 'builder' }],
+    current: {
+      kind: 'message',
+      label: 'Messaging Builder',
+      startedAt: t0 + 4_000,
+      streams: false,
+      canStop: false,
+      agentId: 'builder',
+    },
+    lastSignAt: Date.now(),
+  };
+  const withTeam = async () => {
+    mockIPC(
+      (cmd) =>
+        cmd === 'agents_overview'
+          ? {
+              agents: [
+                {
+                  id: 'builder',
+                  name: 'Builder',
+                  home: '/h/b',
+                  status: { state: 'working', activity: 'Running the tests', work: helperTurn },
+                },
+              ],
+              engineReady: true,
+            }
+          : null,
+      { shouldMockEvents: true }
+    );
+    await act(async () => {
+      await refreshAgents();
+    });
+  };
+
+  it('says what the teammate is doing, with its steps and time', async () => {
+    await withTeam();
+    const { container } = render(
+      <WorkingIndicator activity="Messaging Builder" work={asking} agent={agent} />
+    );
+    expect(container.querySelector('.agent-working__activity')?.textContent).toBe(
+      'Builder: Running the tests'
+    );
+    expect(container.querySelector('.agent-working__meta')?.textContent).toMatch(/· 6 steps · /);
+  });
+
+  it('opens on its own steps nested under the call, and the call opens its chat', async () => {
+    await withTeam();
+    const openAgent = vi.fn();
+    const { container } = render(
+      <TurnChatterContext.Provider value={{ byAnchor: new Map(), live: [], openAgent }}>
+        <WorkingIndicator activity="Messaging Builder" work={asking} agent={agent} />
+      </TurnChatterContext.Provider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Builder: Running the tests/ }));
+    const nested = container.querySelector('.agent-work__nested');
+    expect(nested?.textContent).toContain('Read app.json');
+    expect(nested?.textContent).toContain('Running the tests');
+    fireEvent.click(screen.getByRole('button', { name: 'Messaging Builder' }));
+    expect(openAgent).toHaveBeenCalledWith('builder');
   });
 });

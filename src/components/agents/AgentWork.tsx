@@ -53,6 +53,7 @@ import { MessageAttachments } from './AgentAttachments';
 import { StepOutput } from './AgentLiveStep';
 import { BrowserStill } from './AgentBrowserLive';
 import { stepLine } from '../../../packages/companion-protocol/src/work';
+import { useAgentsSelector } from '../../lib/agentsStore';
 import { useTurnSteps } from '../../lib/turnSteps';
 import { stepIndex } from '../../lib/agentDesk';
 import {
@@ -100,11 +101,87 @@ export function StepIcon({ kind }: { kind: string }) {
 export interface TurnChatterLines {
   byAnchor: Map<string, AgentMessage[]>;
   live: AgentMessage[];
+  /** Opens another agent's chat (a teammate it asked). */
+  openAgent?: (agentId: string) => void;
 }
 
 const NO_CHATTER: TurnChatterLines = { byAnchor: new Map(), live: [] };
 export const TurnChatterContext = createContext<TurnChatterLines>(NO_CHATTER);
 export const useTurnChatter = () => useContext(TurnChatterContext);
+
+/**
+ * The teammate a `message_agent` call asked (`agentId` on the call or its
+ * step), from the store: its own turn's state is the helper's live work.
+ */
+export function useHelper(agentId: string | undefined): Agent | null {
+  return useAgentsSelector((s) =>
+    agentId ? (s.agents.find((a) => a.id === agentId) ?? null) : null
+  );
+}
+
+/** The helper is on it now: its own running turn. */
+export const helperWork = (helper: Agent | null): TurnWork | null =>
+  helper && helper.status.state !== 'idle' ? (helper.status.work ?? null) : null;
+
+/** Opens the helper's chat, with its steps open when it is still working. */
+function useOpenHelper() {
+  const { openAgent } = useTurnChatter();
+  if (!openAgent) return null;
+  return (helper: Agent) => {
+    const work = helperWork(helper);
+    if (work) rememberLiveOpen(helper.id, work.startedAt, true);
+    openAgent(helper.id);
+  };
+}
+
+/** A step that asked a teammate: its words open that teammate's chat. */
+function AskedLabel({ line, agentId }: { line: string; agentId: string }) {
+  const helper = useHelper(agentId);
+  const open = useOpenHelper();
+  if (!helper || !open) {
+    return (
+      <span className="agent-work__label" title={line}>
+        {line}
+      </span>
+    );
+  }
+  return (
+    <TextButton
+      tabIndex={0}
+      className="agent-work__label agent-work__asked"
+      title={`Open ${helper.name}’s chat`}
+      onClick={() => open(helper)}
+    >
+      {line}
+    </TextButton>
+  );
+}
+
+/** Under the call waiting on a teammate: the teammate's own steps so far, live. */
+function HelperSteps({ agentId }: { agentId: string }) {
+  const helper = useHelper(agentId);
+  const work = helperWork(helper);
+  if (!helper || !work) return null;
+  const call = work.current;
+  return (
+    <div className="agent-work__nested">
+      <StepList
+        work={work}
+        agent={helper}
+        live={{
+          activity: null,
+          current: call
+            ? {
+                call,
+                elapsed: stepOffset({ ...call, at: call.startedAt }, work.startedAt),
+                details: null,
+              }
+            : null,
+        }}
+      />
+    </div>
+  );
+}
 
 /** Its own words, in full, at their place among the steps. */
 function SaidRow({ line, startedAt }: { line: AgentMessage; startedAt: number }) {
@@ -165,9 +242,13 @@ function StepRow({
         />
       ) : (
         <>
-          <span className="agent-work__label" title={line}>
-            {line}
-          </span>
+          {step.agentId ? (
+            <AskedLabel line={line} agentId={step.agentId} />
+          ) : (
+            <span className="agent-work__label" title={line}>
+              {line}
+            </span>
+          )}
           <StepTime step={step} startedAt={startedAt} />
         </>
       )}
@@ -229,11 +310,16 @@ function CurrentRow({ current }: { current: CurrentStep }) {
   return (
     <li className="agent-work__step" data-kind={call.kind} data-current>
       <StepIcon kind={call.kind} />
-      <span className="agent-work__label" title={call.label}>
-        {call.label}
-      </span>
+      {call.agentId ? (
+        <AskedLabel line={call.label} agentId={call.agentId} />
+      ) : (
+        <span className="agent-work__label" title={call.label}>
+          {call.label}
+        </span>
+      )}
       <time className="agent-work__time">{elapsed}</time>
       {details && <div className="agent-work__output">{details}</div>}
+      {call.agentId && <HelperSteps agentId={call.agentId} />}
     </li>
   );
 }

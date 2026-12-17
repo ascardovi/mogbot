@@ -2327,6 +2327,7 @@ export const agentsMessagesSummary = {
         "files": [
           "Header.tsx"
         ],
+        "lastStepAt": 1762290022000,
         "startedAt": 1762290013000,
         "stepCount": 17,
         "steps": [],

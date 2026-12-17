@@ -1085,6 +1085,7 @@ fn only_claude_in_chrome_calls_can_wait_on_chromes_allow_window() {
         can_stop: false,
         chrome: false,
         locked: false,
+        agent_id: None,
     };
     assert!(serde_json::to_value(&call).unwrap().get("chrome").is_none());
     let chrome = serde_json::to_value(LiveCall {
@@ -1094,4 +1095,31 @@ fn only_claude_in_chrome_calls_can_wait_on_chromes_allow_window() {
     .unwrap();
     assert_eq!(chrome["chrome"], json!(true));
     assert!(chrome.get("locked").is_none());
+}
+
+/// Asking a teammate waits on its turn (`runner::switchboard`): the step
+/// and the running call carry who it asked, and the wait isn't "stuck".
+#[test]
+fn a_call_to_a_teammate_says_who_and_waits_on_it() {
+    let mut a = call(
+        &ours("message_agent"),
+        "c",
+        json!({"agent": "Scout", "message": "go"}),
+    );
+    assert_eq!(a.label, "Messaged Scout");
+    // Resolved from the registry in the app; set here as it would be.
+    a.peer = Some("scout".into());
+    let mut live = Live::default();
+    live.action(a, 1);
+    assert_eq!(live.work.steps[0].agent_id.as_deref(), Some("scout"));
+    let running = live.current.as_ref().unwrap();
+    assert_eq!(running.peer.as_deref(), Some("scout"));
+    assert!(running.waits);
+    // On the wire, only where there is one.
+    let step = serde_json::to_value(&live.work.steps[0]).unwrap();
+    assert_eq!(step["agentId"], json!("scout"));
+    assert!(serde_json::to_value(WorkStep::blank())
+        .unwrap()
+        .get("agentId")
+        .is_none());
 }

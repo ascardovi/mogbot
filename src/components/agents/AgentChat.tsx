@@ -1021,8 +1021,8 @@ export const AgentChat = memo(function AgentChat({
     return owned.filter((m) => !hidden.has(m.id));
   }, [owned, hiddenKey]);
   const chatterLines = useMemo(
-    () => ({ byAnchor: chatter.byAnchor, live: chatter.live }),
-    [chatter]
+    () => ({ byAnchor: chatter.byAnchor, live: chatter.live, openAgent: onOpenAgent }),
+    [chatter, onOpenAgent]
   );
   // The agent's open copy of its project: only its newest card offers Keep /
   // Discard, and that card reads the live status (it waits while working).

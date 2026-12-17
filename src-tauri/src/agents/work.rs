@@ -123,6 +123,10 @@ pub struct WorkStep {
     /// it never reaches the phone or a notification.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_exact: bool,
+    /// A `message_agent` call: the teammate it asked, by id, so its step can
+    /// open that agent's chat. Absent on every other step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 impl WorkStep {
@@ -138,6 +142,7 @@ impl WorkStep {
             summary: None,
             output: Vec::new(),
             has_exact: false,
+            agent_id: None,
         }
     }
 }
@@ -175,6 +180,10 @@ pub struct LiveCall {
     /// can't show its Allow window until someone unlocks it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// A `message_agent` call waiting on a teammate's turn: that agent's id,
+    /// so the working line can say what the teammate is doing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 /// A turn's timeline. Live (on the status) while it runs, `endedAt` once over.
@@ -295,6 +304,8 @@ pub struct Action {
     /// The tool's bare name as the engine reported it (`save_skill`, `Bash`),
     /// so a tool can tell the engine has reported its own call ([`caught_up`]).
     pub tool: String,
+    /// The teammate a `message_agent` call asks, by id.
+    pub peer: Option<String>,
 }
 
 /// A tool's bare name: `mcp__app__save_skill` is `save_skill`.
@@ -661,6 +672,7 @@ fn act(
         command: None,
         exact: None,
         tool: String::new(),
+        peer: None,
     }
 }
 
@@ -753,12 +765,17 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
         "approve" => return None,
         "message_agent" => {
             let n = named("agent", "an agent");
-            act(
+            let mut a = act(
                 StepKind::Message,
                 format!("Messaged {n}"),
                 format!("Messaging {n}"),
                 format!("message {n}"),
-            )
+            );
+            // Who it waits on (`runner::switchboard`), as the call itself resolves it.
+            a.peer = field("agent")
+                .and_then(|name| store::find_addressed(&name).ok().flatten())
+                .map(|t| t.id);
+            a
         }
         "create_agent" => {
             let n = named("name", "an agent");
@@ -1631,14 +1648,22 @@ struct Running {
     /// A call that waits on someone else by design (a helper, a session):
     /// quiet isn't stuck ([`waits_on_others`]).
     waits: bool,
+    /// The teammate a `message_agent` call waits on.
+    peer: Option<String>,
 }
 
 /// The app's tools that sit until another agent or a session answers. Their
 /// silence is the wait, not a stall (issue #31).
 fn waits_on_others(tool: &str) -> bool {
-    ["session_wait", "session_progress", "wait_for_agent"]
-        .iter()
-        .any(|t| tool == *t || tool.ends_with(&format!("__{t}")))
+    // `message_agent` waits on the teammate's turn (`runner::switchboard`).
+    [
+        "session_wait",
+        "session_progress",
+        "wait_for_agent",
+        "message_agent",
+    ]
+    .iter()
+    .any(|t| tool == *t || tool.ends_with(&format!("__{t}")))
 }
 
 /// A Claude in Chrome tool, under its own name or the name an added account
@@ -1834,6 +1859,7 @@ impl Live {
             outcome: None,
             image: None,
             has_exact: exact.is_some(),
+            agent_id: action.peer.clone(),
             ..WorkStep::blank()
         });
         self.keep_exact(n, exact);
@@ -1858,6 +1884,7 @@ impl Live {
             needle: action.command.as_deref().and_then(needle),
             chrome: claude_in_chrome(&action.tool),
             waits: waits_on_others(&action.tool),
+            peer: action.peer,
             ..Running::default()
         });
         self.running = Some(id);
@@ -2295,6 +2322,7 @@ pub fn live(agent_id: &str) -> Option<TurnWork> {
                     can_stop: command && r.needle.is_some(),
                     chrome: r.chrome,
                     locked: r.chrome && locked_now(),
+                    agent_id: r.peer.clone(),
                 }
             }),
             last_sign_at: Some(live.last_sign),
