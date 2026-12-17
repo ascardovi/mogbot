@@ -58,6 +58,9 @@ fn the_app_owned_system_prompt_stays_within_its_budget() {
     assert!(chief.contains("Never write that the user approved unless you quote their message"));
     assert!(chief.contains("on an `ask_plan` card with the exact text"));
     assert!(!plain.contains("unless you quote their message"));
+    // A job in one teammate's project goes over whole, its last step included.
+    assert!(chief.contains("hand it over whole, the final outward step"));
+    assert!(!plain.contains("hand it over whole"));
     // Recurring work gets an agent that owns it, drafted once.
     assert!(chief.contains("gets an agent that owns it"));
     assert!(chief.contains("`first_task` to run the first one now"));

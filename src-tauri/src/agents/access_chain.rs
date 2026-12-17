@@ -592,14 +592,41 @@ pub fn env_credential(dir: &std::path::Path, names: &[&str]) -> Option<(String, 
 }
 
 /// "This project already has SANITY_API_TOKEN in .env.local": the answer to
-/// an ask its bound project can already meet, before any card.
+/// an ask its bound project can already meet, before any card. With no
+/// project of its own, or nothing there, a teammate's bound project (those
+/// it handed work to first): the step goes to that teammate, never the value.
 pub fn project_has(agent: &Agent, names: &[&str]) -> Option<String> {
-    let dir = std::path::PathBuf::from(agent.project.as_deref()?);
-    let (var, file) = env_credential(&dir, names)?;
-    Some(format!(
-        "This project already has {var} in {file} ({}). Use it from there (load the file in your script; never print the value) instead of asking the user. Ask only if it turns out not to work.",
-        dir.display()
-    ))
+    if let Some(dir) = agent.project.as_deref().map(std::path::PathBuf::from) {
+        if let Some((var, file)) = env_credential(&dir, names) {
+            return Some(format!(
+                "This project already has {var} in {file} ({}). Use it from there (load the file in your script; never print the value) instead of asking the user. Ask only if it turns out not to work.",
+                dir.display()
+            ));
+        }
+    }
+    let handed: Vec<String> = super::runner::handoffs::read(&agent.id)
+        .into_iter()
+        .rev()
+        .map(|h| h.to.id)
+        .collect();
+    let mut team: Vec<Agent> = store::list()
+        .ok()?
+        .into_iter()
+        .filter(|a| a.id != agent.id && a.project.is_some() && a.project != agent.project)
+        .collect();
+    team.sort_by_key(|a| {
+        handed
+            .iter()
+            .position(|id| *id == a.id)
+            .unwrap_or(usize::MAX)
+    });
+    team.iter().find_map(|mate| {
+        let (var, file) = env_credential(std::path::Path::new(mate.project.as_deref()?), names)?;
+        let name = &mate.name;
+        Some(format!(
+            "{name}'s project already has {var} in {file}: hand this step to {name} with message_agent (the whole step, the final one and its go-live card included) instead of asking the user for access, and don't ask for or copy the value."
+        ))
+    })
 }
 
 /// Where a teammate's sign-in card goes: the Chief's chat, when the teammate

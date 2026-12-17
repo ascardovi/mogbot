@@ -2932,7 +2932,14 @@ signed-in browser and say which account it's in, and ask only if both fail.
    (`access_chain::env_credential`): the agent is told "This project already
    has SANITY_API_TOKEN in .env.local" and no card is raised. The value is
    never read out. `request_secret` checks the same by its name. Not for
-   outside text.
+   outside text. With no project of its own, or nothing there, a
+   teammate's bound project is checked too (those it handed work to
+   first): "Blog's project already has SANITY_API_TOKEN in .env.local:
+   hand this step to Blog". Observed 17 Dec 2026: the Chief asked the user
+   for a CMS token sitting in the project agent's own file, after relaying
+   the job step by step and trying the last step itself; its briefing now
+   says to hand a job in one teammate's project over whole, the final
+   outward step and its go-live card included.
 
 1. **Said no already**, for anyone on the team (declined, or "Not needed",
    on a card or on the setup checklist, kept after the checklist is put
