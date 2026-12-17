@@ -71,3 +71,29 @@ export function newestFrom(items: ChatItem[], count: number): string | null {
   }
   return null;
 }
+
+/**
+ * Whether a chat opening now may fade its lines in (`data-fade` on
+ * `.agent-chat__messages`, agents-motion.css). The fade starts at opacity 0,
+ * and WebKit suspends CSS animations in a page it thinks is hidden: a window
+ * behind others, or an app launched (or relaunched) while another app is in
+ * front. The fade then held every line at 0 (the header, composer and
+ * sidebar drawn, the messages blank, though in the DOM and the accessibility
+ * tree). So it fades only when it is surely seen: the page visible and this
+ * window focused, which a launch behind other windows never is. Otherwise
+ * the lines are simply there.
+ */
+export function fadeOnOpen(doc: Pick<Document, 'visibilityState' | 'hasFocus'>): boolean {
+  try {
+    return doc.visibilityState === 'visible' && doc.hasFocus();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How long the fade may hold `data-fade` before it is taken off, so a window
+ * hidden in the moment after opening never keeps its lines at opacity 0
+ * (a timer still fires in a hidden page, if throttled). Longer than the fade.
+ */
+export const FADE_BACKSTOP_MS = 400;

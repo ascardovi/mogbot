@@ -59,7 +59,7 @@ import { AgentSchedulePopover } from './AgentSchedulePopover';
 import { AgentUsageRing } from './AgentUsageRing';
 import { AgentFilesModal } from './AgentFilesModal';
 import { RememberModal } from './AgentRemember';
-import { useArrivals, useFollowBottom, usePresence } from './useAgentMotion';
+import { useArrivals, useFollowBottom, useOpenFade, usePresence } from './useAgentMotion';
 import { useNextLine } from './useNextLine';
 import { useMessageGaps } from './messageGaps';
 import { useRowAnchoring } from './useRowAnchoring';
@@ -581,6 +581,10 @@ export const AgentChat = memo(function AgentChat({
     return null;
   });
   const [atBottom, setAtBottom] = useState(true);
+  // The lines fade in only when the window is surely seen, and the fade is
+  // taken off shortly after either way: a hidden window suspends the
+  // animation and held every line at opacity 0 (`fadeOnOpen`).
+  const fadeIn = useOpenFade();
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -2290,6 +2294,7 @@ export const AgentChat = memo(function AgentChat({
                       <div
                         className="agent-chat__messages"
                         ref={messagesRef}
+                        data-fade={fadeIn || undefined}
                         data-greeting={(greetingOnly && engineReady) || undefined}
                       >
                         {/* Asked once, for an install that never answered it. On a

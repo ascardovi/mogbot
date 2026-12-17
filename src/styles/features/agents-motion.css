@@ -110,8 +110,11 @@
 /* Switching agents: AgentsView keeps the old conversation up until the new
    one's messages are in, and the new one lands already scrolled to its
    bottom (measured: no scroll frames, no layout shift). Its lines then fade
-   up in place — opacity only, so nothing moves. */
-.agent-chat__messages {
+   up in place — opacity only, so nothing moves. Only with `data-fade`, set
+   when the window is surely seen (fadeOnOpen, lib/chatMount.ts) and taken
+   off soon after: WebKit suspends animations in a hidden window, and a
+   launch behind other windows held every line at this fade's opacity 0. */
+.agent-chat__messages[data-fade] {
   animation: agents-motion-fade-in var(--transition-interaction) backwards;
 }
 
@@ -314,7 +317,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-chat__messages,
+  .agent-chat__messages[data-fade],
   .agent-chat__messages > [data-arrived],
   .agent-chat__footer .agent-chat__jump,
   .agents-list > *,

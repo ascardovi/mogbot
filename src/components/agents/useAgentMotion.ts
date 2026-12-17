@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { FADE_BACKSTOP_MS, fadeOnOpen } from '../../lib/chatMount';
 import { prefersReducedMotion } from '../../lib/motion';
 import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
 
@@ -378,4 +379,20 @@ export function useFlipReorder(
       row.style.transform = '';
     }
   }, [containerRef, selector, orderKey]);
+}
+
+/**
+ * Whether a chat just opened fades its lines in (`data-fade`): only when the
+ * window is surely seen (`fadeOnOpen`), and never for longer than
+ * `FADE_BACKSTOP_MS`, a plain timer rather than a frame or an animation's
+ * end, which a hidden window never delivers. Off, the lines are just there.
+ */
+export function useOpenFade(): boolean {
+  const [fade, setFade] = useState(() => fadeOnOpen(document));
+  useEffect(() => {
+    if (!fade) return;
+    const off = window.setTimeout(() => setFade(false), FADE_BACKSTOP_MS);
+    return () => window.clearTimeout(off);
+  }, [fade]);
+  return fade;
 }
