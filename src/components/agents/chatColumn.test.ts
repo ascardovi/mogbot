@@ -28,7 +28,6 @@ const ON_THE_COLUMN: [file: string, selector: string][] = [
   ['agents-composer.css', '.agent-composer'],
   ['agents-composer.css', '.agent-composer__notice'],
   ['agents-surfaces.css', '.agent-bars'],
-  ['agents-rooms.css', '.agent-room__ask'],
 ];
 
 /** Full pages have their own, wider column (960px), centred the same way. */
@@ -62,7 +61,6 @@ describe('the conversation column', () => {
       'agents-chat.css',
       'agents-composer.css',
       'agents-surfaces.css',
-      'agents-rooms.css',
       'agents-team.css',
       'usage-view.css',
     ];

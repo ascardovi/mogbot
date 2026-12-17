@@ -34,7 +34,7 @@
 //! - [`task`]: a copy of the project (a git worktree) per task, kept or discarded
 //! - [`procs`]: a turn's whole process tree, so Stop and quit leave nothing running
 //! - [`prompts`]: voice and role
-//! - [`rooms`]: group conversations of 2–6 agents, @one or @everyone
+//! - [`rooms`]: removed; where old room threads are kept
 //! - [`search`]: find a message across every conversation
 //! - [`secrets`]: credentials an agent asked for, kept in the Keychain, never shown to it
 //! - [`mac_apps`]: this Mac's Calendar, Reminders, Contacts, Notes and Messages as tools, one Allow per app
@@ -172,7 +172,6 @@ pub mod review;
 pub mod rewind;
 pub mod rewind_code;
 pub mod risk_note;
-pub mod room_tools;
 pub mod rooms;
 pub mod routine_cap;
 pub mod routine_steps;

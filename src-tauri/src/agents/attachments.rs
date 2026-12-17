@@ -392,7 +392,7 @@ pub fn sweep_unreferenced(home: &Path, log: &str, older_than: std::time::SystemT
         if meta.modified().map_or(true, |t| t > older_than) {
             continue;
         }
-        // Files sent in a room are in its thread, not in this agent's log.
+        // Files sent in a room are in its kept thread, not in this agent's log.
         if super::rooms::any_log_mentions(&name) {
             continue;
         }

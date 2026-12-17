@@ -182,7 +182,10 @@ export const MAC_FEATURES = {
   replyToMessage: 'messages.reply',
   /** Agents carry their "When…" routines as `watches`, shown read-only. */
   whenRoutines: 'routines.when',
-  /** Rooms: the `rooms.*` methods and `rooms.changed`. */
+  /**
+   * Rooms: the `rooms.*` methods and `rooms.changed`.
+   * @deprecated Rooms were removed (17 Dec 2026): no longer sent by a current Mac.
+   */
   rooms: 'rooms',
   /** Login cards (`approval.login`) and the `agents.login*` / `agents.reach` methods. */
   logins: 'logins',

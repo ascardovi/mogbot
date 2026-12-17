@@ -1,4 +1,4 @@
-//! Getting work to an agent: every way a message reaches its inbox (the user, a routine, outside text, a room, another agent's request or answer), the seal on its memory while it answers outside text, and starting its worker.
+//! Getting work to an agent: every way a message reaches its inbox (the user, a routine, outside text, another agent's request or answer), the seal on its memory while it answers outside text, and starting its worker.
 
 use super::*;
 
@@ -83,13 +83,12 @@ pub(super) fn user_inbound(message_id: &str, text: String, typed: Option<String>
 }
 
 /// The user's own words when the latest of what a turn answers is a message
-/// they typed in this chat: never another agent's message, a routine, a
-/// room, outside text or a notice the app queued. Every typed message in
+/// they typed in this chat: never another agent's message, a routine,
+/// outside text or a notice the app queued. Every typed message in
 /// the batch counts ("Always a lot to do with those" / "you're always
 /// allowed to do those"), but only when the last one is typed.
 pub(super) fn typed_of(batch: &[Inbound], outside: bool) -> Option<String> {
-    let plain =
-        |m: &Inbound| matches!(m.from, From::User) && !m.routine && !m.outside && m.room.is_none();
+    let plain = |m: &Inbound| matches!(m.from, From::User) && !m.routine && !m.outside;
     let last = batch.last()?;
     if outside || !plain(last) || last.typed.is_none() {
         return None;
@@ -253,54 +252,19 @@ pub fn enqueue_from_outside_in(
     );
 }
 
-/// Queue a turn for a member of a room: asked there by the user, or brought
-/// in by another member's @mention (`agents::rooms`). `outside`: the reply
-/// that brought it in answered text from outside, and the taint goes with it
-/// (see [`from_outside`]).
-pub fn enqueue_room(
-    app: &AppHandle,
-    agent_id: &str,
-    text: String,
-    room: super::rooms::RoomRef,
-    outside: bool,
-) {
-    push(app, agent_id, room_inbound(text, room, outside));
-}
-
-/// What [`enqueue_room`] queues: a room ask, owed to no agent, carrying the
-/// outside taint of the reply that brought it in.
-pub(super) fn room_inbound(text: String, room: super::rooms::RoomRef, outside: bool) -> Inbound {
-    Inbound {
-        call: None,
-        cap: None,
-        id: String::new(),
-        text,
-        from: From::User,
-        reply: false,
-        routine: false,
-        ticket: None,
-        room: Some(room),
-        outside,
-        resume: 0,
-        typed: None,
-        conversation: None,
+/// Room asks an older build left queued or held (Rooms were removed, 17
+/// Dec 2026): dropped with one log line, never run, so nothing meant for a
+/// room's thread lands in the agent's own chat.
+pub(super) fn drop_room_asks(agent_id: &str, queued: &mut Vec<Inbound>) {
+    let before = queued.len();
+    queued.retain(|m| m.room.is_none());
+    if queued.len() < before {
+        tracing::info!(
+            agent = agent_id,
+            dropped = before - queued.len(),
+            "[Agents] Dropped room asks an older build queued: Rooms were removed"
+        );
     }
-}
-
-/// Whether the agent has been asked in this room and hasn't started on it:
-/// it's busy with something else, or waiting for a slot.
-pub fn queued_for_room(agent_id: &str, room_id: &str) -> bool {
-    let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    let here = |m: &Inbound| m.room.as_ref().is_some_and(|x| x.room_id == room_id);
-    // Held for a pause is still waiting: it runs on Resume (also after a
-    // restart, when the agent has no runtime yet).
-    let held = super::paused::held_any(agent_id, here);
-    let Some(r) = runtimes.get(agent_id) else {
-        return held;
-    };
-    let in_this_room = r.room.as_ref().is_some_and(|x| x.room_id == room_id);
-    let asked = r.queue.iter().any(here) || held;
-    asked && (!in_this_room || r.queued || held)
 }
 
 /// Whether the agent's turn in progress answers text from outside (a
@@ -608,7 +572,7 @@ pub(super) fn give_answer(
 }
 
 /// A request from another agent (`message_agent`), carrying the outside
-/// taint of the sender's turn, as a room's @mention does.
+/// taint of the sender's turn.
 pub fn enqueue_request(
     app: &AppHandle,
     agent_id: &str,
@@ -715,7 +679,7 @@ pub(super) fn push(app: &AppHandle, agent_id: &str, mut inbound: Inbound) {
         return;
     };
     let mut inbound = inbound;
-    if inbound.room.is_none() && inbound.conversation.is_none() {
+    if inbound.conversation.is_none() {
         inbound.conversation = Some(conversation_for(agent_id, &inbound));
     }
     let admitted = {

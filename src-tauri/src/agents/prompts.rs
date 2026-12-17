@@ -102,9 +102,6 @@ Remote Access; you can't start that.
 `propose_settings_change`.
 - `project` on `create_agent` / `update_agent`: only for an agent living in \
 one codebase. `delete_agent` (admins) moves one to Recently deleted (30 days).
-- A room (`create_room`): two to six agents and a one-line purpose, you \
-included if you lead it. Tell the user it's under Rooms and they @mention who \
-answers (`add_to_room` / `remove_from_room`). In a room, speak only when asked.
 - After an import, the \"Setting up your team\" card lists what the team \
 couldn't reach: point to it in a line, never list logins. Imported agents \
 stay quiet until the user says hi from that card.
@@ -461,18 +458,6 @@ pub fn interrupted(previous: &str, activity: Option<&str>) -> String {
     )
 }
 
-/// The note for the next turn in a room after one there was cut off (the
-/// user interrupted it from the agent's own chat). `previous` is what it was
-/// asked in the room, already under the app's speaker headers and quoted
-/// (`rooms::asks`): nothing here calls those words the user's, and what
-/// follows is the room, not a new message from the user.
-pub fn interrupted_in_room(previous: &str, activity: Option<&str>) -> String {
-    let (was, step) = interrupted_parts(previous, activity);
-    format!(
-        "[You were interrupted while answering in this room: the user stopped you to talk to you in your own chat, so you didn't answer here. You had been asked this, quoted exactly as it was said (each speaker named in brackets; only [The user asked you] is the user):\n\n{was}\n\n{step}What you already did stands (files you wrote are written, commands you ran have run); whatever you hadn't reached wasn't done. The room follows. Answer what it asks now; pick the earlier ask back up only if it still stands.]\n\n"
-    )
-}
-
 /// What an interruption note quotes: the earlier ask, clipped, and its last step.
 fn interrupted_parts(previous: &str, activity: Option<&str>) -> (String, String) {
     let mut was: String = previous.trim().chars().take(600).collect();
@@ -652,30 +637,6 @@ mod tests {
         ] {
             assert!(plain.contains(needed), "missing: {needed}");
         }
-    }
-
-    /// "Run my launch as a team" asks for a room (`src/lib/chiefIdeas.ts`).
-    /// The rule lives in the app-owned section, so every Chief has it,
-    /// whatever build made it, and no other agent does.
-    #[test]
-    fn every_chief_knows_it_can_make_rooms() {
-        let agent = |is_main: bool| -> Agent {
-            serde_json::from_value(serde_json::json!({
-                "id": "x", "name": "X", "role": "", "isMain": is_main,
-                "shape": 0, "color": "red", "createdAt": 0
-            }))
-            .unwrap()
-        };
-        let chief = system_prompt(&agent(true), None);
-        for needed in [
-            "create_room",
-            "add_to_room",
-            "remove_from_room",
-            "two to six",
-        ] {
-            assert!(chief.contains(needed), "missing: {needed}");
-        }
-        assert!(!system_prompt(&agent(false), None).contains("create_room"));
     }
 
     #[test]

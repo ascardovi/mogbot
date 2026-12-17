@@ -102,12 +102,9 @@ fn queued(id: &str, from: From, routine: bool) -> Inbound {
     m
 }
 
+/// A room ask as an older build queued it (Rooms were removed).
 fn in_room(mut m: Inbound) -> Inbound {
-    m.room = Some(super::super::rooms::RoomRef {
-        room_id: "room1".into(),
-        hop: 1,
-        asker: super::super::rooms::Asker::User,
-    });
+    m.room = Some(serde_json::json!({ "roomId": "room1", "hop": 1 }));
     m
 }
 
@@ -149,14 +146,15 @@ fn a_pause_holds_the_queue_on_disk_and_resume_runs_it_once_in_order() {
     assert!(RUNTIMES.lock().unwrap().get("p2").unwrap().queue.is_empty());
     assert_eq!(held_count("p2"), 3);
     assert!(store::agent_home("p2").unwrap().join("held.json").exists());
-    // Restart between the pause and Resume: the file is read back, in order.
+    // Restart between the pause and Resume: the file is read back, in order,
+    // without the room ask an older build held (Rooms were removed).
     HELD.lock().unwrap().as_mut().unwrap().remove("p2");
-    assert_eq!(held_count("p2"), 3);
+    assert_eq!(held_count("p2"), 2);
     let ids: Vec<String> = with_held("p2", |h| h.iter().map(|m| m.id.clone()).collect());
-    assert_eq!(ids, ["u1", "a1", "room1"]);
+    assert_eq!(ids, ["u1", "a1"]);
     // Resume appends them to the queue and saves it before forgetting them.
     let mut rt = HashMap::new();
-    assert_eq!(release_into(&mut rt, "p2", false), ["u1", "a1", "room1"]);
+    assert_eq!(release_into(&mut rt, "p2", false), ["u1", "a1"]);
     assert!(store::agent_home("p2").unwrap().join("inbox.json").exists());
     assert_eq!(held_count("p2"), 0);
     assert!(!store::agent_home("p2").unwrap().join("held.json").exists());
@@ -229,24 +227,15 @@ fn a_hold_that_could_not_be_saved_keeps_the_words_on_disk_and_in_memory_once() {
 }
 
 #[test]
-fn a_delete_takes_what_was_held_and_a_rooms_stop_takes_its_asks() {
+fn a_delete_takes_what_was_held() {
     let _serial = store::tests_lock();
     let home = tempfile::tempdir().unwrap();
     store::set_root_for_tests(Some(home.path().to_path_buf()));
     std::fs::create_dir_all(store::agent_home("p7").unwrap()).unwrap();
-    hold_all(
-        "p7",
-        vec![
-            queued("a1", agent("Mail"), false),
-            in_room(queued("room1", agent("Scout"), false)),
-        ],
-    );
+    hold_all("p7", vec![queued("a1", agent("Mail"), false)]);
     // A plain Stop leaves them for Resume.
     let (_, dropped) = stop_queue("p7", false);
     assert!(dropped.is_empty());
-    assert_eq!(held_ids("p7"), ["a1", "room1"]);
-    // The room's Stop takes its own ask only.
-    assert!(stop_in_room("p7", "room1"));
     assert_eq!(held_ids("p7"), ["a1"]);
     // A delete takes the rest, so the asker is told.
     let (_, dropped) = stop_queue("p7", true);
@@ -298,13 +287,7 @@ fn a_held_message_is_on_its_way_and_owed_and_waiting_in_its_room() {
     let home = tempfile::tempdir().unwrap();
     store::set_root_for_tests(Some(home.path().to_path_buf()));
     std::fs::create_dir_all(store::agent_home("p4").unwrap()).unwrap();
-    hold_all(
-        "p4",
-        vec![
-            queued("a1", agent("Mail"), false),
-            in_room(queued("room1", agent("Scout"), false)),
-        ],
-    );
+    hold_all("p4", vec![queued("a1", agent("Mail"), false)]);
     // Not left out of a fresh session's recap: it runs on Resume.
     assert!(on_the_way("p4").contains("a1"));
     // Mail asked p4: p4 owes Mail an answer although it hasn't started.
@@ -313,7 +296,6 @@ fn a_held_message_is_on_its_way_and_owed_and_waiting_in_its_room() {
         runtimes.entry("p4".into()).or_default();
         assert_eq!(owes_reply(&runtimes, "mail").as_deref(), Some("p4"));
     }
-    assert!(queued_for_room("p4", "room1"));
     RUNTIMES.lock().unwrap().remove("p4");
     with_held("p4", std::mem::take);
     store::set_root_for_tests(None);
@@ -370,7 +352,7 @@ fn a_paused_agent_with_only_a_held_file_is_found_after_a_restart() {
     let held = new("Holder");
     store::update(&held.id, |a| a.paused = true).unwrap();
     let ask = |id: &str| {
-        let mut m = in_room(queued(id, From::App, false));
+        let mut m = queued(id, From::App, false);
         m.from = From::Agent {
             sender: AgentRef {
                 id: asker.id.clone(),
@@ -380,18 +362,16 @@ fn a_paused_agent_with_only_a_held_file_is_found_after_a_restart() {
         };
         m
     };
-    hold_all(&held.id, vec![ask("r1")]);
+    // With a room ask an older build held, read back from disk and dropped.
+    hold_all(&held.id, vec![ask("a1"), in_room(ask("r1"))]);
     // A restart: held.json is on disk, no runtime, nothing in memory.
     HELD.lock().unwrap().as_mut().unwrap().remove(&held.id);
     RUNTIMES.lock().unwrap().remove(&held.id);
-    assert!(queued_for_room(&held.id, "room1"));
     assert_eq!(
         owes_reply(&HashMap::new(), &asker.id).as_deref(),
         Some(held.id.as_str())
     );
-    assert!(stop_in_room(&held.id, "room1"), "the room's Stop takes it");
-    assert!(held_ids(&held.id).is_empty());
-    assert!(!queued_for_room(&held.id, "room1"));
+    assert_eq!(held_ids(&held.id), ["a1"], "the room ask is dropped");
     store::set_root_for_tests(None);
 }
 
@@ -624,16 +604,6 @@ fn a_resume_whose_queue_write_fails_keeps_them_held() {
         .unwrap_or_else(|e| e.into_inner())
         .remove("p16");
     store::set_root_for_tests(None);
-}
-
-#[test]
-fn a_room_ask_another_agent_brought_in_is_held_not_run() {
-    let mut m = in_room(queued("r1", From::User, false));
-    assert_eq!(fate(&m), Fate::Run, "the user's own room ask runs");
-    m.room.as_mut().unwrap().asker = super::super::rooms::Asker::Agent {
-        name: "Scout".into(),
-    };
-    assert_eq!(fate(&m), Fate::Hold);
 }
 
 #[test]

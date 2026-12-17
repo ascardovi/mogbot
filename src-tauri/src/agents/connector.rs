@@ -326,7 +326,6 @@ pub fn interview_status(agent_id: &str) -> Option<runner::Status> {
         activity: Some(progress_line(t)),
         since: Some(t.started_at),
         work: None,
-        room: None,
     })
 }
 

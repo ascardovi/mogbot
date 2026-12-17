@@ -30,7 +30,6 @@ import { agentsQaScenarios } from './agentsQa';
 import { agentsCatchUpScenarios } from './agentsCatchUp';
 import { agentsBriefBlocksScenarios } from './agentsBriefBlocks';
 import { agentsPreviewScenarios } from './agentsPreview';
-import { agentsRoomsScenarios } from './agentsRooms';
 import { agentsTakeoverScenarios } from './agentsTakeover';
 import { agentsStackScenarios } from './agentsStack';
 import { agentsFirstWinScenarios } from './agentsFirstWin';
@@ -113,7 +112,6 @@ export const scenarios: Scenario[] = [
   ...agentsCatchUpScenarios,
   ...agentsBriefBlocksScenarios,
   ...agentsPreviewScenarios,
-  ...agentsRoomsScenarios,
   ...agentsTakeoverScenarios,
   ...agentsStackScenarios,
   ...agentsFirstWinScenarios,

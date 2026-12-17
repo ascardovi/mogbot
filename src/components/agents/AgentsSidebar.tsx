@@ -6,7 +6,7 @@
  *
  * There is one group, so there is no group header: the Projects | Agents
  * toggle above it says where you are. The foot, outside the scroller, on the
- * rows' grid: New agent as the neutral key with New room as its second half
+ * rows' grid: New agent as the neutral key with New folder beside it
  * (`AgentsSidebarActions`), then Usage, then Routines (`RoutinesRow`) sharing
  * the last row with the phone, remote and Settings icons. The sidebar's top field searches
  * conversations here; while it has a query the results take the list's place.
@@ -62,13 +62,9 @@ import {
   sectionAgents,
   setGroupMode,
   startNamingGroup,
-  toggleCollapsed,
   useAgentGroups,
   type AgentGroup,
 } from '../../lib/agentGroups';
-
-/** The Rooms section's fold, kept with the groups' folds. */
-const ROOMS_KEY = 'rooms';
 import { Button } from '../primitives/Button';
 import { FooterRowIcon } from '../workspace/FooterRowIcon';
 import { IconButton } from '../primitives/IconButton';
@@ -81,8 +77,6 @@ import { AgentLevelBadge } from './AgentLevelPicker';
 import { AgentActionItems, type AgentActions } from './AgentActions';
 import { AgentsSearchResults } from './AgentsSearchResults';
 import { AgentMark } from './AgentSwitcher';
-import { RoomRow, type RoomActions } from './AgentRoomParts';
-import { ROOM_WHAT, sortRooms, type Room } from '../../lib/agentRooms';
 import { useFlipReorder, useNewKeys } from './useAgentMotion';
 import { useSteadyList } from './useAttentionOrder';
 import { useLiveAgent } from '../../lib/agentsStore';
@@ -121,9 +115,6 @@ interface AgentsSidebarProps {
   onOpenAgent: (agentId: string) => void;
   /** The hit last opened, marked as the row is. */
   currentHit?: string | null;
-  /** Group conversations, each with its members as they are now. */
-  rooms: { room: Room; members: Agent[] }[];
-  roomActions: RoomActions;
   /** First run: the hint under the Chief's row starts a first agent. */
   onNew?: () => void;
 }
@@ -391,8 +382,6 @@ export function AgentsSidebar({
   onOpenAgent,
   currentHit,
   actions,
-  rooms,
-  roomActions,
   onNew,
 }: AgentsSidebarProps) {
   const hasAgents = agents.length > 0;
@@ -431,26 +420,8 @@ export function AgentsSidebar({
     agents.length > 0
   );
 
-  // The one row in the Tab order: the open one (an agent or a room), else the first.
-  const openRoom = rooms.some((r) => `room:${r.room.id}` === selectedId);
-  const tabStop = openRoom || shown.some((a) => a.id === selectedId) ? selectedId : shown[0]?.id;
-
-  // Rooms fold as a group does (the fold is kept with the groups'). Folded,
-  // the open room and any that is waiting on you or unread still show, so
-  // folding never hides something new.
-  const roomsFolded = grouping.collapsed.includes(ROOMS_KEY);
-  const roomRows = sortRooms(rooms.map((r) => r.room))
-    .map((room) => ({
-      room,
-      members: rooms.find((r) => r.room.id === room.id)?.members ?? [],
-    }))
-    .filter(
-      ({ room, members }) =>
-        !roomsFolded ||
-        selectedId === `room:${room.id}` ||
-        room.unread > 0 ||
-        members.some((m) => needsYou(m) && m.status.room === room.id)
-    );
+  // The one row in the Tab order: the open one, else the first.
+  const tabStop = shown.some((a) => a.id === selectedId) ? selectedId : shown[0]?.id;
 
   const custom = grouping.mode === 'custom';
   // The rows' order as shown, for a drop to be placed in.
@@ -521,36 +492,6 @@ export function AgentsSidebar({
                 ))
             : team.map(row)}
           {custom && grouping.naming && <NewGroupField />}
-          {/* Rooms right after the agents, before the hidden ones (as on the
-              phone), so they're seen without scrolling past the hidden list. */}
-          {rooms.length > 0 && (
-            <div className="agents-list__group" role="group" aria-label="Rooms">
-              {/* The groups' own header: a chevron, the name on the names'
-                  column, how many on the right. */}
-              <button
-                type="button"
-                tabIndex={0}
-                className="agents-list__group-toggle"
-                aria-expanded={!roomsFolded}
-                onClick={() => toggleCollapsed(ROOMS_KEY)}
-              >
-                <ChevronRightIcon size={10} className="agents-list__hidden-chevron" />
-                <span className="agents-list__group-title">Rooms</span>
-                <span className="agents-list__group-count">{rooms.length}</span>
-              </button>
-              {roomRows.map(({ room, members }) => (
-                <RoomRow
-                  key={room.id}
-                  room={room}
-                  members={members}
-                  current={selectedId === `room:${room.id}`}
-                  tabStop={selectedId === `room:${room.id}`}
-                  onSelect={onSelect}
-                  actions={roomActions}
-                />
-              ))}
-            </div>
-          )}
           {hidden.length > 0 && (
             <button
               type="button"
@@ -584,25 +525,18 @@ export function AgentsSidebar({
 
 /**
  * The create actions, first in the foot, under the list they add to: one
- * split button, New agent with New room as its icon half (the room half only
- * once there are two agents to talk to). Neutral `default`, never the accent;
- * its icon and label sit on the agent rows' key and name columns. Collapsed,
- * the two stack as icons. Outside the list's scroller, so ten agents or
+ * split button, New agent with New folder as its icon half. Neutral
+ * `default`, never the accent; its icon and label sit on the agent rows' key
+ * and name columns. Collapsed, the two stack as icons. Outside the list's scroller, so ten agents or
  * project groups never push them away (round 4, #10).
  */
 export function AgentsSidebarActions({
-  agentCount,
   collapsed = false,
   onNew,
-  onNewRoom,
 }: {
-  agentCount: number;
   collapsed?: boolean;
   onNew: () => void;
-  onNewRoom: () => void;
 }) {
-  // A room needs two agents to talk to.
-  const room = agentCount >= 2;
   const newAgentTip = `New agent (${kbd('mod', 'N')})`;
   return (
     <div
@@ -647,17 +581,6 @@ export function AgentsSidebarActions({
           aria-label="New folder"
         />
       </Tooltip>
-      {room && (
-        <Tooltip content={`New room. ${ROOM_WHAT}`}>
-          <IconButton
-            variant={collapsed ? 'ghost' : 'default'}
-            className="agents-list__new-room"
-            icon={<CollaboratorsIcon size={14} />}
-            onClick={onNewRoom}
-            aria-label="New room"
-          />
-        </Tooltip>
-      )}
     </div>
   );
 }

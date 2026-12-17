@@ -47,10 +47,12 @@ pub(super) struct Inbound {
     /// turn that answers it settles it by this id, however that turn ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) ticket: Option<String>,
-    /// Asked in a room (`agents::rooms`): the turn replies there, is never
-    /// batched with anything said anywhere else, and owes no agent an answer.
+    /// Asked in a room, by a build from before Rooms were removed (17 Dec
+    /// 2026): dropped when an inbox or held list is read back
+    /// (`inbox::drop_room_asks`), never run; a turn mark that took one is
+    /// never picked up by itself (`recovery::pickup_after`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) room: Option<super::rooms::RoomRef>,
+    pub(super) room: Option<serde_json::Value>,
     /// It carries text from outside (a "When…" routine's items): the turn
     /// that answers it can't change the team, set up routines or edit its
     /// own memory without a card (`from_outside`).
@@ -102,11 +104,6 @@ pub struct Status {
     /// Filled in by [`set_status`] and [`status_of`]; older clients ignore it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<super::work::TurnWork>,
-    /// The room the turn in progress answers in (`agents::rooms`), so a
-    /// room shows its own members' working lines and drafts and nobody
-    /// else's. Filled in like `work`; absent for a turn in the agent's own chat.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub room: Option<String>,
 }
 
 impl Status {
@@ -117,7 +114,6 @@ impl Status {
             activity: Some(activity),
             since: Some(store::now_ms()),
             work: None,
-            room: None,
         }
     }
 
@@ -127,7 +123,6 @@ impl Status {
             activity: None,
             since: None,
             work: None,
-            room: None,
         }
     }
 }
@@ -181,8 +176,6 @@ pub(super) struct Runtime {
     /// Something other than a routine firing was in the turn in progress
     /// (or in a turn it replaced): its cost is nobody's routine's.
     pub(super) turn_mixed: bool,
-    /// The room the turn in progress answers in, if it was asked in one.
-    pub(super) room: Option<super::rooms::RoomRef>,
     /// The conversation the turn in progress answers in (`conversations`).
     pub(super) conversation: Option<String>,
     /// The turn in progress (or one it replaced) answers text from outside.

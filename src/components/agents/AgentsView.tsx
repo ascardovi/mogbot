@@ -79,15 +79,12 @@ import {
 import {
   getAgentsSnapshot,
   loadMessages,
-  loadRoomMessages,
   openConversation,
   readChat,
   refreshAgents,
-  refreshRooms,
   startConversation,
   useAgentsSelector,
   useAgentsShape,
-  useRoomsList,
 } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
@@ -103,7 +100,6 @@ import {
   BellOffIcon,
   CheckIcon,
   CloseIcon,
-  CollaboratorsIcon,
   CommentIcon,
   EditFieldIcon,
   GraduationCapIcon,
@@ -123,8 +119,6 @@ import { useAgentProjects } from './AgentProject';
 import { AccountSwitcher } from './AccountSwitcher';
 import { AgentsUsageView } from './AgentsUsageView';
 import { USAGE_ID } from '../../lib/agentAccounts';
-import { RoomChat } from './RoomChat';
-import { RoomEditorModal } from './RoomEditorModal';
 import { AgentPreviewPane } from './AgentPreviewPane';
 import { AgentBrowserPane } from './AgentBrowserLive';
 import {
@@ -133,16 +127,6 @@ import {
   useAgentPreviewRequest,
 } from './AgentPreviewContext';
 import type { AgentPreviewServer } from '../../lib/agentPreview';
-import { useRoomRows, type RoomActions } from './AgentRoomParts';
-import {
-  deleteRoom,
-  focusRoom,
-  roomIdOf,
-  roomKey,
-  sortRooms,
-  updateRoom,
-  type Room,
-} from '../../lib/agentRooms';
 import { kbd } from '../../lib/shortcuts';
 import { agentsNeedingYou } from '../../../packages/companion-protocol/src/attention';
 import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../lib/teamSetup';
@@ -158,8 +142,9 @@ function readSelected(): string | null {
       id === CATCHUP_ID ||
       id === USAGE_ID ||
       id === ROUTINES_ID ||
-      // A mission's page, from before Missions were removed (17 Dec 2026).
-      id?.startsWith('mission:')
+      // A mission's page or a room, from before they were removed (17 Dec 2026).
+      id?.startsWith('mission:') ||
+      id?.startsWith('room:')
       ? null
       : id;
   } catch {
@@ -242,17 +227,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const [jump, setJump] = useState<{ agentId: string; messageId: string } | null>(null);
 
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
-  const rooms = useRoomsList();
-  const roomRows = useRoomRows(agentsById);
-  const roomsLoaded = useAgentsSelector((s) => s.roomsLoaded);
-  // A room (`room:<id>`), if that's what's open and it still exists.
-  const openRoomId = roomIdOf(selectedId);
-  const room = openRoomId ? (rooms.find((r) => r.id === openRoomId) ?? null) : null;
-  const [roomEditor, setRoomEditor] = useState<{ open: boolean; room: Room | null }>({
-    open: false,
-    room: null,
-  });
-  const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
   // "What's in flight" (the sidebar’s bell or ⌘K), else the last agent you had open, else the Chief of Staff.
   const teamOpen = selectedId === TEAM_ID;
   // Catch up (the sidebar's top row, the bell, ⌘K): what waits on you, one at a time.
@@ -261,9 +235,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const usageOpen = selectedId === USAGE_ID;
   // Routines (the sidebar's Routines row, ⌘K): every agent's routines in one list.
   const routinesOpen = selectedId === ROUTINES_ID;
-  const roomOpen = room !== null;
   const selected =
-    teamOpen || catchUpOpen || usageOpen || routinesOpen || roomOpen
+    teamOpen || catchUpOpen || usageOpen || routinesOpen
       ? null
       : (selectedId && agentsById.get(selectedId)) ||
         agents.find((a) => a.isMain) ||
@@ -296,16 +269,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     return () => cancelAnimationFrame(frame);
   }, [focusAsk, shown?.id]);
 
-  // A room open: its lines don't count as unread while it's in front.
-  useEffect(() => {
-    if (!room) return;
-    writeSelected(roomKey(room.id));
-    void focusRoom(room.id);
-    if (!getAgentsSnapshot().messages[roomKey(room.id)]) void loadRoomMessages(room.id);
-  }, [room?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A room that's gone (deleted here or elsewhere): back to the Chief.
-  if (openRoomId && roomsLoaded && !room) setSelectedId(null);
-
   useEffect(() => {
     if (!selected) {
       // On "What's in flight" no conversation is on screen, so replies still count as unread.
@@ -320,7 +283,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   // is: its reads start now, beside the list's, rather than after it.
   useEffect(() => {
     const id = readSelected();
-    if (id && roomIdOf(id) === null) readChat(id);
+    if (id) readChat(id);
   }, []);
 
   // Leaving Agents mode: nothing is on screen any more, so new replies count as unread.
@@ -476,10 +439,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const openHit = useCallback(
     (hit: SearchHit) => {
       setCurrentHit(hit.messageId);
-      if (hit.roomId) {
-        setSelectedId(roomKey(hit.roomId));
-        return;
-      }
       openMessage(hit.agentId, hit.messageId, hit.conversation);
     },
     [openMessage]
@@ -658,70 +617,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   );
   const agentProjects = useAgentProjects();
 
-  const roomActions = useMemo<RoomActions>(
-    () => ({
-      onEditRoom: (r: Room) => setRoomEditor({ open: true, room: r }),
-      onToggleRoomMuted: (r: Room) =>
-        void run(async () => {
-          await updateRoom(r.id, { muted: !r.muted });
-          await refreshRooms();
-        }),
-      onDeleteRoom: setDeletingRoom,
-    }),
-    [run]
-  );
-  const openNewRoom = useCallback(() => setRoomEditor({ open: true, room: null }), []);
-
   useCommands(
     () => [
-      ...(agents.length >= 2
-        ? [
-            {
-              id: 'rooms.new',
-              title: 'New room…',
-              icon: <CollaboratorsIcon size={14} />,
-              category: 'action' as const,
-              keywords: ['agents', 'group', 'chat', 'room', 'team', 'together', 'everyone'],
-              run: openNewRoom,
-            },
-          ]
-        : []),
-      ...sortRooms(rooms).map((r) => ({
-        id: `rooms.open.${r.id}`,
-        title: `Open ${r.name}`,
-        icon: <CollaboratorsIcon size={14} />,
-        category: 'navigation' as const,
-        keywords: ['room', 'group', 'agents', 'chat'],
-        run: () => openAgent(roomKey(r.id)),
-      })),
-      ...(room
-        ? [
-            {
-              id: 'rooms.edit',
-              title: `${room.name}: members and name…`,
-              icon: <EditIcon size={14} />,
-              category: 'action' as const,
-              keywords: ['room', 'members', 'add', 'remove', 'rename', 'lead', 'leave'],
-              run: () => roomActions.onEditRoom(room),
-            },
-            {
-              id: 'rooms.mute',
-              title: `${room.muted ? 'Unmute' : 'Mute'} ${room.name}`,
-              icon: room.muted ? <BellIcon size={14} /> : <BellOffIcon size={14} />,
-              category: 'action' as const,
-              keywords: ['room', 'notifications', 'quiet', 'unread'],
-              run: () => roomActions.onToggleRoomMuted(room),
-            },
-            {
-              id: 'rooms.delete',
-              title: `Delete ${room.name}…`,
-              icon: <TrashIcon size={14} />,
-              category: 'action' as const,
-              keywords: ['room', 'remove', 'delete', 'leave'],
-              run: () => roomActions.onDeleteRoom(room),
-            },
-          ]
-        : []),
       {
         id: 'agents.nextNeedingYou',
         title: 'Next agent that needs you',
@@ -996,10 +893,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
       actions,
       agentProjects,
       takeover,
-      rooms,
-      room,
-      roomActions,
-      openNewRoom,
       order.length,
       stepAgent,
     ]
@@ -1126,20 +1019,14 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   onOpen={focusSearch}
                 />
               }
-              // The foot, one block on the agent rows' grid: New agent (with
-              // New room as its second half) under the list it adds to, then
-              // Usage, then Routines sharing the last row with the phone,
-              // remote and Settings.
-              // The foot, two rows: New agent (with New folder and New room
-              // beside it), then usage and the gear on one line. Routines and
+              // The foot, two rows: New agent (with New folder beside it),
+              // then usage and the gear on one line. Routines and
               // Pair your phone live behind the gear.
               footerContent={
                 (query.trim().length === 0 || popoverSearch) && (
                   <AgentsSidebarActions
-                    agentCount={listed.length}
                     collapsed={sidebarProps.isSidebarHidden ?? false}
                     onNew={() => openNew()}
-                    onNewRoom={openNewRoom}
                   />
                 )
               }
@@ -1175,12 +1062,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 <SidebarBoundary>
                   <AgentsSidebar
                     agents={listed}
-                    selectedId={room ? roomKey(room.id) : (selected?.id ?? null)}
+                    selectedId={selected?.id ?? null}
                     showHidden={showHidden}
                     onToggleShowHidden={toggleShowHidden}
                     onSelect={setSelectedId}
-                    rooms={roomRows}
-                    roomActions={roomActions}
                     onNew={() => openNew()}
                     actions={actions}
                     query={popoverSearch ? '' : query}
@@ -1206,17 +1091,15 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             )}
             <PaneBoundary
               resetKey={
-                room
-                  ? roomKey(room.id)
-                  : teamOpen
-                    ? TEAM_ID
-                    : catchUpOpen
-                      ? CATCHUP_ID
-                      : usageOpen
-                        ? USAGE_ID
-                        : routinesOpen
-                          ? ROUTINES_ID
-                          : (shown?.id ?? null)
+                teamOpen
+                  ? TEAM_ID
+                  : catchUpOpen
+                    ? CATCHUP_ID
+                    : usageOpen
+                      ? USAGE_ID
+                      : routinesOpen
+                        ? ROUTINES_ID
+                        : (shown?.id ?? null)
               }
             >
               {error && !loaded ? (
@@ -1225,15 +1108,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 <NoEngine
                   onSetUp={(engine) => setEngineSetup({ engine, step: 'install' })}
                   onGoProjects={sidebarProps.onGoProjects}
-                />
-              ) : room ? (
-                <RoomChat
-                  key={room.id}
-                  room={room}
-                  agentsById={agentsById}
-                  onOpenAgent={openAgent}
-                  compact={pageCompact}
-                  {...roomActions}
                 />
               ) : usageOpen ? (
                 <AgentsUsageView compact={pageCompact} onOpenAgent={openAgent} />
@@ -1382,44 +1256,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         />
         <TeamLoginsModal />
         <BrowserSetupModal />
-        {roomEditor.open && (
-          <RoomEditorModal
-            isOpen
-            room={roomEditor.room}
-            agents={agents}
-            onClose={() => setRoomEditor({ open: false, room: null })}
-            onSaved={(saved) => {
-              setRoomEditor({ open: false, room: null });
-              void refreshRooms().then(() => openAgent(roomKey(saved.id)));
-            }}
-          />
-        )}
-        {deletingRoom && (
-          <ProjectActionConfirmModal
-            title={`Delete ${deletingRoom.name}?`}
-            body={
-              <p>
-                The room and its conversation are deleted. Its agents stay, with their memory and
-                their own chats.
-              </p>
-            }
-            hint="This can't be undone."
-            loading={false}
-            confirmLabel="Delete room"
-            loadingLabel="Deleting…"
-            confirmVariant="danger"
-            onCancel={() => setDeletingRoom(null)}
-            onConfirm={() => {
-              const gone = deletingRoom;
-              setDeletingRoom(null);
-              void run(async () => {
-                await deleteRoom(gone.id);
-                if (selectedId === roomKey(gone.id)) setSelectedId(null);
-                await refreshRooms();
-              });
-            }}
-          />
-        )}
         {engineSetup && <EngineSignInModal {...engineSetup} onClose={() => setEngineSetup(null)} />}
         {stopping && (
           // In the agent's own colour: a confirm about Acme is Acme's.

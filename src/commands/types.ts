@@ -51,13 +51,13 @@ export interface Command {
 export type PaletteGroup = CommandCategory | 'agents' | 'recent';
 
 /**
- * The group a command is shown under. Everything about agents and rooms
- * (namespaced `agents.` / `rooms.`) is one group, Agents, whatever category
+ * The group a command is shown under. Everything about agents
+ * (namespaced `agents.`) is one group, Agents, whatever category
  * its hook gave it: the app is Agents first, and those commands used to be
  * split between "Navigate" and "Actions" by which hook happened to make them.
  */
 export function paletteGroup(cmd: Pick<Command, 'id' | 'category'>): PaletteGroup {
-  if (cmd.id.startsWith('agents.') || cmd.id.startsWith('rooms.')) return 'agents';
+  if (cmd.id.startsWith('agents.')) return 'agents';
   return cmd.category;
 }
 

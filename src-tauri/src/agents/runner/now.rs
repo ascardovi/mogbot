@@ -1,9 +1,9 @@
-//! Asking about an agent's turn now: whom it answers and where (user, routine, room, outside text, another agent), its hop and status, whether it is busy or queued, and the pointer to a card waiting on the user.
+//! Asking about an agent's turn now: whom it answers and where (user, routine, outside text, another agent), its hop and status, whether it is busy or queued, and the pointer to a card waiting on the user.
 
 use super::*;
 
 /// The turn in progress answers only scheduled runs (check-ins, routines,
-/// "When…" firings): no user words, no agent's request, no room.
+/// "When…" firings): no user words, no agent's request.
 pub(super) fn quiet_check_in(agent_id: &str) -> bool {
     RUNTIMES
         .lock()
@@ -16,7 +16,6 @@ pub(super) fn quiet_check_in(agent_id: &str) -> bool {
                 && !r.noted
                 && r.origin.is_none()
                 && r.owed.is_empty()
-                && r.room.is_none()
         })
 }
 
@@ -291,19 +290,6 @@ pub(super) fn with_work(agent_id: &str, status: &mut Status) {
     if let Some(work) = status.work.as_mut() {
         (work.handed, work.heard) = super::steer::seen(agent_id);
     }
-    status.room = match status.state {
-        "idle" => None,
-        _ => turn_room(agent_id).map(|r| r.room_id),
-    };
-}
-
-/// The room the turn in progress (or about to start) answers in.
-pub fn turn_room(agent_id: &str) -> Option<super::rooms::RoomRef> {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .and_then(|r| r.room.clone())
 }
 
 /// Who handed this agent the turn it is running: another agent's id, or
@@ -327,7 +313,7 @@ pub fn current_hop(agent_id: &str) -> u8 {
 
 /// The hop a request sent from the agent's turn in progress travels at
 /// (`message_agent`, `create_agent`'s first task): one past that turn's, or
-/// `None` past [`MAX_HOPS`]. A room turn's starts at its room hop.
+/// `None` past [`MAX_HOPS`].
 pub fn next_hop(agent_id: &str) -> Option<u8> {
     reply_hop(current_hop(agent_id))
 }

@@ -614,6 +614,9 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
         "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
         "slack_settings" => Some("The Slack trigger was removed: agents no longer listen in Slack, so there is nothing to change. Tell the user in one line."),
         "set_end_of_day" => Some("The end-of-day check-in was removed: there is nothing to set. Tell the user in one line."),
+        "create_room" | "add_to_room" | "remove_from_room" => {
+            Some("Rooms were removed: message the teammate directly with message_agent")
+        }
         "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
         "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
@@ -643,11 +646,6 @@ fn tools_list(caller: &store::Agent) -> Value {
         );
         tools.extend(
             super::settings_tools::TOOLS
-                .iter()
-                .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
-        );
-        tools.extend(
-            super::room_tools::TOOLS
                 .iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
@@ -742,11 +740,6 @@ pub async fn handle_rpc(
             // Chief-only; never in a turn answering outside text.
             if let Some(tool) = super::settings_tools::find(name) {
                 return ok(super::settings_tools::call(app, &caller, turn, tool, &args).await);
-            }
-            // Chief-only, and a card first in a turn answering outside text
-            // (`room_tools::gate`), after the call is checked in full.
-            if let Some(tool) = super::room_tools::find(name) {
-                return ok(super::room_tools::call(app, &caller, turn, tool, &args).await);
             }
             // Admin only, checked again on every call (`admin::call`).
             if let Some(tool) = super::admin::find(name) {
@@ -997,14 +990,7 @@ async fn call(
 pub fn needs_card_in_routine_turn(tool: &str) -> bool {
     matches!(
         tool,
-        "create_agent"
-            | "update_agent"
-            | "delete_agent"
-            | "watch_for"
-            | "schedule_check_in"
-            | "create_room"
-            | "add_to_room"
-            | "remove_from_room"
+        "create_agent" | "update_agent" | "delete_agent" | "watch_for" | "schedule_check_in"
     )
 }
 

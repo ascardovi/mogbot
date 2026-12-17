@@ -25,7 +25,6 @@ pub fn begin_wait(app: &AppHandle, agent_id: &str) -> WaitGuard {
             activity: Some("Waiting for your OK".into()),
             since: before.since,
             work: None,
-            room: None,
         },
     );
     WaitGuard {
@@ -77,7 +76,6 @@ impl Drop for WaitGuard {
                     activity: None,
                     since: self.since,
                     work: None,
-                    room: None,
                 },
             );
         }
@@ -110,7 +108,6 @@ pub(super) async fn wait_for_slot(app: &AppHandle, agent_id: &str) -> Option<Own
             )),
             since: None,
             work: None,
-            room: None,
         },
     );
     loop {
@@ -157,7 +154,6 @@ pub(super) async fn wait_for_memory(app: &AppHandle, agent_id: &str) -> bool {
                 )),
                 since: None,
                 work: None,
-                room: None,
             },
         );
         tokio::select! {

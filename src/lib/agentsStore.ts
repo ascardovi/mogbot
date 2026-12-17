@@ -38,7 +38,6 @@ import { initDefaultAgent, terminalIdOf } from './agent';
 import { logger } from './logger';
 import { countEvent, noteOverview, watchShown } from './shownTiming';
 import { syncFolders } from './agentGroups';
-import { getRoomMessages, getRooms, roomIdOf, roomKey, ROOMS_EVENT, type Room } from './agentRooms';
 import {
   FIRST_CONVERSATION,
   conversationKey,
@@ -74,10 +73,6 @@ export interface AgentsState {
   older: Record<string, boolean>;
   /** The reply each agent is writing right now, if any. */
   drafts: Record<string, AgentMessage>;
-  /** Group conversations (`lib/agentRooms`); a room's thread is `messages[roomKey(id)]`. */
-  rooms: Room[];
-  /** The rooms have been read once (an open room that isn't there is gone). */
-  roomsLoaded: boolean;
   /**
    * Each agent's conversations, once read (`agentConversations`). A
    * conversation's own chat is `messages[conversationKey(agent, id)]`.
@@ -100,8 +95,6 @@ let state: AgentsState = {
   messages: {},
   older: {},
   drafts: {},
-  rooms: [],
-  roomsLoaded: false,
   conversations: {},
   viewing: {},
 };
@@ -209,50 +202,6 @@ function keepUnchanged(previous: Agent[], next: Agent[]): Agent[] {
     return agent;
   });
   return same ? previous : merged;
-}
-
-export async function refreshRooms(): Promise<void> {
-  try {
-    const rooms = await getRooms();
-    const same =
-      rooms.length === state.rooms.length &&
-      rooms.every((r, i) => JSON.stringify(r) === JSON.stringify(state.rooms[i]));
-    if (!same || !state.roomsLoaded) emit({ ...state, rooms, roomsLoaded: true });
-  } catch (error) {
-    logger.error('[Agents] rooms failed', { error: String(error) });
-  }
-}
-
-let roomsTimer: number | null = null;
-function scheduleRoomsRefresh() {
-  if (roomsTimer !== null) return;
-  roomsTimer = window.setTimeout(() => {
-    roomsTimer = null;
-    void refreshRooms();
-  }, 120);
-}
-
-/** (Re)load a room's newest page. */
-export function loadRoomMessages(roomId: string): Promise<void> {
-  return loadNewest(roomKey(roomId), () => getRoomMessages(roomId, MESSAGE_PAGE), {
-    roomId,
-  }).then(() => undefined);
-}
-
-/** The page before the oldest room line loaded. */
-export async function loadOlderRoomMessages(roomId: string): Promise<void> {
-  const key = roomKey(roomId);
-  const loaded = state.messages[key];
-  if (!loaded || !state.older[key]) return;
-  try {
-    const page = await getRoomMessages(roomId, MESSAGE_PAGE, loaded[0]?.id);
-    const current = state.messages[key] ?? [];
-    const have = new Set(current.map((m) => m.id));
-    const fresh = page.filter((m) => !have.has(m.id));
-    setMessages(key, [...fresh, ...current], fresh.length > 0 && page.length >= MESSAGE_PAGE);
-  } catch (error) {
-    logger.error('[Agents] older room messages failed', { roomId, error: String(error) });
-  }
 }
 
 /**
@@ -521,16 +470,10 @@ function withoutDraft(agentId: string, id?: string): AgentsState['drafts'] {
 export function upsertMessage(message: AgentMessage) {
   noteFinished(message.id);
   const drafts = message.agentId ? withoutDraft(message.agentId, message.id) : state.drafts;
-  // A member's line said in a room is in both its own chat and the room's
-  // thread; a line in the agent's own chat, in its conversation's too. A room
-  // line the Mac stamped with a conversation is in that conversation's page
-  // as well (`store::conversation_page`), folded, or a card while it waits:
-  // left out here, a card raised in a room never reached the chat until it
-  // was read again, while the row already said "Needs your OK".
+  // A line in the agent's own chat is in its conversation's too.
   const keys = [
     message.agentId,
-    message.room ? roomKey(message.room) : '',
-    message.agentId && (!message.room || message.conversation)
+    message.agentId
       ? conversationKey(
           message.agentId,
           lineConversation(
@@ -686,7 +629,7 @@ function readableMessage(v: unknown): v is AgentMessage {
     isRecord(v) &&
     typeof v.id === 'string' &&
     typeof v.ts === 'number' &&
-    (typeof v.agentId === 'string' || typeof v.room === 'string')
+    typeof v.agentId === 'string'
   );
 }
 
@@ -729,12 +672,8 @@ function resync(kind: string, error?: Error | string) {
 function readEverythingAgain() {
   resyncTimer = null;
   void refreshAgents();
-  void refreshRooms();
   // The chats held: their newest page again, keeping what's already there.
-  for (const key of Object.keys(state.messages)) {
-    const room = roomIdOf(key);
-    void (room !== null ? loadRoomMessages(room) : loadMessages(key));
-  }
+  for (const key of Object.keys(state.messages)) void loadMessages(key);
 }
 
 /** Apply an event; a throw is caught, logged and resynced from. */
@@ -757,7 +696,6 @@ export function __flushResync(): boolean {
 function start() {
   const mine = ++generation;
   void refreshAgents();
-  void refreshRooms();
   void Promise.all([
     listen<unknown>(AGENT_EVENTS.message, (e) =>
       safely('message', () => {
@@ -780,8 +718,6 @@ function start() {
         countEvent();
         applyHeld();
         scheduleRefresh();
-        // A deleted agent leaves its rooms; a room's row follows its members.
-        scheduleRoomsRefresh();
       })
     ),
     listen<unknown>(AGENT_EVENTS.draft, (e) => {
@@ -797,7 +733,6 @@ function start() {
         resync('draft');
       }
     }),
-    listen(ROOMS_EVENT, () => scheduleRoomsRefresh()),
     listen<unknown>(AGENT_EVENTS.conversations, (e) =>
       safely('conversations', () => {
         if (typeof e.payload === 'string' && state.conversations[e.payload]) {
@@ -869,8 +804,8 @@ export const useAgentsList = () => useAgentsSelector(selectAgents);
 
 /**
  * The same agent, apart from what a turn changes on every step: its activity
- * line, when it started and its timeline so far. Whether it's working, the
- * room it answers in and the project its turn is in still count.
+ * line, when it started and its timeline so far. Whether it's working and
+ * the project its turn is in still count.
  */
 export function sameButProgress(a: Agent, b: Agent): boolean {
   if (a === b) return true;
@@ -887,7 +822,6 @@ export function sameButProgress(a: Agent, b: Agent): boolean {
         s !== t &&
         (!t ||
           s.state !== t.state ||
-          s.room !== t.room ||
           s.work?.project !== t.work?.project ||
           // From no activity to some (and back) can change a row's words.
           !s.activity !== !t.activity)
@@ -916,8 +850,6 @@ export function useLiveAgent(agent: Agent): Agent {
   // An indexed lookup (`agentIn`), so selecting afresh on every check is cheap.
   return useAgentsSelector((s) => agentIn(s.agents, agent.id)) ?? agent;
 }
-const selectRooms = (s: AgentsState) => s.rooms;
-export const useRoomsList = () => useAgentsSelector(selectRooms);
 
 /** What the Agents side wants from you: who is waiting on your OK, and how many have news. */
 export interface AgentsAttention {
@@ -963,8 +895,6 @@ export function __resetAgentsStore() {
     messages: {},
     older: {},
     drafts: {},
-    rooms: [],
-    roomsLoaded: false,
     conversations: {},
     viewing: {},
   };

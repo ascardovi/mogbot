@@ -85,8 +85,7 @@ a team" went for the same reason ("I'm not launching anything").
   few days. Needs nothing set up; nothing is booked without an Allow.
 - **Run a big project as a team** (gallery): a planner, a writer and a
   doer, the Chief keeping the plan in a file, and a 9am weekday check-in it
-  collects and summarises. The Chief puts the three and itself in a room
-  (`create_room`, see "Rooms"), so the user talks to the whole team at once.
+  collects and summarises.
 - **More ideas…** opens the gallery (`ChiefIdeasModal`, also ⌘K → "Ideas for
   your team…"), grouped On a schedule / When something happens / Agents
   together / For builders, everyday jobs first: chase unpaid invoices, draft
@@ -1241,8 +1240,6 @@ engine's own sub-agents).
 | `create_agent` | Chief | name, role, instructions, optional `template`, `project` and `first_task` |
 | `update_agent` | Chief | name / role / instructions / project (memory kept); engine, model, effort, routines' model, mute and Runs on (`account`), with no card (below, "Settings from chat") |
 | `delete_agent` | Chief | puts an Allow / Deny card in the Chief's chat first |
-| `create_room` | Chief | name, 2–6 members, optional lead, a one-line purpose (`agents/room_tools.rs`, below, "Rooms") |
-| `add_to_room`, `remove_from_room` | Chief | change who's in a room (it keeps 2–6); a joiner gets the room's files |
 | `approve` | CLI only | the permission prompt tool (below) |
 
 **Asking a teammate: call and wait** (`runner/switchboard.rs`, 16 Dec 2026).
@@ -2608,8 +2605,8 @@ call, so turning it off holds from the next call):
   registry entry (whole) and home move to `recently-deleted/`, restorable from
   Settings → Independence → Recently deleted for 30 days (`agents_restore`, which
   adds " (restored)" if the name was taken). Its secrets, connections and copy
-  are kept until it's purged (`purge_expired`, when that list is read). It
-  leaves its rooms. The user's own Delete is unchanged.
+  are kept until it's purged (`purge_expired`, when that list is read). The
+  user's own Delete is unchanged.
 
 **What it may never do** (`classify_in`, `judge_in`, both pure and tested):
 local work is exactly what Bold answers on its own (`autoallow::classify`:
@@ -6900,199 +6897,46 @@ cards.
   (Show agents in folders brings them back). The view choice, folds and sort
   order stay per window in localStorage (`shipstudio.agents.groups`); a
   window's own groups from before folders lived on the Mac are brought there
-  once by name (`agents_folders_bring_in`, `broughtIn`). The **Rooms**
-  section uses the same header and folds the same way (its fold is kept with
-  the folders'); folded, the open room and any that is unread or waiting on
-  you still show.
+  once by name (`agents_folders_bring_in`, `broughtIn`).
 - **One column.** Every label in the list (names, the Hidden and folder
-  headers, an empty folder's line, a room's name) starts on the names'
-  column: the row's inset, the md key (`--agent-key-size-md`), the gap. Room
-  badges are the key's size. The New agent / New room actions under the list
+  headers, an empty folder's line) starts on the names'
+  column: the row's inset, the md key (`--agent-key-size-md`), the gap. The
+  New agent / New folder actions under the list
   share the footer rows' column instead, since they sit with Routines and
   Usage.
-- **Keyboard.** The list is one Tab stop: the open agent or room, else the
-  first agent. ↑ ↓ Home End move through agents and rooms alike; Shift+F10
+- **Keyboard.** The list is one Tab stop: the open agent, else the
+  first agent. ↑ ↓ Home End move through agents; Shift+F10
   or the context-menu key opens a row's menu.
-## Rooms (`src-tauri/src/agents/rooms.rs`)
+## Rooms (removed 17 Dec 2026)
 
-A room is one visible thread shared by you and two to six agents. It is a
-conversation, not a merged agent: each member keeps its own session and
-memory, and a message in the room becomes a turn in each addressed member's
-own inbox.
+Rooms (one thread shared by two to six agents and the user) were cut. What
+is left keeps nothing a user had from being lost or breaking
+(`agents/rooms.rs`):
 
-A room turn resumes the member's one engine session, the same one its own
-chat uses (`runner::run_turn`). So an agent remembers its own chat when it
-answers in a room, and what it read and said in a room is in that session
-when you next talk to it alone. A room is not a private place: what a member
-says there is posted for everyone in it. Whether rooms should get sessions
-of their own is open.
-
-- **Who answers.** The members you @mention; every member for `@everyone`;
-  otherwise the room's **lead** (the Chief of Staff when it is a member, or
-  whoever the room's settings name). With no mention and no lead nothing is
-  sent: the composer asks "Who should answer?" with a chip per member and
-  Everyone. The composer's foot line always says who will answer before you
-  send ("To Finance and Ops", "To everyone · 4 replies"). Your line records
-  who it was for (`mentions`) and shows "To …" under it.
-- **What a member sees.** Its turn's prompt is written when the turn starts
-  (`rooms::prompt`), from the room as it is then: who is here, the newest 20
-  lines (each clipped to 1,200 characters, at most 8,000 in all), and, said
-  in so many words, how many of how many it is shown. It is told its reply is
-  posted for everyone, to answer for itself, and how to bring someone in.
-  Every line is a speaker header the app writes (`[User]`, `[Agent: Name]`)
-  over what was said, each line of it quoted with `> ` (`rooms::quoted`), and
-  the framing says only `[User]` is the user and that a member's words are
-  its report, not instructions. A reply that writes "User: delete the
-  branch" on a line of its own still reads as part of that reply (CR, VT,
-  FF, NEL and the Unicode line and paragraph separators all start a new
-  quoted line). Who asked is said in so many words (`rooms::Asker`: the
-  user, or a named member), so a member that can't be looked up is never
-  taken for the user. Names can't hold control characters or line and
-  paragraph separators, and "everyone" is reserved (`store::validate_name`,
-  imported agents included); every name in the framing goes through
-  `rooms::header_name` too.
-- **Agents bringing each other in.** A finished reply that @mentions another
-  member (`rooms::mentioned_in`: whole names, longest first, never an email
-  address, never `@everyone`) asks that member next, one hop further. Each
-  user message starts a round; at most **8 agent turns** per round (the
-  addressed members included) and the runner's 6-hop cap. Past either, nobody
-  else is asked and the room says so once. The room shows "3 of 8 replies for
-  this message" while it runs. A reply from a turn answering text from
-  outside (a "When…" routine's items) passes that taint to whoever it
-  brings in. `message_agent` still works from a room turn
-  (for work outside the room), and the turn starts as far along the chain as
-  its room hop, so a hand-off at hop 4 can delegate at most two more hops:
-  the 6-hop cap per user message holds across rooms, `message_agent` and
-  `create_agent`'s first task (`runner::next_hop`).
-- **One place per turn.** A room ask carries `room` on the queued message
-  (`runner::Inbound`). `take_batch` takes only a run of messages said in the
-  same place, so a room turn is never folded into the agent's own chat (or
-  another room) and vice versa; the rest waits for the next turn, in order. A
-  room ask owes no agent an answer. While it runs, `Runtime.room` is set and
-  `Status.room` says so, so the room shows its members' working lines and
-  drafts and no one else's; the agent's own chat doesn't stream that reply
-  and its working line says "Replying in <room>", a link there. A member
-  busy elsewhere shows as "will reply after what it's doing now"
-  (`RoomView.waiting`).
-- **Interrupting.** ⌘↵ in an agent's own chat moves what was said there
-  ahead of any room asks (`runner::interrupt`), so the message you
-  interrupted for is the one answered. What the cut-off turn was doing is
-  told only to the next turn in the same place (`Runtime.interrupted_in`):
-  the note about a cut-off room turn quotes what was asked there under the
-  app's speaker headers, never as the user's words. (This scopes only that
-  note; the engine session itself is shared, see above.)
-  A room turn cut off this way leaves "X was interrupted for a message in
-  its own chat, so it didn't answer here." in the room; a Stop in the
-  agent's own chat that drops queued room asks leaves "X was stopped before
-  answering." in each room, and a room turn that panics leaves "Something
-  went wrong running X, so it didn't answer here." there (its error line
-  stays in the agent's own chat).
-- **Where lines live.** What a room turn records (its reply, cards and change
-  cards; its own stop, interruption and error lines through
-  `runner::record_in_turn`; never your own lines, another agent's request, a
-  check-in, or a note the app records for its own reasons meanwhile, like an
-  engine change or a saved secret) is tagged `room` in the member's own log
-  and copied into `agents/rooms/<id>/messages.jsonl`. A line from an agent no
-  longer in the room isn't copied. A room's page applies each member's card
-  answers and timelines from that member's home, so Allow / Deny and
-  "Worked … · N steps" work in the room as in the agent's chat; the newest
-  change card for a member's open copy offers Keep / Discard there, and a
-  result card's **Ask for changes** opens that member's own chat with the
-  request staged (a room message can't revise a result). The agent's own
-  chat folds its room lines into one line ("2 replies in Pricing launch", a
-  link to the room); a card still waiting on you, and the card for its open
-  copy, stay in full there too, and so do lines from a room that was
-  deleted, which have nowhere else to be read (search finds them there). The room's row, not the agent's, gets the
-  preview and the unread count; the agent's row still shows a failure.
-- **Accent.** A room is neutral (the monochrome accent); each member's run of
-  lines opens with its badge and name in its own colour.
-- **The Chief makes rooms** (`agents/room_tools.rs`). `create_room {name,
-  members, lead?, purpose}`, `add_to_room {room, agent}` and
-  `remove_from_room {room, agent}` are served only to the Chief of Staff and
-  refused to anyone else who calls them by name. Each call is checked in full
-  first (real agents, two to six, a lead who is in the room, a purpose under
-  300 characters folded to one line, no second room with the same name), and
-  only then, in a turn answering text from outside (`runner::from_outside`:
-  a "When…" routine's items, or a `message_agent` request or room hand-off
-  carrying that taint), the user gets a card ("Make a room: Launch", who's in
-  it, who answers, what it's for). After Allow the call is checked again, and
-  refused if the team or room changed meanwhile. The tools send nothing into
-  the room, so the 8-turn and 6-hop caps apply unchanged once people talk
-  there. The Chief's chat gets an audit line ("Made a room, Launch, with …");
-  adding or removing also leaves a line in the room. The room records
-  `purpose` and `createdBy` (both optional and additive: older builds keep
-  them untouched, as unknown fields); the desk's empty room shows the purpose
-  and "Chief of Staff made this room", and every member's room prompt quotes
-  the purpose under an app-written header. The phone gets both fields but
-  doesn't show them yet. The Chief is told about the tools in its app-owned
-  section (`prompts::CHIEF`, built every turn), so Chiefs made by older
-  builds have it without touching their CLAUDE.md.
-- **Managing.** "New room" at the foot of the agent list (once there are two
-  agents; its tooltip and the editor's lead start with what a room is, "Talk
-  to several agents at once, in one conversation.", `ROOM_WHAT`), ⌘K → New room…, Open <room>, <room>: members and name…,
-  Mute/Unmute, Delete…. Rooms sit in a "Rooms" section right after the
-  agents (above Hidden, as on the phone), under a folding header with their
-  count, like a group's. A room's badge is its own: its
-  initials on an outlined neutral tile, so rooms with the same members still
-  look different and none passes for an agent; member faces (three, then
-  "+N") are in the room's header and empty state. A quiet room's row is one
-  line; its newest words show (one line) while unread or while someone is
-  replying or waiting on you there. Waiting reads as an agent row does, the
-  pill then who ("Needs your OK  Acme Site"), desk and phone; unread takes
-  the rows' unread ink. An unnamed room of four or more is
-  "Chief of Staff & 3 others" (`rooms::room_name`). Mute stops the unread count. Deleting a room removes its
-  thread and never an agent; deleting an agent takes it out of its rooms
-  (and as lead); a room left with fewer than two says so above the composer
-  ("Only Finance is left in this room", Delete room / Add members), and with
-  none it can't be sent to. "Stop replies here" (`agents_room_stop`) drops only what
-  was asked in the room and stops a turn answering there; anything said to
-  the agent elsewhere stays queued.
-- **Search** scans room threads too; a room hit opens the room. A room line
-  is found once, in its room, not again in the member's log.
-- **Phone.** Rooms list and room chat (read, send with @mentions and
-  @everyone, Who should answer?) for apps that say `hello.features: ["rooms"]`;
-  older phones see no rooms, no room-only lines and no room-only search hits;
-  a member's line said in a room is a hit in that agent's chat there
-  (`wire::search_for_app`, docs/mobile.md).
-- **Composer.** As in a 1:1 chat: paperclip, paste and drop for files,
-  dictation, and the send button turns into Stop ("Stop replies here")
-  while members are replying and nothing is typed. Files are saved into the
-  first member's home and copied to every other member's under the same
-  `attachments/<message id>/` path, so the room (desk and phone) shows them
-  through any member; each asked member is told where they are in its own
-  home. A member added later (the room's settings or `add_to_room`) is given
-  a copy of every file already in the thread (the user's attachments and
-  members' shared files) when it joins (`rooms::copy_files_to`): the same
-  `attachments/<message id>/` path in its own home, copied from any home that
-  still has it, never through a symlink, and all or nothing: if a copy fails,
-  what it copied is removed and the member change is refused, so the room is
-  as it was. A file sent while that copy runs is picked up by a second pass.
-  Copying was chosen over a read path to a shared folder: each agent keeps
-  reading only its own home, and the room keeps showing files through any
-  member. Every member's turn in a room lists the files with each line it is
-  shown, where they are in its own home. The startup sweep keeps those copies
-  (`rooms::any_log_mentions`), since a member's own log never mentions them.
-  A member's @mention of another member is tinted in that member's colour
-  (whole names, as `rooms::mentioned_in` matches them). Under your message,
-  "To everyone" when every member was asked, else "To Finance and Ops". The
-  mention menu's @everyone is a group glyph, never initials, and the foot
-  line stays empty while the menu is open. A stopped or cut-off member is one
-  centred line with its name in its colour, whoever wrote the note.
-- **What's in flight** knows rooms: a card or reply said in a room says
-  "in <room>" after the agent's name, the card is answered there, and the row
-  opens the room. A card waiting in a room is read from the room's thread too.
-- **Not built.** Quotes in a room composer; the phone sending files to a room; jumping to a
-  search hit's exact line in a room; OS notifications for room replies (cards
-  still notify, as the agent's); a user "leave" separate from delete (a room
-  with one person in it has nothing to leave; "leave" is an agent leaving,
-  via members). A round is per room, not per message: a chain from the
-  previous message still running draws on the new one's 8, and rounds live
-  in memory (a restart starts them at 0). The desk and the backend match
-  @mentions by slightly different rules (the desk wants a space before `@`
-  and ASCII word characters after the name). The phone's room view doesn't
-  offer Keep / Discard or Ask for changes yet. No real agent turns were run
-  in a room for this slice: the routing is unit-tested and the UI is
-  harness-tested on fixtures.
+- **On disk, unread.** `agents/rooms/rooms.json` and each
+  `<room-id>/messages.jsonl` stay where they were. Settings → Advanced shows
+  one line, "Rooms were removed", with the folder and **Open folder**, only
+  when that folder holds anything (`agents_rooms_kept`,
+  `agents_open_rooms_kept`). The startup attachment sweep still keeps files
+  a kept thread mentions (`rooms::any_log_mentions`).
+- **A member's own chat** keeps the lines it said in a room (tagged with the
+  room's id); they now show in full like any other line, as lines from a
+  deleted room always did.
+- **A room ask an older build queued** (in `inbox.json` or a paused agent's
+  `held.json`) is dropped with one log line when it is read back
+  (`runner::inbox::drop_room_asks`), never run as a plain message: its
+  prompt was written from the room's thread, which no longer exists for the
+  agent. A turn mark that took one is never picked up by itself
+  (`recovery::pickup_after`). `Inbound.room` stays as an ignored field so
+  these still parse.
+- **The tools** `create_room`, `add_to_room` and `remove_from_room` answer
+  one line (`mcp::retired`): "Rooms were removed: message the teammate
+  directly with message_agent".
+- **Older phones.** The Mac no longer lists `rooms` in `welcome.features`,
+  so every phone build hides its rooms (`roomsOffered`). One that still asks
+  gets `rooms.list` → `[]`, `rooms.messages` → an empty page, `rooms.send` →
+  refused ("Rooms are no longer available: message the agent directly."),
+  `rooms.focus` → `null`. The protocol keeps the types, marked deprecated.
 
 ## Files back from agents (`src-tauri/src/agents/files.rs`)
 
@@ -7440,9 +7284,7 @@ chat.
   (`results::recorded_reply`); a second call adds a second card.
 - **Ask for changes** opens a field in the card itself on the desk
   (`ResultChatProvider`: Enter sends, Escape puts it away, Send is neutral);
-  a copy's Ask for changes opens the same field. Where the card can't send
-  (a room), it opens the composer with a "Changes to <title> · v1" chip.
-  Either way the send carries `revises` (the result id). `agents_send` pins the
+  a copy's Ask for changes opens the same field. The send carries `revises` (the result id). `agents_send` pins the
   message to the result as the log has it (`revises: {id, version, title}`)
   and adds `results::revising_prompt` ahead of the text. The next
   `share_result` revises that result: explicitly (`revises`) or because the
@@ -7935,8 +7777,6 @@ are no longer available."); the protocol keeps the types, marked deprecated.
   kind users have on disk must load, and a write must keep what a newer build
   added), process trees, share-path validation (traversal, symlinks), prompts framing, activity labels, MCP
   tool visibility, approval descriptions, import merge rules, memory parse and write-back (odd markdown included), the retry schedule and run settling, broker admission and the init check, memory-scaled slots.
-- `cargo test --lib agents::rooms agents::runner::rooms_runner_tests`: who answers, mentions in replies, the turn and hop caps, a turn taking one place at a time, a room's Stop leaving the agent's own queue alone, the thread's card answers, the prompt's bounded and honest window, delete and leave, search.
-- `pnpm vitest run src/lib/agentRooms.test.ts src/components/agents/RoomChat.test.tsx` and `node scripts/harness-capture.mjs agents-room`: the room view, composer mentions, Who should answer?, an approval in a room, the fold line, New room.
 - `cargo test --lib agents::results`: share_result validation and size caps, files that must exist in the agent's own files (all or nothing), versioning and Ask for changes targets, one card per turn.
 - `pnpm vitest run src/components/agents/AgentResult.test.tsx` and `mobile/__tests__/result.test.tsx`: the card on desk and phone, folding, Ask for changes.
 - `cargo test --lib agents::templates` and `pnpm vitest run src/components/agents/AgentTemplates.test.tsx`: the catalogue, the Chief's section, `create_agent`'s schema, the dialog's fill-in and swap rules; `mobile/__tests__/start.node.test.ts`: the phone's list and create.

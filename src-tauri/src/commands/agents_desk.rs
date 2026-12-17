@@ -74,6 +74,28 @@ pub async fn agents_routines_resume_all(app: AppHandle) -> Result<usize, Command
     Ok(n)
 }
 
+/// Where the room threads are kept since Rooms were removed (17 Dec 2026),
+/// when there are any: Settings → Advanced's one line. `None` hides it.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_rooms_kept() -> Result<Option<String>, CommandError> {
+    Ok(agents::rooms::kept_folder().map(|p| p.to_string_lossy().to_string()))
+}
+
+/// Open the kept room threads' folder in Finder.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_open_rooms_kept() -> Result<(), CommandError> {
+    let Some(dir) = agents::rooms::kept_folder() else {
+        return Err(CommandError::expected("There are no room threads kept."));
+    };
+    crate::utils::create_command("open")
+        .arg(&dir)
+        .spawn()
+        .map_err(agents::err_other)?;
+    Ok(())
+}
+
 /// Open the app's log folder in Finder ("Open logs").
 #[tauri::command]
 #[tracing::instrument]

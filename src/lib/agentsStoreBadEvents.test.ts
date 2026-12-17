@@ -32,7 +32,6 @@ beforeEach(() => {
     (cmd) => {
       calls.push(cmd);
       if (cmd === 'agents_overview') return overview;
-      if (cmd === 'agents_rooms') return [];
       if (cmd === 'agents_messages') return [];
       return null;
     },
@@ -79,7 +78,6 @@ describe('an event that can’t be read', () => {
     expect(__flushResync()).toBe(true);
     await settle();
     expect(calls).toContain('agents_overview');
-    expect(calls).toContain('agents_rooms');
     unsubscribe();
   });
 

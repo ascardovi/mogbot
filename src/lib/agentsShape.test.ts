@@ -44,10 +44,9 @@ describe('sameButProgress (what the Agents view re-renders for)', () => {
     ).toBe(false);
   });
 
-  it('counts starting or stopping, the room, the project and having an activity at all', () => {
+  it('counts starting or stopping, the project and having an activity at all', () => {
     const idle: AgentStatus = { state: 'idle', activity: null, since: null };
     expect(sameButProgress(agent(working(1)), agent(idle))).toBe(false);
-    expect(sameButProgress(agent(working(1)), agent(working(1, { room: 'r1' })))).toBe(false);
     const elsewhere = working(1);
     elsewhere.work = { ...elsewhere.work!, project: '/p/other' };
     expect(sameButProgress(agent(working(1)), agent(elsewhere))).toBe(false);

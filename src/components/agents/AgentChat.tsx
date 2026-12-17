@@ -140,8 +140,6 @@ import { ChangeCard, useAgentProjects } from './AgentProject';
 import { ResultCardView, ResultChatProvider } from './AgentResult';
 import { AgentGalleryProvider } from './AgentGallery';
 import { SessionCard } from './AgentSession';
-import { RoomFoldLine, RoomWorkingPlace } from './AgentRoomParts';
-import { takeHandedRevision } from '../../lib/agentRooms';
 import {
   agentColorway,
   answerApproval,
@@ -556,15 +554,10 @@ export const AgentChat = memo(function AgentChat({
   // An engine whose turns can't stop to ask refuses instead: said where you talk to it.
   const cantAsk = useAgentsSelector((s) => engineCantAsk(agent.engine, s.engines));
   const hasOlder = useAgentsSelector((s) => (chatKey ? (s.older[chatKey] ?? false) : false));
-  // A reply streaming in a room is the room's: shown there, not here as if
-  // it were for you (the working line says where it is answering). So is
-  // one streaming in another of its conversations.
-  const inRoom = agent.status.state !== 'idle' ? agent.status.room : undefined;
+  // A reply streaming in another of its conversations is that one's: not
+  // shown here as if it were for this one (the working line says so).
   const elsewhere =
-    agent.status.state !== 'idle' &&
-    !inRoom &&
-    Boolean(viewing) &&
-    loadedConversation(agent) !== viewing;
+    agent.status.state !== 'idle' && Boolean(viewing) && loadedConversation(agent) !== viewing;
   // Every line it has, whatever the conversation: what waits on you (its
   // cards) is the agent's, said in every conversation.
   const allLines = useAgentsSelector((s) => s.messages[agent.id]);
@@ -878,8 +871,7 @@ export const AgentChat = memo(function AgentChat({
   const quoting = useQuoteSelection(scrollRef, sectionRef, insertQuote);
   // "Ask for changes" on a result card: the next message revises it. It
   // waits above the text like a quote, and goes with the send.
-  // "Ask for changes" in a room opens this chat with the request staged.
-  const [revising, setRevising] = useState<ResultRef | null>(() => takeHandedRevision(agent.id));
+  const [revising, setRevising] = useState<ResultRef | null>(null);
 
   useCommands(
     () => [
@@ -1023,18 +1015,7 @@ export const AgentChat = memo(function AgentChat({
     }
     return null;
   }, [shown, copyId]);
-  // Said in a room, a line folds to "Replied in <room>", except the card for
-  // its open copy (Keep / Discard stays here too) and lines from a room that
-  // is gone, which have nowhere else to be read.
-  const roomsLoaded = useAgentsSelector((s) => s.roomsLoaded);
-  const roomIds = useAgentsSelector((s) => s.rooms.map((r) => r.id).join(' '));
-  const items = useMemo(() => {
-    const rooms = new Set(roomIds ? roomIds.split(' ') : []);
-    return buildChatItems(listed, {
-      unfolded: liveCopyCard,
-      folds: (roomId) => !roomsLoaded || rooms.has(roomId),
-    });
-  }, [listed, liveCopyCard, roomsLoaded, roomIds]);
+  const items = useMemo(() => buildChatItems(listed), [listed]);
   // The lines in the DOM: from `mountFrom` on (all of them when null).
   const [mountFrom, setMountFrom] = useState<string | null>(() => newestFrom(items, MOUNT_PAGE));
   const startIndex = useMemo(() => mountStart(items, mountFrom), [items, mountFrom]);
@@ -1969,17 +1950,6 @@ export const AgentChat = memo(function AgentChat({
         if (item.type === 'day')
           return <DayDivider key={`day-${item.ts}`} ts={item.ts} arrived={arrivedAt(index)} />;
         const arrived = arrivedAt(index);
-        if (item.type === 'room') {
-          return (
-            <RoomFoldLine
-              key={item.messages[0].id}
-              roomId={item.roomId}
-              messages={item.messages}
-              arrived={arrived}
-              onOpenRoom={onOpenAgent}
-            />
-          );
-        }
         if (item.type === 'peer-group') {
           return (
             <PeerGroup
@@ -2207,9 +2177,7 @@ export const AgentChat = memo(function AgentChat({
           bare={importTalking}
           needsOk={needsOk}
           place={
-            inRoom ? (
-              <RoomWorkingPlace roomId={inRoom} onOpenRoom={onOpenAgent} />
-            ) : elsewhere ? (
+            elsewhere ? (
               <span className="agent-conversations__elsewhere">in another conversation</span>
             ) : undefined
           }

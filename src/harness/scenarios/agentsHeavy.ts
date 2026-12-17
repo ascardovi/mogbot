@@ -1,7 +1,7 @@
 /**
  * A heavy, realistic team after a Grok import: the Chief and 21 imported
- * agents, sixteen of them waiting on a login or an OK, two working, three
- * rooms, every imported routine paused, and long chats (the Chief's last
+ * agents, sixteen of them waiting on a login or an OK, two working, every
+ * imported routine paused, and long chats (the Chief's last
  * reply is a long markdown answer with lists, a table and code).
  *
  * Unlike `agents-stress` (synthetic names, for perf), this is for looking:
@@ -425,44 +425,6 @@ const CHATS: Record<string, unknown[]> = Object.fromEntries<unknown[]>([
   ...SEATS.map((s): [string, unknown[]] => [s.id, seatChat(s)]),
 ]);
 
-// ── rooms ──────────────────────────────────────────────────────────
-
-const room = (over: Record<string, unknown>) => ({
-  muted: false,
-  createdAt: now - 3 * DAY,
-  lastActivityAt: now - 2 * H,
-  unread: 0,
-  turnsUsed: 0,
-  turnCap: 8,
-  waiting: [],
-  ...over,
-});
-
-const ROOMS = [
-  room({
-    id: 'pipeline',
-    name: 'Pipeline',
-    members: ['research', 'partners', 'prospects', 'forecast'],
-    preview: 'Partner Emails: The Northwind email is waiting on your OK.',
-    unread: 2,
-    lastActivityAt: now - 30 * MIN,
-  }),
-  room({
-    id: 'launch',
-    name: 'Spring range launch',
-    members: ['chief', 'docs', 'forum', 'social'],
-    lead: 'chief',
-    preview: 'Social Drafts: Three drafts for Thursday are ready.',
-  }),
-  room({
-    id: 'store',
-    name: 'Storefront',
-    members: ['storedev', 'storeqa', 'support'],
-    preview: 'Storefront QA: Two pages overflow at 375px.',
-    lastActivityAt: now - DAY,
-  }),
-];
-
 const NAMES: Record<string, [string, string]> = Object.fromEntries<[string, string]>([
   ['chief', ['Chief of Staff', 'white']],
   ...SEATS.map((s): [string, [string, string]] => [s.id, [s.name, s.color]]),
@@ -497,9 +459,6 @@ const commands = {
   agents_search: search,
   agents_overview: team,
   agents_messages: (args: Record<string, unknown>) => CHATS[String(args.agentId)] ?? [],
-  agents_rooms: ROOMS,
-  agents_room_focus: null,
-  agents_room_messages: () => [],
   agents_usage_overview: FULL_INVENTORY,
 };
 

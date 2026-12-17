@@ -65,7 +65,10 @@ export interface AgentStatus {
   since: number | null;
   /** The turn's timeline so far, while it isn't idle; older Macs omit it. */
   work?: TurnWork;
-  /** The room the turn in progress answers in (`lib/agentRooms`); absent for its own chat. */
+  /**
+   * @deprecated Rooms were removed (17 Dec 2026): never sent. Kept so the
+   * phone's copy of this type, which older phones read, still matches.
+   */
   room?: string;
 }
 
@@ -844,9 +847,8 @@ export interface AgentMessage {
   /** On a `note` (an `error` in older logs): a take-over's terminal closed by itself, its last lines after a blank line; not a turn's failure, so no Retry. */
   takeover?: boolean;
   /**
-   * Said in a room: that room's id. A member's line is also in the room's
-   * thread; in the agent's own chat it folds into one "In <room>" line. A
-   * line only the room has (yours, a room note) has an empty `agentId`.
+   * Said in a room, by a build from before Rooms were removed (17 Dec
+   * 2026): that room's id. Shown in the agent's own chat like any line.
    */
   room?: string;
   /** On an admin's message: other agents' requests only you can decide, answered in place. */
@@ -1325,10 +1327,11 @@ export interface SearchHit {
   peerName?: string;
   /** Text around the first match, on one line, with … where cut. */
   snippet: string;
-  /** Said in a room: opens the room. `agentId` is then who said it (empty: you). */
+  /** @deprecated Rooms were removed (17 Dec 2026): never sent; kept for the phone's copy. */
   roomId?: string;
+  /** @deprecated As `roomId`. */
   roomName?: string;
-  /** The agent's conversation it was said in: the hit opens it first. Absent for a room's line, or from an older Mac. */
+  /** The agent's conversation it was said in: the hit opens it first. Absent from an older Mac. */
   conversation?: string;
 }
 
@@ -2804,9 +2807,7 @@ export function roleWithoutPath(role: string): string {
 export type ChatItem =
   | { type: 'message'; message: AgentMessage }
   | { type: 'peer-group'; peer: AgentRef; messages: AgentMessage[] }
-  | { type: 'day'; ts: number }
-  /** What this agent said in a room, folded into one line that opens the room. */
-  | { type: 'room'; roomId: string; messages: AgentMessage[] };
+  | { type: 'day'; ts: number };
 
 const isPeerLine = (m: AgentMessage) => m.kind === 'sent_to_agent' || m.kind === 'from_agent';
 
@@ -2816,15 +2817,7 @@ const isPeerLine = (m: AgentMessage) => m.kind === 'sent_to_agent' || m.kind ===
  */
 const DIVIDER_GAP_MS = 3 * 60 * 60 * 1000;
 
-/** How an agent's own chat folds what its members said in rooms. */
-export interface ChatFolding {
-  /** A line kept in full even though it was said in a room (its open copy's card). */
-  unfolded?: string | null;
-  /** Whether lines from this room fold; a room that is gone doesn't. */
-  folds?: (roomId: string) => boolean;
-}
-
-export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = {}): ChatItem[] {
+export function buildChatItems(messages: AgentMessage[]): ChatItem[] {
   const items: ChatItem[] = [];
   let lastTs = 0;
   // The local day `lastTs` falls in, as [start, end): "same day" is a range
@@ -2850,21 +2843,6 @@ export function buildChatItems(messages: AgentMessage[], folding: ChatFolding = 
       dayEnd = day.getTime();
     }
     const previous = items[items.length - 1];
-    // Said in a room: the room's thread shows it; here it's one line. A card
-    // still waiting on you stays a card, so nothing waits out of sight.
-    if (
-      message.room &&
-      message.approval?.status !== 'pending' &&
-      message.id !== folding.unfolded &&
-      (folding.folds?.(message.room) ?? true)
-    ) {
-      if (previous?.type === 'room' && previous.roomId === message.room) {
-        previous.messages.push(message);
-        continue;
-      }
-      items.push({ type: 'room', roomId: message.room, messages: [message] });
-      continue;
-    }
     // The other assistant's side of an import is the conversation itself:
     // shown in full, never folded away like agents' hand-offs.
     if (isPeerLine(message) && message.peer && !isConnectorLine(message)) {

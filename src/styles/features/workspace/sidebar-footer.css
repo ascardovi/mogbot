@@ -221,8 +221,7 @@
   flex: 1 1 auto;
 }
 
-.workspace-sidebar:not(.is-hidden) .agents-foot__new > .agents-list__new-folder,
-.workspace-sidebar:not(.is-hidden) .agents-foot__new > .agents-list__new-room {
+.workspace-sidebar:not(.is-hidden) .agents-foot__new > .agents-list__new-folder {
   flex: 0 0 var(--control-height-standard);
   width: var(--control-height-standard);
   padding: 0;
@@ -230,8 +229,7 @@
 }
 
 /* Split, the halves share one border. */
-.agents-foot__new.button-group--split > .agents-list__new-folder,
-.agents-foot__new.button-group--split > .agents-list__new-room {
+.agents-foot__new.button-group--split > .agents-list__new-folder {
   margin-inline-start: calc(var(--border-width-default) * -1);
 }
 
@@ -333,10 +331,9 @@
   visibility: hidden;
 }
 
-/* Narrow: New agent keeps its whole label; the folder and room halves are in
-   the palette and the list's menu, so they give the room back. */
-.workspace-sidebar.is-narrow .agents-foot__new > .agents-list__new-folder,
-.workspace-sidebar.is-narrow .agents-foot__new > .agents-list__new-room {
+/* Narrow: New agent keeps its whole label; the folder half is in the
+   palette and the list's menu, so it gives the space back. */
+.workspace-sidebar.is-narrow .agents-foot__new > .agents-list__new-folder {
   display: none;
 }
 

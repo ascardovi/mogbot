@@ -1,34 +1,8 @@
-//! Between and after turns: tidying a long conversation, usage, room and follow-up bookkeeping, answers owed to delegators, and the changed-files card.
+//! Between and after turns: tidying a long conversation, usage and follow-up bookkeeping, answers owed to delegators, and the changed-files card.
 
 use super::*;
 
 /// Whether anything is queued for the agent.
-
-/// The room's line for a member's turn there that was cut off for a message
-/// in its own chat: the ask isn't answered, and the room is told so.
-pub(super) fn interrupted_in_room_line(agent_id: &str) -> String {
-    let name = store::get(agent_id).map(|a| a.name).unwrap_or_default();
-    format!("{name} was interrupted for a message in its own chat, so it didn't answer here.")
-}
-
-/// The room's line for a member whose turn there panicked.
-pub(super) fn panicked_in_room_line(agent_id: &str) -> String {
-    let name = store::get(agent_id)
-        .map(|a| a.name)
-        .unwrap_or_else(|_| "a member".into());
-    format!("Something went wrong running {name}, so it didn't answer here.")
-}
-
-/// The turn's room is over: what is recorded from now on is the agent's own.
-pub(super) fn clear_room(agent_id: &str) {
-    if let Some(r) = RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_mut(agent_id)
-    {
-        r.room = None;
-    }
-}
 
 /// What the turn (and any it replaced) cost, and whether anything but a
 /// routine was in it; reset for the next.

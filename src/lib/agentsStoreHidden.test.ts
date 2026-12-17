@@ -23,7 +23,7 @@ beforeEach(() => {
     (cmd) => {
       if (cmd === 'agents_overview')
         return { agents: [{ id: 'a', name: 'a', status: { state: 'idle' } }], engineReady: true };
-      if (cmd === 'agents_rooms' || cmd === 'agents_messages') return [];
+      if (cmd === 'agents_messages') return [];
       return null;
     },
     { shouldMockEvents: true }

@@ -15,7 +15,7 @@
 //! off before reading it: what the engine read is taken out of the queue
 //! when the turn ends ([`close`]), what it didn't stays for the next turn.
 //! Only the user's own typed message, in the conversation the turn is in,
-//! into a turn that answers the user (no room, no outside text, not the
+//! into a turn that answers the user (no outside text, not the
 //! app's tidy) is handed over; anything else queues.
 
 use super::*;
@@ -60,11 +60,7 @@ pub(super) fn open(agent_id: &str) -> Option<tokio::sync::mpsc::UnboundedReceive
 /// A turn the user's next message can go into: it answers them, in their
 /// own chat, with no outside text in it.
 fn takes_mid_turn(runtime: &Runtime) -> bool {
-    runtime.running
-        && !runtime.driven
-        && runtime.user_asked
-        && !runtime.outside
-        && runtime.room.is_none()
+    runtime.running && !runtime.driven && runtime.user_asked && !runtime.outside
 }
 
 /// Called by `push` under the runtime lock, before it queues `inbound`:
@@ -75,7 +71,6 @@ pub(super) fn offer(runtime: &mut Runtime, inbound: &Inbound) -> bool {
         && inbound.typed.is_some()
         && !inbound.routine
         && !inbound.outside
-        && inbound.room.is_none()
         && inbound.ticket.is_none()
         && inbound.resume == 0
         && !inbound.id.is_empty();

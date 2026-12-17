@@ -257,8 +257,8 @@ makes two of `result-many`'s ten fail (404) and hang.
   `agents.quietHours|setQuietHours|morningBrief|setMorningBrief`; the full list is
   `router::METHODS`
 - `projects.list`, `sessions.read|send|key|start`, `preview.screenshot`
-- `rooms.list|messages|send|focus` (a Mac whose `welcome.features` has
-  `rooms`; see "Rooms")
+- `rooms.list|messages|send|focus` (removed: an empty list, an empty
+  thread, a refused send; see "Rooms (removed on the Mac)")
 - `agents.import.status|start|stop|review` and, without Remote Access,
   `agents.import.exportPrompt|exportPreview|exportReview` (a pasted reply;
   see "Starting things", Import)
@@ -988,62 +988,17 @@ conversation per agent and the chat is as it was.
   a rewind reshapes the list can overlap until the chat is drawn again;
   qa:web's `goback-rewound` reloads before its shot.
 
-### Rooms
+### Rooms (removed on the Mac)
 
-Group conversations of 2–6 agents ([agents.md](agents.md), "Rooms"), on a
-Mac whose `welcome.features` has `rooms` (`roomsOffered`, `lib/rooms.ts`).
-An older Mac, or one without rooms, shows none, and nothing kept from
-before is drawn.
-
-- **Gating, both ways.** The phone says `hello.features: ["rooms"]`. Only
-  then does the Mac send `rooms.changed` (every room, after any change;
-  journaled, latest only) and the lines only a room has: the user's message
-  there and room notes, which carry `room` and an empty `agentId`
-  (`wire::for_app`). A member's own line said in a room carries its
-  `agentId` and `room`, so an older app still gets it, in that agent's chat
-  (as older builds show it).
-- **Store.** A room's thread is a chat under `room:<id>` beside the agents'
-  chats, so paging (`rooms.messages`, same `asOf` merge), upserts and the
-  outbox are the chats' own. A member's line goes in both its room and its
-  own chat (`chatKeysOf`), where runs of it fold into one quiet line, "In
-  Month end · 2 messages · 4:12 PM", that opens the room; a card still
-  waiting on you stays whole there too. A reply being written in a room
-  streams in the room, not in the agent's chat.
-- **List.** A **Rooms** section under the agents (most recent first; the
-  agents get their own label once it's there): two whole member badges
-  corner to corner and "+N" for the rest (never a third tile cutting
-  initials), the name, "Needs your OK" while a member's card waits (no dot
-  beside it), "Ops is replying",
-  else the Mac's preview ("Ops: Filed."), unread as a dot.
-- **Room.** Neutral accent (`AccentProvider color={null}`): no single
-  agent's. The header is the room, two badges side by side (+N), and its
-  members ("Finance and Ops", joined as the desk's `listNames`), or who is
-  replying. Each member's name and badge sit over its first line in a run,
-  in its own colour; the rows are the chat's own `MessageRow`, so approval,
-  secret and session cards answer for the agent that asked (by the line's
-  `agentId`). As in the member's own chat (the desk's `RoomChat`), the
-  newest change card for a member's open copy offers Discard / Keep changes
-  (`liveCopyCards`), and that card also stays whole in the member's own
-  chat; a result card's **Ask for changes** opens the member's own chat with
-  the request staged ("Changes to …"), since a room message can't revise a
-  result. A member's @mention of another in its reply is drawn in that
-  member's colour (whole names, as `rooms::mentioned_in`). Your lines are
-  bubbles with "To Finance and Ops" (or "To everyone" when every member was
-  asked) under them, from the `mentions` the Mac recorded. Members whose
-  `status.room` is this room show their draft or working line. The room
-  opens on what it is: everything said there is posted for everyone in it,
-  and each agent keeps its own memory and remembers its own chat when it
-  answers there (a room turn resumes its own session).
-- **Composer.** `@` offers the room's members and `@everyone`, nobody else.
-  Sending settles who answers the way the Mac does (`answerers`: named,
-  everyone, else the lead); with nobody, it asks **Who should answer?** with
-  each member and Everyone, and sends nothing until one is picked. The foot
-  line is the desk's `addressLine`, word for word: "To Finance · @ someone
-  else, or @everyone", "To Finance and Ops", "To everyone · 3 replies", or
-  "Who should answer? @ someone"; while members reply, the turn cap ("3 of 8 replies for this
-  message"). Text only: no attachments or quotes in a room yet. Offline, a
-  room send waits in the outbox like any other (`PendingSend.roomId`).
-- **Search.** A hit with `roomId` groups under its room and opens it.
+Rooms were removed from the Mac (17 Dec 2026; [agents.md](agents.md),
+"Rooms (removed 17 Dec 2026)"). A current Mac no longer lists `rooms` in
+`welcome.features`, so every phone build hides them (`roomsOffered`,
+`lib/rooms.ts`): no Rooms section, no room screen, no room search hits. A
+phone that still calls `rooms.*` gets an empty list, an empty thread, a
+refused send and a `null` focus. The phone's own rooms code (`lib/rooms.ts`,
+`components/rooms.tsx`, `RoomRow`, `app/room/[id].tsx`, the mock Mac's two
+rooms) is still in the app, unreachable from a current Mac, until it is cut
+there too.
 
 ### Starting things
 
@@ -1929,7 +1884,7 @@ build row says to unlock it rather than waiting silently.
   room's list), `roomParity.test.ts` (open copies, the foot line, @mentions,
   the intro's claim), `roomView.test.tsx` (the thread, Keep / Discard and Ask
   for changes in a room, the @ menu, "Who should answer?"), `roomsList.test.tsx` (the section only from a Mac with rooms);
-  server: `companion::server::tests::rooms_reach_only_phones_that_show_them`
+  server: `companion::server::tests::rooms_answer_older_phones_after_their_removal`
   and `wire::tests::an_app_without_rooms_gets_no_room_events_or_room_only_lines`.
   The mock Mac has two rooms (Launch, led by the Chief; Month end, no lead)
   whose members reply in turn.
@@ -2064,8 +2019,3 @@ the share extension, the camera, real keyboard behaviour).
   download, context strings, the recording and the failover to the old
   recognizer) is built and unit-tested in JS but not yet tried on a phone.
 - Verification on Android hardware.
-- Rooms on the phone: creating, renaming, muting or deleting one, changing
-  its members or lead, Stop for a room, attachments in a room, and opening a
-  room's search hit at the line. All are done on the Mac. Room screens have
-  not been looked at on a simulator or device yet (in tests and `qa:web`'s
-  `room-*` shots only).

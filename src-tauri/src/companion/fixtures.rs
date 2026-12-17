@@ -69,7 +69,6 @@ fn status_value(state: &'static str) -> Value {
         since: (state != "idle").then_some(1_762_290_000_000),
         // The turn's steps so far, for a phone that says it shows them.
         work: (state != "idle").then(testkit::live_work),
-        room: None,
     })
     .unwrap()
 }
@@ -180,7 +179,6 @@ fn frames() -> Vec<ServerFrame> {
                     activity: Some("Waiting for a free slot (4 agents already working)".into()),
                     since: None,
                     work: None,
-                    room: None,
                 })
                 .unwrap(),
             },
@@ -194,7 +192,7 @@ fn frames() -> Vec<ServerFrame> {
         (
             Some(4),
             Event::Rooms {
-                rooms: serde_json::to_value(vec![testkit::room()]).unwrap(),
+                rooms: serde_json::json!([]),
             },
         ),
         (
@@ -678,21 +676,12 @@ async fn generate() -> String {
     out += &entry(
         "roomsMessages",
         "Result<'rooms.messages'>",
-        call("rooms.messages", json!({ "roomId": testkit::ROOM })).await,
-    );
-    out += &entry(
-        "roomsSend",
-        "Result<'rooms.send'>",
-        call(
-            "rooms.send",
-            json!({ "roomId": testkit::ROOM, "text": "Status?", "clientId": "rc_fixture", "everyone": true }),
-        )
-        .await,
+        call("rooms.messages", json!({ "roomId": "r1" })).await,
     );
     out += &entry(
         "roomsFocus",
         "Result<'rooms.focus'>",
-        call("rooms.focus", json!({ "roomId": testkit::ROOM })).await,
+        call("rooms.focus", json!({ "roomId": "r1" })).await,
     );
     out += &entry(
         "agentsStop",

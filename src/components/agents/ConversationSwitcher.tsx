@@ -79,7 +79,7 @@ export function ConversationSwitcher({
   // With only the one conversation every agent starts with, the header's
   // button is its icon alone: nothing to tell apart yet.
   const single = (list?.items.length ?? 1) < 2;
-  const working = agent.status.state !== 'idle' && !agent.status.room;
+  const working = agent.status.state !== 'idle';
   const workingIn = working ? loadedConversation(agent) : null;
 
   const fail = useCallback(

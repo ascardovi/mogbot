@@ -56,7 +56,11 @@ export interface AgentStatus {
   since: number | null;
   /** The turn's timeline so far, while it isn't idle; older Macs omit it. */
   work?: TurnWork;
-  /** The room the turn in progress answers in; absent for the agent's own chat. */
+  /**
+   * The room the turn in progress answers in; absent for the agent's own chat.
+   * @deprecated Rooms were removed (17 Dec 2026): no longer sent. Kept for
+   * older phones.
+   */
   room?: string;
 }
 
@@ -1679,8 +1683,9 @@ export function isAdmin(agent: Pick<Agent, 'admin' | 'isMain'>): boolean {
 }
 
 /**
- * A group conversation of 2–6 agents (`agents::rooms`). Each member keeps its
- * own session and memory; the room is a shared thread.
+ * A group conversation of 2–6 agents. Each member kept its own session and
+ * memory; the room was a shared thread.
+ * @deprecated Rooms were removed (17 Dec 2026): a current Mac sends none.
  */
 export interface Room {
   id: string;
@@ -1877,7 +1882,10 @@ export interface SearchHit {
   kind: MessageKind;
   peerName?: string;
   snippet: string;
-  /** Said in a room: the hit opens the room. `agent*` is who said it (empty for the user's line). */
+  /**
+   * Said in a room: the hit opens the room. `agent*` is who said it (empty for the user's line).
+   * @deprecated Rooms were removed (17 Dec 2026): a current Mac never sets it.
+   */
   roomId?: string;
   roomName?: string;
   /** The agent's conversation it was said in: the hit opens it first. Absent for a room's line, or from an older Mac. */

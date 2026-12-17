@@ -143,38 +143,6 @@ pub(super) fn pause_queue(agent_id: &str) -> (bool, Vec<Inbound>) {
     (stopped, refused)
 }
 
-/// Stop only what this agent was doing for a room: what was asked of it
-/// there and hasn't started is dropped, and a turn answering there is
-/// stopped. Anything said to it elsewhere stays queued and runs next.
-pub fn stop_in_room(agent_id: &str, room_id: &str) -> bool {
-    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    // A held ask for this room goes with the room's Stop too, whether or not
-    // the agent has a runtime (after a restart a paused agent has only its
-    // held.json).
-    let held_here = !super::paused::take_for_room(agent_id, room_id).is_empty();
-    let Some(runtime) = runtimes.get_mut(agent_id) else {
-        return held_here;
-    };
-    let here = |m: &Inbound| m.room.as_ref().is_some_and(|r| r.room_id == room_id);
-    let before = runtime.queue.len();
-    runtime.queue.retain(|m| !here(m));
-    let dropped = runtime.queue.len() < before;
-    let dropped = dropped || held_here;
-    if dropped {
-        save_inbox(agent_id, &runtime.queue);
-    }
-    let running_here = runtime.room.as_ref().is_some_and(|r| r.room_id == room_id);
-    if running_here {
-        if let Some(cancel) = &runtime.cancel {
-            update_mark(agent_id, |m| m.stopped = true);
-            runtime.interrupt = false;
-            cancel.notify_one();
-            return true;
-        }
-    }
-    dropped
-}
-
 /// [`stop`] for an agent about to be deleted: from now on nothing more is
 /// queued for it (`admit` refuses), so no turn starts while the delete waits
 /// for the dying one. [`undelete`] if the delete then fails.
@@ -242,30 +210,6 @@ pub(super) fn dropped_debts(dropped: &[Inbound]) -> (Vec<(AgentRef, u8)>, Vec<St
     (askers, tickets)
 }
 
-/// The rooms `dropped` asked in, each once, in order.
-pub(super) fn rooms_asking(dropped: &[Inbound]) -> Vec<String> {
-    let mut rooms: Vec<String> = Vec::new();
-    for m in dropped {
-        if let Some(r) = &m.room {
-            if !rooms.contains(&r.room_id) {
-                rooms.push(r.room_id.clone());
-            }
-        }
-    }
-    rooms
-}
-
-/// The room's line for an ask of `name` that was dropped before it started.
-pub(super) fn dropped_in_room_line(name: &str, why: Dropped) -> String {
-    match why {
-        Dropped::Stopped => format!("{name} was stopped before answering."),
-        Dropped::Deleting => format!("{name} is being deleted, so it won't answer."),
-        Dropped::Failed => {
-            format!("{name} couldn't start on this: something went wrong running it.")
-        }
-    }
-}
-
 /// Why messages left the queue without a turn taking them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dropped {
@@ -278,15 +222,6 @@ pub(super) enum Dropped {
 }
 
 pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound>, why: Dropped) {
-    // A room that asked hears it won't be answered, once per room.
-    let rooms = rooms_asking(&dropped);
-    if !rooms.is_empty() {
-        let name = store::get(agent_id).map(|a| a.name).unwrap_or_default();
-        let text = dropped_in_room_line(&name, why);
-        for room in rooms {
-            super::rooms::say(app, &room, text.clone());
-        }
-    }
     let (askers, tickets) = dropped_debts(&dropped);
     if !tickets.is_empty() {
         // A failure settles as the turn's error line says (retried or reported).
@@ -477,8 +412,8 @@ pub(super) fn owes_reply(runtimes: &HashMap<String, Runtime>, agent_id: &str) ->
 }
 
 /// Stop the turn in progress so what's queued in the agent's own chat runs
-/// now, as the next turn: it is moved ahead of anything waiting for a room,
-/// so the message the user interrupted for is the one answered. That turn
+/// now, as the next turn, so the message the user interrupted for is the
+/// one answered. That turn
 /// is told what it was doing when it was cut off, if it was doing it in the
 /// same chat. Nothing queued there, nothing to interrupt for: false.
 pub fn interrupt(agent_id: &str) -> bool {
@@ -486,7 +421,7 @@ pub fn interrupt(agent_id: &str) -> bool {
     let Some(runtime) = runtimes.get_mut(agent_id) else {
         return false;
     };
-    if !runtime.running || !put_first(&mut runtime.queue, None) {
+    if !runtime.running || runtime.queue.is_empty() {
         return false;
     }
     let Some(cancel) = runtime.cancel.clone() else {
@@ -550,21 +485,6 @@ pub async fn clear_tidy(agent_id: &str, bound: Duration) -> bool {
     }
 }
 
-/// Move what was said in `place` (a room's id, or `None` for the agent's own
-/// chat) ahead of the rest, each side keeping its order. False when nothing
-/// queued was said there.
-pub(super) fn put_first(queue: &mut VecDeque<Inbound>, place: Option<&str>) -> bool {
-    let here = |m: &Inbound| m.room.as_ref().map(|r| r.room_id.as_str()) == place;
-    if !queue.iter().any(here) {
-        return false;
-    }
-    let (mut first, rest): (VecDeque<Inbound>, VecDeque<Inbound>) =
-        std::mem::take(queue).into_iter().partition(here);
-    first.extend(rest);
-    *queue = first;
-    true
-}
-
 /// Called when a turn's cancel fired: whether it was an interruption, and if
 /// so, leave the next turn its preamble.
 pub(super) fn take_interrupt(agent_id: &str) -> bool {
@@ -577,14 +497,8 @@ pub(super) fn take_interrupt(agent_id: &str) -> bool {
     }
     let activity = runtime.status.as_ref().and_then(|s| s.activity.clone());
     let was = runtime.prompt.as_deref().unwrap_or("");
-    // A room turn's prompt is what it was asked there, quoted under the
-    // app's headers (`rooms::asks`): its note says so, and never that the
-    // user sent it.
-    runtime.interrupted = Some(match runtime.room {
-        Some(_) => prompts::interrupted_in_room(was, activity.as_deref()),
-        None => prompts::interrupted(was, activity.as_deref()),
-    });
-    runtime.interrupted_in = place_of(runtime.room.as_ref(), runtime.conversation.as_deref());
+    runtime.interrupted = Some(prompts::interrupted(was, activity.as_deref()));
+    runtime.interrupted_in = place_of(runtime.conversation.as_deref());
     true
 }
 

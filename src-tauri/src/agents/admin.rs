@@ -1612,7 +1612,6 @@ pub async fn soft_delete(
         runner::undelete(&target.id);
         return Err(e);
     }
-    super::rooms::forget_agent(&target.id);
     runner::forget(&target.id);
     let mine = format!(
         "Deleted {} · in Recently deleted for {} days",

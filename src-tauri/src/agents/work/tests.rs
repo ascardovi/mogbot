@@ -28,7 +28,6 @@ fn every_tool_of_ours_has_its_own_words() {
         .map(|t| t.name)
         .chain(super::super::preview_test::TOOLS.iter().map(|t| t.name))
         .chain(super::super::admin::TOOLS.iter().map(|t| t.name))
-        .chain(super::super::room_tools::TOOLS.iter().map(|t| t.name))
         .chain(super::super::sessions::TOOLS.iter().map(|t| t.name));
     for name in names {
         let label = describe_tool(&ours(name), Some(&json!({})))

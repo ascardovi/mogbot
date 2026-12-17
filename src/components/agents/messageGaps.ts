@@ -32,11 +32,6 @@ export function gapTokens(prev: Element | null, el: Element): string {
   const eQuiet = quiet(el);
   if (pQuiet || eQuiet) t.push('quiet');
   if (pQuiet && eQuiet) t.push('quiet-run');
-  const pNote = is(prev, 'agent-note');
-  const eNote = is(el, 'agent-note');
-  const pSpeaker = is(prev, 'agent-room__speaker');
-  const eSpeaker = is(el, 'agent-room__speaker');
-  if ((pNote && eSpeaker) || (pSpeaker && eNote)) t.push('note-speaker');
   if (is(prev, 'agent-chat__row--connector') && eAgent) t.push('c-a');
   if (pAgent && is(el, 'agent-chat__row--connector')) t.push('a-c');
   const pCard = is(prev, 'agent-chat__row--card');

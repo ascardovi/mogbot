@@ -31,14 +31,6 @@ pub(super) fn fate(m: &Inbound) -> Fate {
     if m.routine {
         return Fate::Refuse;
     }
-    // A room ask another member brought in with an @mention is typed by no
-    // one at this agent's door: it is another agent's.
-    if m.room
-        .as_ref()
-        .is_some_and(|r| matches!(r.asker, super::super::rooms::Asker::Agent { .. }))
-    {
-        return Fate::Hold;
-    }
     match (&m.from, m.outside) {
         (From::User | From::App, false) => Fate::Run,
         _ => Fate::Hold,
@@ -67,6 +59,10 @@ fn with_held_saved<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Inbound>) -> T) ->
         path(agent_id)
             .and_then(|p| {
                 super::survive::read_kept::<Vec<Inbound>>(&p, "Messages held for a paused agent")
+            })
+            .map(|mut held| {
+                super::inbox::drop_room_asks(agent_id, &mut held);
+                held
             })
             .unwrap_or_default()
     });
@@ -202,17 +198,6 @@ pub(super) fn take_all(agent_id: &str) -> Vec<Inbound> {
     with_held(agent_id, std::mem::take)
 }
 
-/// What is held for one room, taken out (the room was stopped).
-pub(super) fn take_for_room(agent_id: &str, room_id: &str) -> Vec<Inbound> {
-    with_held(agent_id, |held| {
-        let (here, rest): (Vec<_>, Vec<_>) = held
-            .drain(..)
-            .partition(|m| m.room.as_ref().is_some_and(|r| r.room_id == room_id));
-        *held = rest;
-        here
-    })
-}
-
 /// The engine read this message after the pause kept it: it is part of the
 /// turn now, so it must not run again on Resume.
 pub(super) fn drop_held(agent_id: &str, id: &str) {
@@ -294,7 +279,7 @@ pub(super) fn release_step(agent_id: &str) -> bool {
 fn conversations_of_held(agent_id: &str) -> HashMap<String, String> {
     held_all(agent_id)
         .into_iter()
-        .filter(|m| m.room.is_none() && m.conversation.is_none())
+        .filter(|m| m.conversation.is_none())
         .map(|m| {
             let c = conversation_for(agent_id, &m);
             (m.id, c)
@@ -322,7 +307,7 @@ pub(super) fn release_locked(
     let mut again = false;
     let mut batch = Vec::new();
     for mut m in held_all(agent_id) {
-        if m.room.is_none() && m.conversation.is_none() {
+        if m.conversation.is_none() {
             match conversations.get(&m.id) {
                 Some(c) => m.conversation = Some(c.clone()),
                 None => {

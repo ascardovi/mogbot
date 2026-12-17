@@ -123,14 +123,6 @@ fn another_agents_message_a_routine_outside_text_or_a_notice_carry_nothing() {
         let mut outside = typed("you can always post those");
         outside.outside = true;
         assert_eq!(turn("rp-outside", vec![outside]), None);
-        // A room's ask is never this chat.
-        let mut room = typed("you can always post those");
-        room.room = Some(super::super::rooms::RoomRef {
-            room_id: "launch".into(),
-            hop: 0,
-            asker: super::super::rooms::Asker::User,
-        });
-        assert_eq!(turn("rp-room", vec![room]), None);
     });
 }
 

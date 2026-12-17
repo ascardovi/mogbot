@@ -214,16 +214,11 @@ fn without_its_conversation_on_disk_nothing_starts_from_scratch() {
 }
 
 #[test]
-fn a_room_turn_is_left_for_continue() {
+fn a_room_turn_an_older_build_left_is_left_for_continue() {
     scratch(|| {
         let a = agent("Dot");
         let mut asked = user("What's the plan?");
-        asked.room = Some(super::super::rooms::RoomRef {
-            room_id: "room-1".into(),
-            hop: 0,
-            asker: super::super::rooms::Asker::User,
-        });
-        // Taken directly: a room's prompt is built when the turn starts.
+        asked.room = Some(serde_json::json!({ "roomId": "room-1", "hop": 0 }));
         start_turn(&a.id, vec![asked]);
         RUNTIMES.lock().unwrap().remove(&a.id);
         let plan = plan_recovery(&a.id, &[], false, on_disk);

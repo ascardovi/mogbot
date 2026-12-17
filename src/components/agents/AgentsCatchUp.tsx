@@ -16,7 +16,7 @@ import { TextButton } from '../primitives/TextButton';
 import { AgentKey } from './AgentKey';
 import { useCardGuard } from './useCardGuard';
 import { approvalKey } from './approvalKeys';
-import { useRecentLines, useRoomCards } from './AgentsTeamView';
+import { useRecentLines } from './AgentsTeamView';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import {
   agentKeyState,
@@ -32,13 +32,7 @@ import { useAgentsSelector } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatAge, formatAgo } from '../../lib/formatAgo';
 import { draftOf } from '../../lib/draftCard';
-import {
-  answersHere,
-  catchItems,
-  withRoomCards,
-  withLater,
-  type CatchItem,
-} from '../../lib/catchUpDesk';
+import { answersHere, catchItems, withLater, type CatchItem } from '../../lib/catchUpDesk';
 import { previewText } from '../../../packages/companion-protocol/src/preview';
 import {
   CATCH_UP,
@@ -95,13 +89,7 @@ export function AgentsCatchUp({ onOpenAgent, onOpenMessage, onClose, onOpenInFli
   const messages = useAgentsSelector((s) => s.messages);
   const lines = useRecentLines(agents, messages);
   const team = useMemo(() => summarizeTeam(agents, lines), [agents, lines]);
-  // Cards asked for in a room live in its thread, not the agent's own chat.
-  const rooms = useAgentsSelector((s) => s.rooms);
-  const roomCards = useRoomCards(agents, rooms, messages);
-  const all = useMemo(
-    () => catchItems(withRoomCards(team.needsYou, roomCards)),
-    [team.needsYou, roomCards]
-  );
+  const all = useMemo(() => catchItems(team.needsYou), [team.needsYou]);
   const [later, setLater] = useState<string[]>([]);
   const items = useMemo(() => withLater(all, later), [all, later]);
 
