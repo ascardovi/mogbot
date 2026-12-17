@@ -23,13 +23,12 @@ pub(super) async fn run_on_accounts(
         crossover::outage_over(home);
         close_crossover_card(app, home);
     }
-    let mut first = prompt.to_string();
     match crossover::before_turn(s) {
         Route::Carry => return carry_on(app, agent_id, prompt, routine, resumes).await,
-        Route::Return => first = go_back(app, agent_id, prompt),
+        Route::Return => go_back(app, agent_id)?,
         _ => {}
     }
-    let result = run_on_engine(app, agent_id, &first, routine, resumes, home).await;
+    let result = run_on_engine(app, agent_id, prompt, routine, resumes, home).await;
     let Err(err) = &result else { return result };
     // Every account it may use is out (the wallet's line, or a lone
     // account's own usage limit): perhaps the other engine carries on.
@@ -180,17 +179,10 @@ pub(super) async fn carry_on(
     result
 }
 
-/// Its own engine has room again: back to it, with one line, and (when it
-/// has its own conversation to resume) told what was said meanwhile.
-pub(super) fn go_back(app: &AppHandle, agent_id: &str, prompt: &str) -> String {
+/// Home again. Each conversation carries its own catch-up point.
+pub(super) fn go_back(app: &AppHandle, agent_id: &str) -> Result<(), CommandError> {
     use super::crossover;
-    let Ok(agent) = store::get(agent_id) else {
-        return prompt.to_string();
-    };
-    let Some(away) = agent.away.clone() else {
-        return prompt.to_string();
-    };
-    store::update(agent_id, |a| a.away = None).or_log("an agent's return from away");
+    let agent = store::update(agent_id, conversations::returned)?;
     if let Ok(home_dir) = store::agent_home(agent_id) {
         crossover::sync_instructions(&home_dir);
     }
@@ -198,16 +190,7 @@ pub(super) fn go_back(app: &AppHandle, agent_id: &str, prompt: &str) -> String {
     let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
     let _ = app.emit(EVENT_REGISTRY, ());
     let _ = app.emit(EVENT_USAGE_PLAN, ());
-    // Started fresh meanwhile, or never had one: nothing missed to tell.
-    if agent.session_id.is_none() || away.fresh {
-        return prompt.to_string();
-    }
-    with_recap_as(
-        agent_id,
-        &crossover::back_header(agent.engine, away.engine),
-        Some(away.since),
-        prompt,
-    )
+    Ok(())
 }
 
 /// What the agent would have had on its own engine that the other lacks

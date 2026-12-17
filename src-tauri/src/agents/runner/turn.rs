@@ -398,9 +398,23 @@ async fn run_attempt(
     }
     let recapped = !resuming
         && (agent.new_engine || !retry_fresh || branch == Some(super::rewind::Branch::Recap));
-    // First turn on a new engine: it starts blank, so it gets the conversation.
+    // A resumed session needs only the part it missed. A chat started
+    // entirely on the other engine needs the recent conversation.
+    let missed = agent
+        .conversations
+        .missed_since
+        .get(&loaded_conversation)
+        .copied()
+        .filter(|_| !crossed && !quiet && retry_fresh && branch.is_none());
     let prompt = if agent.new_engine && !resuming {
         with_recap(agent_id, prompt)
+    } else if let Some(since) = missed {
+        with_recap_as(
+            agent_id,
+            &super::crossover::back_header(engine, super::crossover::other(engine)),
+            resuming.then_some(since),
+            prompt,
+        )
     } else if branch == Some(super::rewind::Branch::Recap) && !resuming {
         with_recap_as(agent_id, super::rewind::RECAP_HEADER, None, prompt)
     } else {

@@ -108,6 +108,10 @@ If Claude Code and Codex are both set up, you choose what happens when every acc
 is out: **Ask first** (the default: a card asks whether to carry on with the other engine),
 **Carry on** with the other engine, or **Wait for the refill**.
 
+When the original engine is available again, each chat picks up separately. The app resumes
+that engine's session with the recent messages it missed. If the chat started on the other
+engine, the app gives it the recent conversation instead.
+
 ## How agents use your limits
 
 Agents never slow down for limits. Before something big, an agent says in one line roughly what it

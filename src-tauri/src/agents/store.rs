@@ -279,6 +279,7 @@ impl Agent {
     /// instructions and memory (CLAUDE.md) and nothing else: no recap. The
     /// chat log is the user's and stays as it is.
     pub fn start_fresh(&mut self) {
+        super::conversations::caught_up(self);
         self.session_id = None;
         self.new_engine = false;
         self.context = None;
