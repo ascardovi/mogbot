@@ -93,9 +93,10 @@ export function roomSuggestions(members: Agent[], query: string | null): AgentRe
 
 /**
  * What a room is, under its first line. True to how a room turn runs
- * (docs/agents.md, "Rooms"): it resumes the member's own engine session, so
- * an agent answers here remembering its own chat, and what's said here is
- * posted for every member. Never "sees only what's said here".
+ * (docs/agents.md, "Rooms"): each member answers in a conversation of its
+ * own for the room, with its memory, so it remembers what was said here; and
+ * what's said here is posted for every member. Never "sees only what's said
+ * here".
  */
 export const ROOM_INTRO =
   'Ask once and everything is posted for everyone here; they ask each other and hand over with @. Each agent brings its memory and remembers what was said here.';
