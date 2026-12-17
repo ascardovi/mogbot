@@ -85,6 +85,7 @@ pub mod claude;
 pub mod clock;
 pub mod codex;
 pub mod codex_app;
+pub mod codex_pins;
 pub mod compute;
 pub mod conn_relay;
 pub mod connections;

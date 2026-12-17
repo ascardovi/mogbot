@@ -176,6 +176,9 @@ fn sandbox_config(writable: &[String], protected: Option<&[PathBuf]>) -> Vec<Str
 /// cards; its secret read from [`super::reach::TOKEN_ENV`], never written
 /// here), CLAUDE.md as the project doc, and Ship Studio's preview server
 /// disabled when it's registered. Then the e2e suite's own, in debug builds.
+/// First of all, the user as the one who answers approvals, whatever the
+/// user's own config says (`codex_pins`); first, so our own server and the
+/// connections' (named later) keep theirs.
 pub(super) fn shared_config(
     url: &str,
     writable: &[String],
@@ -188,8 +191,9 @@ pub(super) fn shared_config(
         toml(super::reach::TOKEN_ENV),
         super::mcp::APPROVAL_WAIT_SECS + 60,
     );
-    sandbox_config(writable, protected)
+    super::codex_pins::config_overrides(codex_home().as_deref())
         .into_iter()
+        .chain(sandbox_config(writable, protected))
         .chain([
             server,
             "project_doc_fallback_filenames=[\"CLAUDE.md\"]".to_string(),

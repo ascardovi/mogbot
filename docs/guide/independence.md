@@ -48,6 +48,10 @@ At Unleashed none of those ask, and neither do these, which ask below it: having
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
 
+If an agent runs on Codex, the app asks you itself, whatever Codex's own settings say: Codex's
+automatic reviewer never answers for you there. A Codex turn that would have been answered without
+you stops before it starts, with a line saying so.
+
 At Bold and Unleashed, a tool the app doesn't know how to read asks rather than running unchecked;
 the engines' own planning tools (to-do lists, tasks, skills) don't. A command whose program name is
 built from a variable joined to other text (`curl${IFS}…`) asks, since the app can't tell what it

@@ -2091,8 +2091,39 @@ Codex turns get the same: the turn's secret is what Codex presents to our
 server, and Codex's own approval requests go through
 `broker::admit` before a card (`codex_app::answer`, request ids named
 `codex-<turn>-<jsonrpc id>` because JSON-RPC ids restart with each
-app-server). The init check is Claude Code's only: Codex is started with the
-approval policy we set, not one it reports back.
+app-server).
+
+**Codex answers nothing for the user** (`agents/codex_pins.rs`). A Codex turn
+reads the user's own `config.toml`, which can say `approvals_reviewer =
+"auto_review"` (the Codex desktop app's default): Codex's own reviewer model
+then answers every sandbox escalation and MCP tool approval itself, and none
+reaches `approve`, a card or "What it did". Seen on the owner's Mac (16 Dec
+2026): every app turn on Codex ran so, and the reviewer allowed `git push
+origin HEAD:main`, `gh pr create` and paid MCP calls. So every Codex turn,
+whichever way it runs (`exec`, the app-server, Take over), gets `-c
+approvals_reviewer="user"` and `-c apps._default.approvals_reviewer="user"`
+ahead of its other overrides; each app, app link and app tool the user's
+`config.toml` names gets the user as its reviewer, and each app or MCP server
+(or tool of one) set to `approval_mode = "approve"` is set to `"prompt"`, so
+its calls come to the wall, which lets reads through as for every engine
+(our own server and the connections' stay pre-approved: they put up their own
+cards). On the app-server, `thread/start`, `thread/resume`, `thread/fork` and
+every `turn/start` also send `approvalsReviewer: "user"` and `approvalPolicy:
+"on-request"` (field names from 0.166's own schema). Codex echoes what it
+applied (required in those responses and in `thread/settings/updated`): a
+reviewer other than the user (or none), a policy other than on-request, or a
+`dangerFullAccess` / `externalSandbox` sandbox stops the turn before
+`turn/start` with one line saying so, as `broker` stops a `bypassPermissions`
+turn; the same in `thread/settings/updated` interrupts it. Checked on 0.166
+with `thread/start` against a config saying `auto_review`, `never` and
+`danger-full-access`: unpinned it echoed all three; with the `-c` pin the
+reviewer came back `user`; with the thread's own params, `user`,
+`on-request` and the profile (or `workspaceWrite`). Not pinned: Codex's
+execpolicy `.rules` (`~/.codex/rules/*.rules`, "always allow" prefixes the
+user saved in Codex itself): the app-server has no switch for them and
+`exec --ignore-rules` would also drop the user's `forbidden` rules. A
+`config.toml` for an extra account's own `CODEX_HOME` isn't read for the
+per-app and per-server pins (the global reviewer pin applies there too).
 
 **Misclicks.** Allow, Always allow and a session question's options are inert
 for 400 ms after a card appears, and a click the keyboard produced counts only
@@ -6320,9 +6351,11 @@ codex app-server
   -c mcp_servers.<granted app | browser | user_chrome>={url=…,bearer_token_env_var=…,
        tool_timeout_sec=300,default_tools_approval_mode="approve"}
 → initialize, initialized
-→ thread/start {cwd, approvalPolicy:"on-request", model, developerInstructions}
-               (or thread/resume {threadId, …})
-→ turn/start {threadId, input:[prompt]}
+→ thread/start {cwd, approvalPolicy:"on-request", approvalsReviewer:"user",
+                model, developerInstructions}
+               (or thread/resume {threadId, …}, thread/fork {threadId, lastTurnId, …})
+← result.approvalsReviewer "user", approvalPolicy "on-request", or the turn stops
+→ turn/start {threadId, input:[prompt], approvalPolicy, approvalsReviewer:"user"}
 ```
 
 The permissions profile (Codex 0.166+, read off `codex --version`) is what

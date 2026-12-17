@@ -241,7 +241,11 @@ impl Conversation {
     ) -> (Self, Value) {
         let mut params = json!({
             "cwd": cwd.to_string_lossy(),
-            "approvalPolicy": "on-request",
+            "approvalPolicy": super::codex_pins::POLICY,
+            // The user answers every approval, through the app's cards, never
+            // Codex's own reviewer, whatever the user's config says
+            // (`codex_pins`). Kept on resume and fork: `forking` copies these.
+            "approvalsReviewer": super::codex_pins::REVIEWER,
             "developerInstructions": developer_instructions,
         });
         if !profile {
@@ -426,6 +430,13 @@ impl Conversation {
                 let Some(thread) = str_at(msg, "/result/thread/id") else {
                     return self.end([Step::Failed("Codex started no conversation.".into())]);
                 };
+                // Codex echoes the settings it applied: anyone but the user
+                // answering, approvals off or no sandbox, and the turn never
+                // starts (as `broker` stops a bypassPermissions turn).
+                if let Some(why) = super::codex_pins::refusal(&msg["result"]) {
+                    tracing::warn!("[Agents] Codex thread refused: {why}");
+                    return self.end([Step::Failed(why)]);
+                }
                 self.thread = Some(thread.to_string());
                 self.model = str_at(msg, "/result/model").map(str::to_string);
                 let model = self.model.clone().map(|m| Out::Step(Step::Model(m)));
@@ -442,6 +453,8 @@ impl Conversation {
                 let mut turn = json!({
                     "threadId": thread,
                     "input": [{ "type": "text", "text": self.prompt }],
+                    "approvalPolicy": super::codex_pins::POLICY,
+                    "approvalsReviewer": super::codex_pins::REVIEWER,
                 });
                 if let Some(effort) = &self.effort {
                     turn["effort"] = json!(effort);
@@ -559,6 +572,21 @@ impl Conversation {
                 }
             }
             "thread/compacted" => self.compacted(),
+            // The thread's settings changed mid-turn: the same check as at
+            // its start, and a turn that fails it is interrupted.
+            "thread/settings/updated" => {
+                match super::codex_pins::refusal(&params["threadSettings"]) {
+                    Some(why) if !self.over => {
+                        tracing::warn!("[Agents] Codex thread refused mid-turn: {why}");
+                        let interrupt = self.interrupt().map(Out::Send);
+                        interrupt
+                            .into_iter()
+                            .chain(self.end([Step::Failed(why)]))
+                            .collect()
+                    }
+                    _ => Vec::new(),
+                }
+            }
             "thread/tokenUsage/updated" => {
                 let last = &params["tokenUsage"]["last"];
                 let n = |k: &str| last.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -1004,6 +1032,14 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|w| w == ["-c", "sandbox_workspace_write.network_access=false"]));
+        // The user answers approvals, whatever their own config.toml says.
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["-c", "approvals_reviewer=\"user\""]));
+        let exec = super::super::codex::args(None, None, "http://x", "dev", &[], None);
+        assert!(exec
+            .windows(2)
+            .any(|w| w == ["-c", "approvals_reviewer=\"user\""]));
     }
 
     #[test]
@@ -1017,7 +1053,7 @@ mod tests {
         assert_eq!(c.start["params"]["developerInstructions"], "dev");
         assert_eq!(c.start["params"]["model"], "gpt-5");
         let out = c.on_message(
-            &json!({ "id": START, "result": { "thread": { "id": "t-new" }, "model": "gpt-5" } }),
+            &json!({ "id": START, "result": { "thread": { "id": "t-new" }, "model": "gpt-5", "approvalsReviewer": "user", "approvalPolicy": "on-request" } }),
         );
         assert!(out
             .iter()
@@ -1033,7 +1069,7 @@ mod tests {
         let mut c = c.compacting();
         c.on_message(&json!({ "id": 1, "result": {} }));
         assert_eq!(c.start["method"], "thread/resume");
-        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         let Out::Send(compact) = &out[1] else {
             panic!()
         };
@@ -1065,7 +1101,7 @@ mod tests {
     fn codexs_own_compaction_mid_turn_does_not_end_the_turn() {
         let (mut c, _) = conversation(None);
         c.on_message(&json!({ "id": 1, "result": {} }));
-        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         let out = c.on_message(&json!({ "method": "thread/compacted",
             "params": { "threadId": "t1", "turnId": "u1" } }));
         assert_eq!(out, vec![Out::Step(Step::Compacted)]);
@@ -1077,7 +1113,7 @@ mod tests {
         let turn_of = |c: Conversation| {
             let mut c = c;
             c.on_message(&json!({ "id": 1, "result": {} }));
-            let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+            let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
             let Out::Send(turn) = &out[1] else { panic!() };
             turn.clone()
         };
@@ -1104,6 +1140,87 @@ mod tests {
         assert_eq!(start["params"]["approvalPolicy"], "on-request");
     }
 
+    /// Every way a thread starts, and every turn, names the user as the one
+    /// who answers approvals: never left to the user's own Codex config,
+    /// which can say `auto_review` (Codex's own model answering for them).
+    #[test]
+    fn every_thread_and_turn_pins_the_user_as_reviewer() {
+        let starts = [
+            conversation(None).0.start,
+            conversation(Some("t0")).0.start,
+            conversation(None).0.forking("t0", "u0").start,
+            Conversation::new(None, Path::new("/h/a"), None, "x", "go", true)
+                .0
+                .start,
+        ];
+        let methods: Vec<&str> = starts.iter().filter_map(|s| s["method"].as_str()).collect();
+        assert_eq!(
+            methods,
+            [
+                "thread/start",
+                "thread/resume",
+                "thread/fork",
+                "thread/start"
+            ]
+        );
+        for start in &starts {
+            assert_eq!(start["params"]["approvalsReviewer"], "user", "{start}");
+            assert_eq!(start["params"]["approvalPolicy"], "on-request", "{start}");
+        }
+        let (mut c, _) = conversation(None);
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" },
+            "approvalsReviewer": "user", "approvalPolicy": "on-request",
+            "sandbox": { "type": "workspaceWrite" } } }));
+        let turn = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Send(v) if v["method"] == "turn/start" => Some(v.clone()),
+                _ => None,
+            })
+            .expect("a turn starts");
+        assert_eq!(turn["params"]["approvalsReviewer"], "user");
+        assert_eq!(turn["params"]["approvalPolicy"], "on-request");
+    }
+
+    /// Codex says which reviewer, policy and sandbox it applied: anything
+    /// that would answer for the user ends the turn before it starts, with
+    /// one line, and a change mid-turn interrupts it.
+    #[test]
+    fn a_thread_codex_would_answer_for_the_user_never_starts_a_turn() {
+        for result in [
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "auto_review", "approvalPolicy": "on-request" }),
+            json!({ "thread": { "id": "t1" }, "approvalPolicy": "on-request" }),
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "never" }),
+            json!({ "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request",
+                "sandbox": { "type": "dangerFullAccess" } }),
+        ] {
+            let (mut c, _) = conversation(None);
+            let out = c.on_message(&json!({ "id": 2, "result": result }));
+            assert!(
+                !out.iter()
+                    .any(|o| matches!(o, Out::Send(v) if v["method"] == "turn/start")),
+                "{result}"
+            );
+            assert!(out.iter().any(|o| matches!(o, Out::Step(Step::Failed(_)))));
+            assert!(out.contains(&Out::Close));
+            assert!(c.over());
+        }
+        let (mut c, _) = conversation(None);
+        started(&mut c);
+        let fine = c.on_message(&json!({ "method": "thread/settings/updated", "params": {
+            "threadId": "t1", "threadSettings": { "approvalsReviewer": "user",
+                "approvalPolicy": "on-request", "sandboxPolicy": { "type": "workspaceWrite" } } } }));
+        assert!(fine.is_empty());
+        let out = c.on_message(&json!({ "method": "thread/settings/updated", "params": {
+            "threadId": "t1", "threadSettings": { "approvalsReviewer": "auto_review",
+                "approvalPolicy": "on-request", "sandboxPolicy": { "type": "workspaceWrite" } } } }));
+        assert!(matches!(&out[0], Out::Send(v) if v["method"] == "turn/interrupt"));
+        assert!(out
+            .iter()
+            .any(|o| matches!(o, Out::Step(Step::Failed(w)) if w.contains("auto_review"))));
+        assert!(c.over());
+    }
+
     #[test]
     fn the_handshake_starts_a_thread_then_the_turn() {
         let (mut c, first) = conversation(None);
@@ -1120,7 +1237,7 @@ mod tests {
         );
         assert_eq!(start["params"]["model"], "gpt-5.5");
         assert_eq!(start["params"]["developerInstructions"], "Be brief.");
-        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         assert_eq!(out[0], Out::Step(Step::Session("t1".into())));
         let Out::Send(turn) = &out[1] else { panic!() };
         assert_eq!(turn["params"]["input"][0]["text"], "run it");
@@ -1241,7 +1358,7 @@ mod tests {
     }
 
     fn started(c: &mut Conversation) {
-        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        c.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         c.on_message(&json!({ "id": 3, "result": { "turn": { "id": "u1" } } }));
     }
 
@@ -1250,13 +1367,13 @@ mod tests {
     fn the_model_codex_reports_is_a_step() {
         let (mut c, _) = conversation(None);
         let out = c.on_message(
-            &json!({ "id": 2, "result": { "thread": { "id": "t1" }, "model": "gpt-5.5" } }),
+            &json!({ "id": 2, "result": { "thread": { "id": "t1" }, "model": "gpt-5.5", "approvalsReviewer": "user", "approvalPolicy": "on-request" } }),
         );
         assert!(out
             .iter()
             .any(|o| matches!(o, Out::Step(Step::Model(m)) if m == "gpt-5.5")));
         let (mut quiet, _) = conversation(None);
-        let out = quiet.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" } } }));
+        let out = quiet.on_message(&json!({ "id": 2, "result": { "thread": { "id": "t1" }, "approvalsReviewer": "user", "approvalPolicy": "on-request" } }));
         assert!(!out.iter().any(|o| matches!(o, Out::Step(Step::Model(_)))));
     }
 
