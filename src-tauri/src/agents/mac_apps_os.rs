@@ -217,6 +217,21 @@ function calendarsNamed(store, type, name) {
   }
   return found;
 }
+// Every calendar (0) or list (1) on this Mac: its name and the account it is
+// in, nothing inside it. Sent with an empty answer so "nothing" explains itself.
+function calendarList(store, type) {
+  const all = store.calendarsForEntityType(type);
+  const out = [];
+  for (let i = 0; i < count(all); i++) {
+    const c = all.objectAtIndex(i);
+    out.push({ title: str(c.title) || '', source: isNil(c.source) ? null : str(c.source.title) });
+  }
+  return out;
+}
+// A list, or when it is empty, `{ items: [], calendars: [...] }`.
+function orCalendars(list, store, type) {
+  return list.length ? list : { items: [], calendars: calendarList(store, type) };
+}
 "#;
 
 const CALENDAR_EVENTS: &str = r#"
@@ -246,7 +261,7 @@ function main(a) {
     });
   }
   list.sort(function (x, y) { return x.start - y.start; });
-  return list.slice(0, a.limit);
+  return orCalendars(list.slice(0, a.limit), store, 0);
 }
 "#;
 
@@ -308,7 +323,7 @@ function main(a) {
     });
   }
   list.sort(function (x, y) { return (x.due || 8e15) - (y.due || 8e15); });
-  return list.slice(0, a.limit);
+  return orCalendars(list.slice(0, a.limit), store, 1);
 }
 "#;
 
