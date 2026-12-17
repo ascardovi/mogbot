@@ -1,77 +1,49 @@
 ---
-title: Team tasks
+title: Asking each other
 order: 10
 ---
 
-Every agent keeps its own list of what it has been asked, so nothing is forgotten when it gets busy.
-When your Chief of Staff gives an agent work, or you ask for something an agent can't finish in one
-reply, it goes on that agent's list until it is done.
+Each agent keeps its own to-do list and uses its own helpers, the way Claude Code and Codex do on
+their own, and finishes what you asked before it stops. The app doesn't keep a separate task list
+for it any more.
 
-## Teammates can hand each other work
+## When one agent asks another
 
-An agent can put a line on a teammate's list ("Send Globex's invoice to Mail"). It lands in the
-teammate's **Next** marked "from" the agent that assigned it, and the teammate's chat shows a
-centred line saying so. It doesn't wake the teammate; they pick it up on their next turn. Up to five
-lines can be open on one teammate.
+An agent can ask a teammate for something ("Ben, what's the build status?"). The teammate works on it
+as itself, with its own memory, logins and project, and the agent that asked **waits for the
+answer** and tells you in the same reply.
 
-An assigned line stays open until the assignee marks it done or hands it back. Handing back always
-comes with a reason ("Globex isn't a client of ours"), and the reason goes to whoever assigned it as
-a message. It never just disappears. Lines you add yourself have no one to hand back to.
+If the teammate needs longer than about four minutes, the agent that asked tells you who is still on
+it and stops. When the answer lands, that agent picks it up on its own and tells you what it means.
+You can watch the teammate work in its own chat meanwhile. Nothing gets lost between them.
 
-## A long chain of hand-offs
+Some asks are refused straight away, and the agent tells you why:
 
-When agents have passed work along six times since your last message, they stop handing out more,
-but every answer still finds its way back: the agent that asked is started on it, and the one working
-for you tells you what is done and what is still open, so you can say to carry on. Only if agents
-pass something back and forth far longer than that does a line in the chat say whose answer is
-waiting; say anything there and the agent picks it up.
+- **The teammate is paused.** Resume it from its chat, then ask again.
+- **They'd be waiting on each other.** If Ben is already waiting on Ana, Ana can't wait on Ben.
+- **The chain is too long.** At most three agents can wait on each other in one chain.
 
-## Your own list
+If you write to an agent while it is waiting on a teammate, it stops waiting and reads your message;
+the teammate carries on and its answer still comes back.
 
-You can add to an agent's list yourself. On the desk, open its tasks panel and press **Add a task** at
-the foot: the row becomes one field, **Enter** puts the line in **Next** in your own words, **Esc**
-cancels. On the phone it is in the **⋯** at the top of the tasks sheet, with **Reorder** (move a
-line one place up or down in its group) and **Drop a task**. A dropped line is closed with a reason
-("Dropped by you", or the one you give) and stays in the list, muted, for the day. All of this needs
-a computer running a recent enough Mogbot; an older one hides the rows.
+## A teammate's job is done carefully when you asked carefully
 
-## What you ask isn't lost
-
-After a turn that began with your own words, the app reads what was asked and how the turn ended. If
-the agent missed something you asked for, it is added to the list with a short title of its own; if
-the agent ended on a question, the line it concerns moves to **Waits on you**. It only ever adds
-lines and parks them: it never marks anything Done or Dropped, that is the agent's call (or yours).
-It doesn't run for routines or for turns answering outside text, and it runs at most 30 times a day
-per agent. It makes one short call to the agent's own engine each time, so it counts a little against
-your plan.
+A job one agent hands another runs at the **lower** of the two agents' independence levels. If a
+Careful agent asks an Unleashed one to do something, that work asks you first, as it would have for
+the Careful agent.
 
 ## Where to see it
 
-Open **What's in flight**. **Team tasks** lists each agent with something open: its first asks, how
-many are open and how long the oldest has waited. Press a row to open that agent's chat.
+In the sidebar, an agent working on a teammate's job says so under its name: "Working on Check the
+build for Ana". **What's in flight** and the phone's agent sheet list the jobs each agent holds for
+its teammates.
 
-- **Busy** means ten or more lines to do, or one open over a day with no movement. Give it less, or
-  ask the Chief to move some.
-- **Stuck** means an ask sat open after two reminders, or the agent hit an error on it. Your Chief
-  of Staff says so in its chat.
+## To-dos from before this update
 
-On the phone, open an agent's sheet (tap its name in the chat) and **Open asks** lists what it has
-open: each line's title and whether it is Doing, Next, Waiting (and on whom) or Stuck. It is read
-from your computer, so it only appears when the app there is new enough.
-
-Each line is Doing (one at a time), Next, Waits on you or Done. An agent can't remove a line without
-ending it Done or Dropped, with a reason.
-
-## What the Chief of Staff does with it
-
-Your Chief of Staff knows what each agent is for and what each has open. It hands work to the agent
-that owns that job, tells you when another agent already has the same thing, and gives less to an
-agent that is overloaded. An ask that sits for a few hours gets a reminder, at most once a day and twice in all. If it
-still isn't done it is marked Stuck, and the Chief's chat says so in one line listing what is stuck and who has it. The
-Chief's own list isn't chased this way: those asks are in its chat with you already.
-
-Reminders don't go out in quiet hours, in "Save my limits", while you are driving an agent yourself
-(Take over) or while it is busy.
+Agents that had lines on the old app-kept list show them once, as one folded card in their chat
+("3 to-dos from before this update"). **Show them** lists the lines. **Keep in memory** puts one line
+in the agent's memory naming them, so it knows; **Clear** puts the card away. Either way nothing on
+that list starts again on its own, and the old list is kept on your computer.
 
 ## Agents ask instead of guessing
 

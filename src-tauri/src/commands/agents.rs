@@ -245,11 +245,39 @@ pub async fn agents_mission_act(
     Ok(said)
 }
 
+/// An agent's to-dos from before this update, while its card is unanswered
+/// (`agents::old_todos`).
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_old_todos(
+    agent_id: String,
+) -> Result<Option<agents::old_todos::OldTodos>, CommandError> {
+    blocking(move || Ok(agents::old_todos::card(&agent_id))).await
+}
+
+/// Keep in memory (`keep`) or Clear the old to-dos card; the old file is kept, renamed.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_old_todos_answer(
+    app: AppHandle,
+    agent_id: String,
+    keep: bool,
+) -> Result<(), CommandError> {
+    blocking(move || agents::old_todos::answer(&agent_id, keep)).await?;
+    let _ = tauri::Emitter::emit(&app, agents::runner::EVENT_REGISTRY, ());
+    Ok(())
+}
+
 /// Every agent's open asks and load, for What's in flight (`agents::tasks`).
 #[tauri::command]
 #[tracing::instrument]
 pub async fn agents_task_board() -> Result<Vec<agents::tasks::Load>, CommandError> {
-    blocking(|| Ok(agents::tasks::all_loads(crate::agents::store::now_ms()))).await
+    blocking(|| {
+        Ok(agents::runner::handoffs::all_loads(
+            crate::agents::store::now_ms(),
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -337,7 +365,7 @@ fn agent_views() -> Result<Vec<AgentView>, CommandError> {
                 .then(|| status.activity.clone())
                 .flatten();
             Ok(AgentView {
-                tasks: agents::tasks::counts_of(&agent.id, working),
+                tasks: agents::runner::handoffs::counts(&agent.id, working),
                 ran_on: ran_on(&agent, &counts),
                 starters: agents::starters::load(&agent.id),
                 independence: agents::policy::own_independence(&policy, &agent.id),

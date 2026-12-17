@@ -308,7 +308,10 @@ pub fn tick(app: &tauri::AppHandle) {
                 .map(|d| d.timestamp_millis())
                 .unwrap_or(now - 24 * 60 * MINUTE_MS)
         };
-        let facts = gather(&tasks::all_loads(now), tasks::closed_since(since));
+        let facts = gather(
+            &super::runner::handoffs::all_loads(now),
+            super::runner::handoffs::answered_since(since),
+        );
         if !empty_day(&facts) {
             let text = compose(&facts);
             let mut message =

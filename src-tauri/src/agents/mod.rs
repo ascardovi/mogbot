@@ -145,6 +145,7 @@ pub mod missions_run;
 pub mod narration;
 pub mod notify;
 pub mod oauth;
+pub mod old_todos;
 pub mod on_its_own;
 pub mod opencode;
 pub mod other_app;

@@ -647,6 +647,8 @@ pub fn run() {
             commands::projects::list_projects,
             // Workflows & Inbox
             commands::agents::agents_overview,
+            commands::agents::agents_old_todos,
+            commands::agents::agents_old_todos_answer,
             commands::agents::agents_task_board,
             commands::agents::agents_agent_pause,
             commands::agents::agents_task_add,

@@ -825,7 +825,7 @@ impl Backend for DesktopBackend {
     async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError> {
         let agent = crate::agents::store::get(agent_id)?;
         let load = tokio::task::spawn_blocking(move || {
-            crate::agents::tasks::load_of(&agent, crate::agents::store::now_ms())
+            crate::agents::runner::handoffs::load_of(&agent, crate::agents::store::now_ms())
         })
         .await
         .map_err(crate::agents::err_other)?;

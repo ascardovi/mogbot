@@ -103,6 +103,7 @@ import { kbd } from '../../lib/shortcuts';
 import { toDoLine } from './AgentTasksPanel';
 import { markLaunchAfterPaint } from '../../lib/launchMarks';
 import { previewText } from '../../../packages/companion-protocol/src/preview';
+import { taskDoing } from '../../../packages/companion-protocol/src/taskWords';
 
 interface AgentsSidebarProps {
   agents: Agent[];
@@ -148,6 +149,9 @@ function subtitle(agent: Agent): ReactNode {
     );
   // The step it's on and how long it's been at it, not "Working…".
   const toDo = agent.tasks?.toDo ?? 0;
+  // A teammate's job it holds (`handoffs.jsonl`): whose, and what.
+  const handoff = agent.tasks?.forAgent ? taskDoing(agent.tasks) : null;
+  if (handoff) return toDo > 0 ? `${handoff} · +${toDo} more` : handoff;
   // A working agent keeps its step line, unless it is Busy (ten or more open):
   // then the row says how much is waiting behind this step.
   if (agent.status.state === 'working') {

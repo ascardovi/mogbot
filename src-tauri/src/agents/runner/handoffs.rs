@@ -65,8 +65,19 @@ pub fn short(what: &str) -> String {
     out
 }
 
+/// Each file as last read, by path: the overview reads every agent's on
+/// every registry event, and only this process writes them.
+static CACHE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, Vec<Handoff>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn forget(p: &std::path::Path) {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).remove(p);
+}
+
 fn append(asker: &str, line: &Line) {
     let Some(p) = path(asker) else { return };
+    forget(&p);
     let Ok(json) = serde_json::to_string(line) else {
         return;
     };
@@ -121,10 +132,17 @@ pub fn read(asker: &str) -> Vec<Handoff> {
     let Some(p) = path(asker) else {
         return Vec::new();
     };
-    let Ok(text) = std::fs::read_to_string(&p) else {
-        return Vec::new();
-    };
-    fold(&text)
+    if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&p) {
+        return hit.clone();
+    }
+    let all = std::fs::read_to_string(&p)
+        .map(|text| fold(&text))
+        .unwrap_or_default();
+    CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(p, all.clone());
+    all
 }
 
 fn fold(text: &str) -> Vec<Handoff> {
@@ -189,6 +207,7 @@ fn trim(asker: &str) {
             }
         }
     }
+    forget(&p);
     store::write_atomic(&p, text.as_bytes()).or_log("a trimmed handoffs.jsonl");
 }
 
@@ -229,6 +248,127 @@ pub fn settled_since(since: i64) -> Vec<Handoff> {
         .flat_map(|a| read(&a.id))
         .filter(|h| h.settled_at.is_some_and(|t| t >= since))
         .collect()
+}
+
+/* ------------------------------------------------ what the UI reads */
+
+use crate::agents::tasks::{Counts, Load, Source, State, Task};
+
+/// How long a settled hand-off stays in "recent".
+const RECENT_MS: i64 = 3 * 24 * 60 * 60 * 1000;
+
+fn as_task(h: &Handoff, state: State) -> Task {
+    Task {
+        id: h.id.clone(),
+        title: h.what.clone(),
+        source: Source::Agent,
+        from: Some(h.asker.clone()),
+        state,
+        created_at: h.at,
+        updated_at: h.settled_at.unwrap_or(h.at),
+        waiting_on: None,
+        note: h.outcome.clone(),
+        chased: 0,
+        last_chased_at: 0,
+        version: 0,
+        asked_msg: None,
+        delivered_msg: None,
+        seen: false,
+        archived: false,
+    }
+}
+
+/// The line under an agent's name: the teammate's job it holds ("Working on
+/// {what} for {asker}"), else its status while it works; `None` when neither.
+pub fn counts(agent_id: &str, working: Option<String>) -> Option<Counts> {
+    let held = open_with(agent_id);
+    match held.first() {
+        Some(h) => Some(Counts {
+            doing: Some(h.what.clone()),
+            to_do: (held.len() - 1) as u32,
+            waits: 0,
+            for_agent: Some(h.asker.name.clone()),
+        }),
+        None => working.map(|w| Counts {
+            doing: Some(w),
+            to_do: 0,
+            waits: 0,
+            for_agent: None,
+        }),
+    }
+}
+
+/// One agent's jobs from teammates, in the old task list's shape (desk team
+/// view, the phone's tasks screen): open ones (the newest is Doing), and
+/// those settled in the last three days.
+pub fn load_of(agent: &store::Agent, now: i64) -> Load {
+    let mine: Vec<Handoff> = store::list()
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|a| read(&a.id))
+        .filter(|h| h.to.id == agent.id)
+        .collect();
+    let mut open: Vec<&Handoff> = mine.iter().filter(|h| h.settled_at.is_none()).collect();
+    open.sort_by_key(|h| std::cmp::Reverse(h.at));
+    let mut recent: Vec<&Handoff> = mine
+        .iter()
+        .filter(|h| h.settled_at.is_some_and(|t| now - t <= RECENT_MS))
+        .collect();
+    recent.sort_by_key(|h| std::cmp::Reverse(h.settled_at));
+    let status = super::status_of(&agent.id);
+    Load {
+        agent_id: agent.id.clone(),
+        name: agent.name.clone(),
+        role: agent.role.clone(),
+        doing: open
+            .first()
+            .map(|h| format!("{} for {}", h.what, h.asker.name))
+            .or_else(|| {
+                (status.state != "idle")
+                    .then(|| status.activity.clone())
+                    .flatten()
+            }),
+        open: open
+            .iter()
+            .enumerate()
+            .map(|(i, h)| as_task(h, if i == 0 { State::Doing } else { State::Next }))
+            .collect(),
+        recent: recent
+            .iter()
+            .map(|h| {
+                let state = match h.outcome.as_deref() {
+                    Some("answered") => State::Done,
+                    _ => State::Dropped,
+                };
+                as_task(h, state)
+            })
+            .collect(),
+        overloaded: false,
+        overloaded_why: None,
+        stuck: 0,
+    }
+}
+
+/// Every agent's [`load_of`].
+pub fn all_loads(now: i64) -> Vec<Load> {
+    store::list()
+        .unwrap_or_default()
+        .iter()
+        .map(|a| load_of(a, now))
+        .collect()
+}
+
+/// (agent, how many) of the hand-offs each answered since `since`, most first.
+pub fn answered_since(since: i64) -> Vec<(String, usize)> {
+    let mut by: std::collections::BTreeMap<String, usize> = Default::default();
+    for h in settled_since(since) {
+        if h.outcome.as_deref() == Some("answered") {
+            *by.entry(h.to.name).or_default() += 1;
+        }
+    }
+    let mut out: Vec<(String, usize)> = by.into_iter().collect();
+    out.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    out
 }
 
 #[cfg(test)]

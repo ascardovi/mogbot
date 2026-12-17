@@ -266,6 +266,7 @@ fn the_header_line_counts_once_and_hides_when_there_is_nothing() {
     assert_eq!(
         c,
         Counts {
+            for_agent: None,
             doing: Some("Drafting intros".into()),
             to_do: 3,
             waits: 1

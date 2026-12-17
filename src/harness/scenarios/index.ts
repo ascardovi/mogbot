@@ -24,6 +24,7 @@ import { agentsBubbleScenarios, agentsWideScenario } from './agentsBubbles';
 import { agentsNewAgentScenarios } from './agentsNewAgent';
 import { agentsReplyScenarios } from './agentsReply';
 import { agentsTasksScenarios } from './agentsTasks';
+import { agentsHandoffsScenarios } from './agentsHandoffs';
 import { keyboardHelpScenarios } from './keyboardHelp';
 import { agentsQaScenarios } from './agentsQa';
 import { agentsCatchUpScenarios } from './agentsCatchUp';
@@ -110,6 +111,7 @@ export const scenarios: Scenario[] = [
   ...agentsNewAgentScenarios,
   ...agentsReplyScenarios,
   ...agentsTasksScenarios,
+  ...agentsHandoffsScenarios,
   ...keyboardHelpScenarios,
   ...agentsQaScenarios,
   ...agentsCatchUpScenarios,

@@ -837,7 +837,7 @@ pub trait Backend: Send + Sync + 'static {
         at: u32,
         always: bool,
     ) -> Result<Value, CommandError>;
-    /// One agent's own task list (`agents::tasks::load_of`): its open asks
+    /// One agent's own task list (`agents::runner::handoffs::load_of`, from teammates' hand-offs): its open asks
     /// (Doing, Next, Waiting, Stuck), the last few closed, what it is doing
     /// now and whether it is overloaded. Read-only.
     async fn tasks(&self, agent_id: &str) -> Result<Value, CommandError>;

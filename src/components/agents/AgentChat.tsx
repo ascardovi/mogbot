@@ -216,6 +216,7 @@ import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
 import { announcementShows, ChiefAnnouncement } from './ChiefAnnouncement';
+import { OldTodosCard } from './OldTodosCard';
 import {
   ANNOUNCEMENT,
   announcementAnsweredThisLaunch,
@@ -2426,6 +2427,8 @@ export const AgentChat = memo(function AgentChat({
                         {/* Our one-time note after an update; ahead of the phone offer, which
               then waits for the next launch. */}
                         {announcing && <ChiefAnnouncement chiefId={agent.id} />}
+                        {/* Its open lines from the old task list, once (`old_todos`). */}
+                        {engineReady && !busy && <OldTodosCard key={agent.id} agentId={agent.id} />}
                         {/* The phone, offered once the first thing asked for is back. */}
                         {agent.isMain &&
                           engineReady &&

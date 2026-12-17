@@ -769,6 +769,11 @@ pub struct Counts {
     pub to_do: u32,
     /// Lines waiting on the user.
     pub waits: u32,
+    /// The agent `doing` is for: a teammate's hand-off it holds
+    /// (`runner::handoffs`), shown as "Working on {doing} for {forAgent}".
+    /// Older phones ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_agent: Option<String>,
 }
 
 /// `open` and the working status as [`Counts`]; `None` when there is
@@ -785,6 +790,7 @@ pub fn counts(open: &[Task], working: Option<&str>) -> Option<Counts> {
         .count() as u32;
     let waits = open.iter().filter(|t| t.state == State::Waiting).count() as u32;
     (doing.is_some() || to_do > 0 || waits > 0).then_some(Counts {
+        for_agent: None,
         doing,
         to_do,
         waits,

@@ -2590,4 +2590,9 @@ export interface TaskCounts {
   toDo: number;
   /** Lines waiting on the user. */
   waits: number;
+  /**
+   * A teammate's job it holds (`handoffs.jsonl`): `doing` is the job, this
+   * the agent that asked. Newer Macs only.
+   */
+  forAgent?: string;
 }

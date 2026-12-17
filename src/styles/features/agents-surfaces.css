@@ -77,6 +77,17 @@
   margin: 0;
 }
 
+/* To-dos from before the update (OldTodosCard): collapsed, the list on ask. */
+.agent-old-todos__line {
+  margin: 0;
+}
+
+.agent-old-todos__list {
+  margin: 0;
+  padding-left: var(--spacing-lg);
+  color: var(--text-muted);
+}
+
 /* Right-aligned, the single affirmative last (the macOS order). A step
    further from the body (12px) than the title is (8px): the answer is its
    own group, not the body's last line. */
