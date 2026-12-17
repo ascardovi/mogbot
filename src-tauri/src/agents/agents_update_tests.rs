@@ -114,3 +114,26 @@ fn the_chiefs_line_names_who_is_paused_with_work() {
         "Paused, with work waiting for them: Finance (2 messages from teammates), Ops (1 message from a teammate). It runs when you resume them (each one's ⋯ menu)."
     );
 }
+
+#[test]
+fn a_failed_registry_update_retries_with_the_original_backup() {
+    let _serial = store::tests_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("agents");
+    std::fs::create_dir_all(&root).unwrap();
+    store::set_root_for_tests(Some(root.clone()));
+    let fin = agent("Finance", false);
+    let mut stale = store::update(&fin.id, |a| a.check_ins.push(check_in("f", true))).unwrap();
+    // Simulate an update returning an error after the snapshot.
+    stale.id = store::new_id();
+    assert!(run_for(&root, &[stale], |_, _| panic!()).is_none());
+    assert!(!root.join(MARKER).exists());
+    let pending = root.join(format!("{MARKER}.pending"));
+    let original = std::fs::read_to_string(&pending).unwrap();
+    let done = run(|_, _| panic!()).unwrap();
+    assert_eq!(done.follow_ups_removed, 1);
+    assert_eq!(done.backup, Some(PathBuf::from(original)));
+    assert!(!pending.exists());
+    assert!(root.join(MARKER).is_file());
+    store::set_root_for_tests(None);
+}

@@ -76,28 +76,36 @@ pub fn run(note: impl FnOnce(&str, &str)) -> Option<Done> {
         store::write_atomic(&root.join(MARKER), b"fresh").or_log("the agents update marker");
         return None;
     }
-    let backup = match backup(&root, &agents) {
-        Ok(p) => p,
-        Err(e) => {
-            tracing::warn!("[Agents] Couldn't copy the agents' state before updating, so nothing was changed: {e}");
-            return None;
+    run_for(&root, &agents, note)
+}
+
+fn run_for(root: &Path, agents: &[store::Agent], note: impl FnOnce(&str, &str)) -> Option<Done> {
+    // A failed write must retry without taking a new snapshot of half-updated state.
+    let pending = root.join(format!("{MARKER}.pending"));
+    let backup = match std::fs::read_to_string(&pending).map(PathBuf::from) {
+        Ok(path) if path.join("MANIFEST.txt").is_file() => path,
+        _ => {
+            let path = backup(root, agents).or_log("the pre-update copy of the agents")?;
+            store::write_atomic(&pending, path.to_string_lossy().as_bytes())
+                .or_log("the pending agents update")?;
+            path
         }
     };
     let mut done = Done {
-        backup: Some(backup.clone()),
+        backup: Some(backup),
         ..Default::default()
     };
-    for a in &agents {
+    for a in agents {
         let n = a.check_ins.iter().filter(|c| c.follow_up).count();
         if n > 0 {
             store::update(&a.id, |a| a.check_ins.retain(|c| !c.follow_up))
-                .or_log("an agent's follow-ups");
+                .or_log("an agent's follow-ups")?;
             done.follow_ups_removed += n;
         }
     }
     let chief = agents.iter().find(|a| a.is_main);
     if let Some(chief) = chief {
-        done.chief_upgraded = super::upgrade_chief(chief).unwrap_or(false);
+        done.chief_upgraded = super::upgrade_chief(chief).or_log("the Chief’s instructions")?;
     }
     done.paused_holding = agents
         .iter()
@@ -107,11 +115,10 @@ pub fn run(note: impl FnOnce(&str, &str)) -> Option<Done> {
             (held > 0).then(|| holding_words(&a.name, held))
         })
         .collect();
+    std::fs::rename(pending, root.join(MARKER)).or_log("the agents update marker")?;
     if let (Some(chief), false) = (chief, done.paused_holding.is_empty()) {
         note(&chief.id, &paused_line(&done.paused_holding));
     }
-    store::write_atomic(&root.join(MARKER), backup.to_string_lossy().as_bytes())
-        .or_log("the agents update marker");
     Some(done)
 }
 
@@ -140,7 +147,8 @@ pub fn backup(root: &Path, agents: &[store::Agent]) -> Result<PathBuf, String> {
         .join("backups");
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dest = base.join(format!("before-agents-update-{stamp}"));
-    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    std::fs::create_dir(&dest).map_err(|e| e.to_string())?;
     let mut manifest = vec![format!(
         "A copy of the agents' state before the update ({stamp}). Restore by quitting the app and copying these files back over {}.",
         root.display()
