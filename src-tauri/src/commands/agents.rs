@@ -2245,9 +2245,7 @@ pub(crate) fn answer_card_from(
     let note = note
         .map(|n| n.trim().chars().take(MAX_DENY_NOTE).collect::<String>())
         .filter(|n| !n.is_empty());
-    // On an Allow a note is only ever a draft the user edited (a Slack reply's
-    // words, below); anywhere else it is dropped as before.
-    let edited = if allow { note.clone() } else { None };
+    // On an Allow a note is dropped.
     let note = note.filter(|_| !allow);
     let status = if allow {
         store::ApprovalStatus::Allowed
@@ -2305,9 +2303,10 @@ pub(crate) fn answer_card_from(
     if approval.account_switch.is_some() {
         return agents::usage_tools::answer_switch(app, agent_id, &approval, allow);
     }
-    // "Reply in Slack?": Allow posts the exact words shown, as the user.
+    // "Reply in Slack?" from an older build: the Slack trigger was removed,
+    // so the card closes and nothing is posted.
     if approval.slack_reply.is_some() {
-        return agents::slack::answer_card(app, agent_id, &approval, allow, edited);
+        return answer_retired_slack_card(app, agent_id, &approval, allow);
     }
     // "Save “…” as a skill?": Save writes it, Not now saves nothing.
     if approval.skill.is_some() {
@@ -4344,4 +4343,36 @@ pub async fn agents_team_setup_later(
             "connect, not_needed or when_needed",
         )),
     }
+}
+
+/// Closes a "Reply in Slack?" card an older build left: the Slack trigger
+/// was removed (17 Dec 2026), so nothing is posted either way.
+fn answer_retired_slack_card(
+    app: &AppHandle,
+    agent_id: &str,
+    approval: &agents::store::Approval,
+    allow: bool,
+) -> Result<(), CommandError> {
+    let status = if allow {
+        agents::store::ApprovalStatus::Allowed
+    } else {
+        agents::store::ApprovalStatus::Denied
+    };
+    let Some(m) = agents::store::set_approval_status(agent_id, &approval.request_id, status)?
+    else {
+        return Err(agents::answer_gate::lost(agent_id, &approval.request_id));
+    };
+    let _ = app.emit(runner::EVENT_MESSAGE, &m);
+    agents::store::refresh_pending(agent_id);
+    let _ = app.emit(runner::EVENT_REGISTRY, ());
+    agents::notify::refresh_badge(app);
+    let _ = runner::record_own(
+        app,
+        runner::new_message(
+            agent_id,
+            agents::store::MessageKind::Note,
+            "Not posted: Slack replies were removed from the app.",
+        ),
+    );
+    Ok(())
 }

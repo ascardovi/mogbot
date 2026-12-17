@@ -837,9 +837,8 @@ export interface Approval {
   /** "Run turns on “Personal” first?": a plain Allow / Deny; Allow makes the switch. Nothing waits on it. */
   accountSwitch?: { engine: 'claude' | 'codex'; id: string; name: string };
   /**
-   * "Reply in Slack?": the exact words and the thread they go to. A plain
-   * Allow / Deny over the same summary; Allow posts them as the user. Older
-   * Macs never send it.
+   * "Reply in Slack?" from the removed Slack trigger: only on cards an older
+   * Mac saved. Kept so they still draw; a Mac now posts nothing on Allow.
    */
   slackReply?: {
     channel: string;

@@ -2543,8 +2543,7 @@ plain words: Always allow rules chosen on a card, rules remembered from chat
 (`plan_grant::held_by`, so grants now carry an id), app connections with
 read / read-and-asks, its browsers (Claude in Chrome, Your Chrome, the
 agents' own), admin powers, the accounts its turns spend (shown, never
-changed here: unpinning would widen it) and Slack (replies by itself only
-at Unleashed with exact text off; else every reply is a card).
+changed here: unpinning would widen it).
 
 **Narrowing only.** Each item carries the narrows offered for it (`Narrow`:
 forget a rule, end a plan for everyone holding it, remove an app or drop it
@@ -5105,140 +5104,16 @@ Limits: a brief's check lines live in the Chief's chat log, so a later
 `search_my_chat` can return them to a turn as ordinary chat text. Not
 verified against a real connector, or across a real night on a sleeping Mac.
 
-## Slack (`agents/slack.rs`, `agents/slack_api.rs`)
+## Slack trigger (removed, 17 Dec 2026)
 
-Answers: **can I start my agents, and get their answer, from the Slack
-thread where the work came up, with no server in between?**
-
-**Connect (Settings → Apps → Slack, ⌘K "Talk to your agents from
-Slack…").** There is no server of ours, so there is no Slack app of ours: an
-OAuth app needs a client secret and an HTTPS redirect, both of which would
-have to live somewhere we run (and Slack's own MCP server has no dynamic
-client registration, so `oauth.rs` can't sign in to it). Instead:
-
-1. **Open Slack…** opens `api.slack.com/apps?new_app=1&manifest_json=…`,
-   prefilled (`slack_api::manifest_url`): user scopes only
-   (`channels/groups/im/mpim:history` and `:read`, `im:write` for the user's
-   own DM, `users:read`, `chat:write`), no bot user, no events, no socket
-   mode, no token rotation.
-2. The user installs it to their workspace and copies the **User OAuth
-   Token** (`xoxp-…`).
-3. They paste it into a masked field. `auth.test` checks it, then it goes
-   into the Keychain (`<slug>-slack`, key `user-token`), is added to
-   redaction, and never appears in `slack.json`, a chat, a log or the phone.
-   A bot token (`xoxb-`) is refused with the reason.
-
-An app installed only in its own workspace is internal, so the 2025 limits
-on `conversations.history`/`.replies` for unlisted distributed apps don't
-apply. A user token both reads as the user and posts as the user: that is
-what "under your name" means here. Disconnect first signs the token out at
-Slack (`auth.revoke`, at most 5 s; a token Slack already refuses counts as
-signed out), then deletes the Keychain item whatever Slack said, and the
-answer's line says which: "Slack signed the token out", or that only this Mac
-forgot it and the user should remove the app in Slack to be sure. Slack keeps
-the app either way (the user removes it there).
-
-**Listening.** Every 30 s while connected and on (90 s on battery, see "Low
-power"; a 5 s tick settles replies only while one is waiting, and with
-Slack off or disconnected the loop sleeps until the settings change), this Mac reads each chosen conversation (at most 20):
-`conversations.history` (newest 30), plus `conversations.replies` for a
-thread whose `latest_reply` is past the cursor. The first read of a
-conversation is a baseline (nothing already there starts anything); a
-conversation added later starts from then. `channel:ts` of what was read is
-kept (500) so nothing fires twice. A refused token stops checks and says so
-on the row; a rate limit waits `Retry-After`; other failures back off
-(doubling, at most 15 minutes); a conversation Slack won't show, or the app
-lacks a permission for, is skipped with a warning. A check that stops early
-still delivers what the conversations before it found (`Checked::stopped`):
-their cursors have moved past it, so it would otherwise be lost. Default listening place: the user's DM to themself.
-
-**The trigger.** A message counts only when it starts with the trigger
-(`<slug>:`, so `mogbot:`, changeable, 2–24 characters, not `/ @ # ! <`;
-while it is the default, the previous name's `<previous slug>:` from `brand.json`
-counts too, and a reply starting with either is refused),
-case aside: ordinary chatter never starts a turn. Someone else's counts only
-when the user turned on **Let others start it** (off by default), and then
-only when it @-mentions the user first, then the trigger; in a DM to the
-user, the trigger alone. At most 5 of the user's asks start per check; other
-people's have their own budget (2 per check, 10 an hour, `outside_started`),
-so a colleague can neither crowd out the user's asks nor run turns on the
-user's plan all day. The rest get one line in the chat.
-
-**Whose words.** A message is the user's instruction only when Slack says the
-user wrote it: `user` equals the token's own id (from `auth.test`), no
-`bot_id` / `bot_profile` / `app_id`, no subtype other than
-`thread_broadcast`, and not a `ts` the app posted (`posted`, kept 200, since
-our own replies show up as the user's). Anything else is **outside text**:
-it reaches the agent in the `<external_items>` envelope (`watch::envelope`,
-tag neutralised inside), queued with `runner::enqueue_assistant` (the
-outside taint: sealed memory, cards to change the team, connection reads
-ask), and its chat line is a note ("Sam asked in Slack (#launch): …"), never a
-bubble that looks like the user's. The user's own message is a user line
-labelled "From Slack · #launch" (`AgentMessage::via`, desk and phone), queued
-with `enqueue_user(.., typed: None)`: it is their request, but not *typed in
-this chat*, so a Slack "yes" never answers a card and `remember_permission`
-can't be satisfied from Slack. A mention in it reads as `@name`, and since
-a display name is free text someone else picked yet lands in the user's
-unsealed ask, every name is cut to a name (`slack_api::clean_name`: letters,
-digits, spaces, `.-'_()`, one line, 32 characters).
-
-**The reply.** When the agent is idle again, its last reply in its own chat
-after the ask (a result card's title when the reply is only a card) is cut to
-3,000 characters at a line ("… the rest is in the app.") and, by
-`slack::decide`:
-
-- **refused** (a line in the chat) if it's empty or holds anything shaped
-  like a secret or a known Keychain value (`egress::holds_secret`, checked on
-  the whole reply before the cut, so a token straddling it isn't half
-  posted), or starts with the trigger (posted under the user's name it would
-  read back as their own unsealed ask; `slack::prepare`), card or no card;
-- **posted by itself** only when all four hold: the user wrote the Slack
-  message themself; the turn that took it read no outside text
-  (`runner::take_batch` → `slack::note_batch`; unknown after a restart counts
-  as outside), its engine conversation hasn't read outside content (a web
-  page, a search, mail or chat through a connection: `exposure::read_outside`,
-  which lasts until Start fresh, `slack::clean_turn`) and no other user
-  message came between; the agent's own level
-  is **Unleashed** (which already lets it send what the user asked for); and
-  the exact-text switch is **off**;
-- otherwise a **"Reply in Slack?" card** in the agent's chat (desk and
-  phone): where it goes, then `outward::card_block`'s "Goes out under your
-  name, exactly: “…”". No Always allow; nothing waits on it; it never expires
-  (`expiry.rs`). Allow (or a typed yes in the chat) posts exactly those words
-  in the thread (`chat.postMessage`, `&<>` escaped, `parse=none`,
-  `link_names=false`, unfurls off, so no `@channel` or mention is made from
-  words) and leaves "Posted in Slack (#launch)."; Deny leaves "Not posted in
-  Slack.". A card names the account it was written for and posts only while
-  that account is connected (`slack::same_account`).
-
-So the default, at Steady, is a card for every reply. Agents get no Slack
-tool and never hold the token; a turn told "don't post to Slack yourself"
-that tries anyway goes through the usual `outward` rules (a `curl` to
-`slack.com` is a send).
-
-The reply is the one **the turn that took the ask** wrote (`slack::took`,
-`slack::window`): from that turn's start to the agent's next turn's start.
-A later turn's reply (a routine, another agent's request, a "When…" item
-that read a stranger's email) is never posted as the answer, and an ask
-still queued behind another turn waits for its own. "Read no outside text"
-also means the ask was the only thing its turn answered: when one turn
-answers two asks (say #board's and #launch's), the later ask's thread gets
-the reply **on a card**, never by itself, since it may hold the other's
-answer; the earlier gets nothing. A reply that never comes is dropped after 2 minutes of
-idleness or 6 hours of work, with a line.
-
-**Not verified** (no live Slack calls were made building this): the prefilled
-manifest link against Slack's current "Create app" page; that an app with
-only user scopes and no bot installs with an "Install to Workspace" button;
-that Slack marks a user-token `chat.postMessage` with `app_id` (the `posted`
-list covers it either way); thread pickup through `latest_reply` on a real
-workspace; Slack's rate limits at 20 conversations every 30 s. Everything
-else is tested against a fake Web API (`slack_tests.rs`).
-
-**Known limits / next.** No thread context is passed with an ask (only the
-message itself); messages edited to add the trigger don't count; DMs with
-others are named with one `users.info` each (60 at most per listing); the
-phone shows the labels and answers the card but has no Slack settings yet.
+Starting an agent from a Slack message and posting its answer in the thread was removed (the
+owner's cut). Nothing polls Slack any more and Settings → Apps no longer has a Slack section. What a
+user set up is left where it is, unread: `slack.json` in the app's folder and the User OAuth Token in
+the Keychain (`<slug>-slack`). An old session calling `slack_settings` is answered in one line
+(`mcp::retired`). A "Reply in Slack?" card an older build saved still loads (`Approval::slack_reply`,
+`store::SlackReply`) and still draws on desk and phone; answering it closes the card and posts
+nothing, with one line saying so. Older chat lines keep their "From Slack · #channel" label
+(`AgentMessage::via`). Slack through a claude.ai connector or the user's browser is unaffected.
 
 ## Usage before the wall (`agents/usage.rs`, `agents/quota.rs`)
 
@@ -6116,7 +5991,7 @@ separate thing.
   so nothing fires; one "Skipped" row each time the cap is reached
   (`watch::note_capped`, from `RoutineCap::reached_at`), and whatever arrived
   is found by its first check after.
-- Still run: the user's own messages (desk, phone, Slack), Run now, Check
+- Still run: the user's own messages (desk, phone), Run now, Check
   now, and a one-time check-in (a reminder the user set for a moment). The
   control says so.
 
@@ -6185,9 +6060,8 @@ timers firing; in the background, only status loops (loaders, the key).
 - **On battery** (IOKit's power source, read at most every 30 s, no process
   spawned), non-urgent background polls wait longer (`power::Poll`): usage
   reads 10 → 20 min, free disk 2 → 5 min (every turn still reads it fresh),
-  Slack 30 → 90 s, the phone's projects list 2 → 4 s. Never stretched: turns
-  in progress, routines and "When…" checks the user timed, Slack replies
-  waiting to post, card expiry, and closing idle dev servers or browsers.
+  the phone's projects list 2 → 4 s. Never stretched: turns
+  in progress, routines and "When…" checks the user timed, card expiry, and closing idle dev servers or browsers.
 - **One wake-up a minute.** The minute loops (check-ins, "When…" checks,
   card expiry) sleep to the minute boundary (`power::sleep_aligned`)
   so they wake together. The phone's projects watch has no timer while no
@@ -6858,7 +6732,6 @@ are `agents/settings_tools.rs`. Tests: `agents/settings_chat_tests.rs`,
 | One agent's Runs on | `update_agent` `account` (Chief) | no on the user's own message alone (the editor's "Runs only on Work" line); a card otherwise: which of their accounts it spends |
 | Quiet hours | `set_quiet_hours` (any agent); also Settings → Notifications and the phone (`agents.quietHours` / `agents.setQuietHours`) | no when they hold back as much or more (a check-in setting them from memory); turning them off or leaving part of the current window out is a card unless the user's own message asked |
 | Morning brief | `set_morning_brief` (Chief only); also Settings → Notifications and the phone (`agents.morningBrief` / `agents.setMorningBrief`) | no for its time, on/off and quiet days; adding a read-only check is a card unless the user's own message asked; never from outside text |
-| Slack: who answers, where it listens, trigger, let others, on/off | `slack_settings` (Chief) | another agent, a new conversation, letting others in or turning on yes; the rest no. Connecting is `connect: true`, which opens the masked token field on the Mac; a token never goes through chat |
 | Theme; Slow down on battery | `change_app_setting` (Chief) | no, except Slow down on battery off, which is a card unless the user's own message asked; the desk follows (`app-theme-changed`, `app-settings-changed`) |
 | New agents' engine and model (Settings → Agents → What agents run on) | `change_app_setting` `new_agents_engine` / `new_agents_model` (Chief), checked as Settings checks them (`defaults::set`) | no: what new agents run on, not what they may do |
 | Agents in the menu bar; Quick message on/off | `change_app_setting` `menu_bar_icon` / `quick_message` (Chief), written by the same command as Settings (`agents_set_desktop_settings`) | no |
@@ -8278,7 +8151,7 @@ and resuming a killed turn (it ends honestly instead).
 
 ## Draft cards (sends as the user)
 
-A card holding exactly one message with its exact words draws as a draft (`AgentDraftCard`, `lib/draftCard.ts`): a Slack reply card (`slackReply`), or an `ask_plan` card of one `send` or `post` action with `text`. An email is a plan action whose target is an address; its `text` starts with `Subject: …` and optionally `CC: …` lines, a blank line, then the body. Edit changes subject, CC and body; Discard denies; Send allows; "Draft in Gmail" opens Gmail's compose window (`mail.google.com/mail/?view=cm`) filled in and sends nothing. A Slack reply's edit travels in the answer's `note` (up to 4000 characters, only honoured on a Slack card's Allow: `slack::with_edit`) and the posted words are quoted in the line that follows. A plan draft's edit is a deny whose note holds the final words, telling the agent to put exactly them on a new card, so the exact-text rule still holds. Send is neutral, never accent.
+A card holding exactly one message with its exact words draws as a draft (`AgentDraftCard`, `lib/draftCard.ts`): a Slack reply card an older build saved (`slackReply`; the Slack trigger was removed), or an `ask_plan` card of one `send` or `post` action with `text`. An email is a plan action whose target is an address; its `text` starts with `Subject: …` and optionally `CC: …` lines, a blank line, then the body. Edit changes subject, CC and body; Discard denies; Send allows; "Draft in Gmail" opens Gmail's compose window (`mail.google.com/mail/?view=cm`) filled in and sends nothing. A Slack reply's edit travels in the answer's `note` (up to 4000 characters, only honoured on a Slack card's Allow: `slack::with_edit`) and the posted words are quoted in the line that follows. A plan draft's edit is a deny whose note holds the final words, telling the agent to put exactly them on a new card, so the exact-text rule still holds. Send is neutral, never accent.
 
 The draft card's title and account line are read, never guessed (`draftTitle`, `draftFrom` in `packages/companion-protocol/src/draftCard.ts`): a plan action's `target` may be `Name <address>` (the name is the agent's); "· Gmail" and "From <account>" appear only when the Mac knows the Gmail account an agent last used (`approval.sendFrom`, `plan_grant::send_from` over `browser_profiles::remembered("mail.google.com")`), or, for a Slack reply, the connected account (`slackReply.accountName`). Layout: one recessed block (72px label column, 11px row padding, hairlines, the words scrolling past 320px: `--draft-*` in `tokens-components.css`; `draft` in the phone's `theme.ts`), real buttons (Discard ghost, Edit and Draft in Gmail secondary, Send strong); harness scenarios `agents-draft-*` (`src/harness/scenarios/agentsDrafts.ts`).
 

@@ -36,8 +36,8 @@ good one exists.
    conversation with an agent, [mobile.md](mobile.md)) exist on the phone;
    Talk is not yet tried on a real phone. An Apple Watch app (Muse and Grok
    have one; OpenBot doesn't, checked 12 Nov 2026) is easier once item 1 lands.
-7. **More chat front doors.** Telegram, WhatsApp or Discord, once Slack has
-   proved out.
+7. **More chat front doors.** Telegram, WhatsApp or Discord (the Slack
+   trigger was removed 17 Dec 2026).
 8. **Results, the rest.** A PR straight from a non-copy result, and
    recordings.
 9. **An always-on host.** Agents stop when the Mac sleeps. A Mac mini or a

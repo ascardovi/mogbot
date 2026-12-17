@@ -3040,7 +3040,7 @@ pub fn apps_fixture() -> Value {
 pub fn on_its_own_fixture() -> Value {
     use crate::agents::connections::Access;
     use crate::agents::independence::Level;
-    use crate::agents::on_its_own::{build, AppFact, BrowserFact, Facts, SlackFact};
+    use crate::agents::on_its_own::{build, AppFact, BrowserFact, Facts};
     use crate::agents::permissions::{Rule, RuleKind, Scope};
     let rule = |id: &str, value: &str, said: Option<&str>| Rule {
         id: id.into(),
@@ -3088,7 +3088,6 @@ pub fn on_its_own_fixture() -> Value {
         },
         admin: true,
         pinned_account: Some("Work".into()),
-        slack: Some(SlackFact { by_itself: true }),
     });
     serde_json::to_value(v).unwrap()
 }

@@ -491,11 +491,10 @@ pub struct Approval {
     /// Older clients show a plain Allow / Deny over the same title and detail.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<super::usage_tools::AccountSwitch>,
-    /// "Reply in Slack?" (`agents/slack.rs`): the exact words, and the
-    /// thread they go to. Nothing waits on it; Allow posts it as the user.
-    /// Older clients show a plain Allow / Deny over the same summary.
+    /// "Reply in Slack?" from the removed Slack trigger. Kept so a card
+    /// saved by an older build still loads; answering one posts nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slack_reply: Option<super::slack::ReplyCard>,
+    pub slack_reply: Option<SlackReply>,
     /// "Save “Export invoices” as a skill?" (`save_skill`,
     /// `agents/skills_learn.rs`): the skill exactly as it would be saved.
     /// Nothing waits on it; Save (Allow) writes it, Not now (Deny) doesn't.
@@ -625,9 +624,10 @@ pub struct AgentMessage {
     /// while it is in force. Older builds show the note alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remembered: Option<super::remember::Remembered>,
-    /// Came in from outside the app: a Slack message (`agents/slack.rs`),
-    /// shown with "From Slack · #launch". On the user's own message it is
-    /// theirs, written in Slack; on a note, someone else's (`from`).
+    /// Came in from outside the app: a Slack message from the removed Slack
+    /// trigger, shown with "From Slack · #launch" in older chats. On the
+    /// user's own message it is theirs, written in Slack; on a note, someone
+    /// else's (`from`). Nothing sets it now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Via>,
     /// On a `note`: the one fix it names, as a button ("Set up Your
@@ -2942,3 +2942,18 @@ pub fn expire_stale_approvals() {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+/// What a "Reply in Slack?" card carried, from the removed Slack trigger
+/// (17 Dec 2026). Only read back from cards already saved, never made.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackReply {
+    pub channel: String,
+    pub thread_ts: String,
+    pub place: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_name: Option<String>,
+}

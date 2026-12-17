@@ -195,7 +195,7 @@ pub fn enqueue_assistant(app: &AppHandle, agent_id: &str, text: String) {
 
 /// [`enqueue_assistant`] under the id of the chat line that shows it (a
 /// note), so whoever queued it can tell which turn took it
-/// (`slack::took`). Still outside text: sealed and capped all the same.
+/// (a caller holding the id). Still outside text: sealed and capped all the same.
 pub fn enqueue_assistant_for(app: &AppHandle, agent_id: &str, message_id: &str, text: String) {
     push(
         app,

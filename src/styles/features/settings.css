@@ -714,28 +714,6 @@
   width: calc(var(--spacing-xl) * 4);
 }
 
-/* Settings → Apps → Slack: the trigger word's short field, and the
-   conversations to listen in, one tickable line each. */
-.agents-slack-trigger {
-  width: calc(var(--spacing-xl) * 6);
-}
-
-.agents-slack-conversations {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) 0 var(--spacing-md);
-}
-
-.agents-slack-conversation {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  font-size: var(--font-size-body-md);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
 /* Settings → Phone: the phone panel and Remote access drawn on the page
    itself, not as dialogs on top of it. Their bodies keep their own spacing;
    only the dialog's inset goes. */

@@ -22,7 +22,7 @@
  *   and the morning brief (`AgentMorningBriefSetting`, `agents/brief.rs`)
  *   first, then what notifies you and where to mute one agent.
  * - **Chrome** (`ChromePage`): the agents' own browser and Your Chrome.
- * - **Apps** (`AppsPage`): Slack (`agents/slack.rs`) and apps you said no to.
+ * - **Apps** (`AppsPage`): apps you said no to.
  *
  * Every description is one line.
  *
@@ -43,7 +43,6 @@ import { SectionBoundary } from './AgentsErrorBoundary';
 import { AgentTeamPolicySettings } from './AgentTeamPolicySettings';
 import { OnItsOwnTeamSettings } from './AgentOnItsOwn';
 import { AgentsUserChromeSettings } from './AgentsUserChromeSettings';
-import { AgentsSlackSettings } from './AgentsSlackSettings';
 import { AgentPreviewFixSetting } from './AgentPreviewFixSetting';
 import { AgentLowPowerSetting } from './AgentLowPowerSetting';
 import { AgentQuietHoursSetting } from './AgentQuietHoursSetting';
@@ -312,9 +311,6 @@ export function ChromePage() {
 export function AppsPage() {
   return (
     <div className="agents-settings">
-      <SectionBoundary name="slack">
-        <AgentsSlackSettings />
-      </SectionBoundary>
       <SectionBoundary name="declined-apps">
         <DeclinedAppsSettings />
       </SectionBoundary>

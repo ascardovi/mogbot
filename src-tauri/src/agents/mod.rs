@@ -192,8 +192,6 @@ pub mod settings_tools;
 pub mod share_text;
 pub mod sign_in_change;
 pub mod skills_learn;
-pub mod slack;
-pub mod slack_api;
 pub mod starters;
 pub mod store;
 pub mod stream;

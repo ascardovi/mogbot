@@ -158,8 +158,8 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   {
     id: 'apps',
     title: 'Apps',
-    lead: 'Slack, and apps you said no to.',
-    keywords: ['slack', 'connections', 'declined', 'said no', 'integrations'],
+    lead: 'Apps you said no to.',
+    keywords: ['connections', 'declined', 'said no', 'integrations'],
   },
   {
     id: 'projects',
@@ -234,7 +234,6 @@ export const SECTION_PAGE: Record<SettingsSectionRequest, SettingsPage> = {
   'agent-on-its-own': 'independence',
   'agent-admins': 'independence',
   'agent-user-chrome': 'chrome',
-  'agent-slack': 'apps',
   'agent-quiet': 'notifications',
   'agent-brief': 'notifications',
 };

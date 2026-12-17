@@ -116,7 +116,7 @@ describe('Settings window', () => {
 
 describe('openingPage', () => {
   it('a part wins over a page, accounts over the Agents default, old tabs map', () => {
-    expect(openingPage({ tab: 'agents', section: 'agent-slack' })).toBe('apps');
+    expect(openingPage({ tab: 'agents', section: 'agent-user-chrome' })).toBe('chrome');
     expect(openingPage({ tab: 'agents', accounts: true })).toBe('accounts');
     expect(openingPage({ tab: 'general' })).toBe('advanced');
     expect(openingPage({ tab: 'experimental' })).toBe('advanced');

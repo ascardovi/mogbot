@@ -108,7 +108,7 @@ export function bareOnItsOwn(agentId: string, agentName: string): OnItsOwn {
   };
 }
 
-/** The Chief: admin, Unleashed on its own, and replying in Slack by itself. */
+/** The Chief: admin and Unleashed on its own. */
 export function chiefOnItsOwn(agentId: string, agentName: string): OnItsOwn {
   return {
     agentId,
@@ -131,13 +131,6 @@ export function chiefOnItsOwn(agentId: string, agentName: string): OnItsOwn {
         text: 'Manages the team: answers other agents’ local requests, pauses them, changes their routines',
         detail: 'Never spending, sending, publishing, pushing or keys: those come to you',
         narrow: [{ kind: 'admin' }],
-      },
-      {
-        key: 'slack',
-        kind: 'slack',
-        text: 'Replies in Slack by itself, under your name',
-        detail: 'Only to what you asked there yourself, in a turn that read nothing from outside',
-        narrow: [{ kind: 'exact_text' }],
       },
       {
         key: 'account',

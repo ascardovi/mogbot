@@ -3685,17 +3685,6 @@ export const agentsOnItsOwn = {
       "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
     },
     {
-      "detail": "Only to what you asked there yourself, in a turn that read nothing from outside",
-      "key": "slack",
-      "kind": "slack",
-      "narrow": [
-        {
-          "kind": "exact_text"
-        }
-      ],
-      "text": "Replies in Slack by itself, under your name"
-    },
-    {
       "detail": "Waits when it runs out; change it in Edit agent",
       "key": "account",
       "kind": "account",
@@ -3831,17 +3820,6 @@ export const agentsOnItsOwnNarrow = {
         }
       ],
       "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
-    },
-    {
-      "detail": "Only to what you asked there yourself, in a turn that read nothing from outside",
-      "key": "slack",
-      "kind": "slack",
-      "narrow": [
-        {
-          "kind": "exact_text"
-        }
-      ],
-      "text": "Replies in Slack by itself, under your name"
     },
     {
       "detail": "Waits when it runs out; change it in Edit agent",

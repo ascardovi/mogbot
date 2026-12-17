@@ -162,15 +162,6 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.outside =
         batch.iter().any(|m| m.outside) || (runtime.outside && runtime.interrupted.is_some());
     runtime.typed = typed_of(&batch, runtime.outside);
-    // Whether the turn answering a Slack ask read outside text (`slack::decide`).
-    // Which turn took it, too, so its reply is that turn's and no other's.
-    super::slack::note_batch(
-        agent_id,
-        &runtime.batch_ids,
-        runtime.outside,
-        runtime.interrupted.is_some(),
-        store::now_ms(),
-    );
     let request = batch.first().map(|m| m.text.clone()).unwrap_or_default();
     let user_said = batch
         .iter()

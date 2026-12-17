@@ -717,7 +717,7 @@ export interface Approval {
   crossover?: CrossoverAsk;
   /** "Run turns on “Personal” first?": a plain Allow / Deny; Allow makes the switch. Nothing waits on it. */
   accountSwitch?: { engine: 'claude' | 'codex'; id: string; name: string };
-  /** "Reply in Slack?": the exact words and where; Allow posts them as you (`lib/slack`). Nothing waits on it. */
+  /** "Reply in Slack?" from the removed Slack trigger: only on cards an older build saved; answering posts nothing. */
   slackReply?: {
     channel: string;
     threadTs: string;
@@ -853,7 +853,7 @@ export interface AgentMessage {
   decide?: DecideItem[];
   /** On a note: a rule the agent remembered from what you said, with Undo while it is in force. */
   remembered?: RememberedRule;
-  /** Came in from Slack (`lib/slack`): your own message there, or (with `from`) someone else's, on a note. */
+  /** Came in from Slack (the removed Slack trigger, older chats only): your own message there, or (with `from`) someone else's, on a note. */
   via?: MessageVia;
   /**
    * Links in the reply to a server on this Mac, taken out of its text by the

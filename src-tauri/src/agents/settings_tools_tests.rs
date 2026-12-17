@@ -17,37 +17,6 @@ fn agent(id: &str, name: &str, main: bool) -> store::Agent {
     a
 }
 
-fn conv(id: &str, kind: &str, name: &str) -> Conversation {
-    Conversation {
-        id: id.into(),
-        kind: kind.into(),
-        name: name.into(),
-    }
-}
-
-fn status(conversations: Vec<Conversation>) -> Status {
-    Status {
-        connected: true,
-        team: Some("Acme".into()),
-        user: Some("sam".into()),
-        enabled: true,
-        needs_sign_in: false,
-        agent_id: Some("m1".into()),
-        agent_name: Some("Chief of Staff".into()),
-        conversations,
-        trigger: "agent".into(),
-        default_trigger: "agent".into(),
-        others_can_start: false,
-        last_check_at: None,
-        last_error: None,
-        waiting: 0,
-        setup_url: String::new(),
-        disconnected: None,
-    }
-}
-
-/* ------------------------------------------------------------ who gets them */
-
 #[test]
 fn only_the_chief_is_served_them() {
     let chief = agent("m1", "Chief of Staff", true);
@@ -109,82 +78,6 @@ fn runs_on_is_one_of_its_engines_accounts_or_any() {
 }
 
 /* ------------------------------------------------------------------ Slack */
-
-#[test]
-fn slack_conversations_are_found_by_the_names_the_user_says() {
-    let all = vec![
-        conv("C1", "channel", "#launch"),
-        conv("D1", "self", "Your own DM"),
-        conv("D2", "im", "Dana"),
-    ];
-    let got =
-        resolve_conversations(&all, &["launch".into(), "#launch".into(), "my DM".into()]).unwrap();
-    assert_eq!(
-        got.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
-        ["C1", "D1"]
-    );
-    assert_eq!(
-        resolve_conversations(&all, &["@dana".into()]).unwrap()[0].id,
-        "D2"
-    );
-    let e = resolve_conversations(&all, &["#random".into()]).unwrap_err();
-    assert!(e.contains("#random") && e.contains("#launch"), "{e}");
-}
-
-#[test]
-fn more_room_in_slack_is_a_card_and_less_is_a_line() {
-    let now = status(vec![conv("C1", "channel", "#launch")]);
-    let none = Patch::default();
-    // Adding a conversation: a card.
-    let add = Patch {
-        conversations: Some(vec![
-            conv("C1", "channel", "#launch"),
-            conv("C2", "channel", "#ops"),
-        ]),
-        ..Patch::default()
-    };
-    assert!(slack_widens(&now, &add, None));
-    assert_eq!(slack_lines(&now, &add, None, None), ["Listens in #ops"]);
-    // Taking one away: a line.
-    let remove = Patch {
-        conversations: Some(Vec::new()),
-        ..Patch::default()
-    };
-    assert!(!slack_widens(&now, &remove, None));
-    assert_eq!(
-        slack_lines(&now, &remove, None, None),
-        ["No longer listens in #launch"]
-    );
-    // Letting others in: a card; turning it off: a line.
-    let others = Patch {
-        others_can_start: Some(true),
-        ..Patch::default()
-    };
-    assert!(slack_widens(&now, &others, None));
-    let off = Patch {
-        enabled: Some(false),
-        ..Patch::default()
-    };
-    assert!(!slack_widens(&now, &off, None));
-    assert!(slack_lines(&now, &off, None, None)[0].contains("paused"));
-    // Another agent answering: a card; the one answering now: nothing.
-    assert!(slack_widens(&now, &none, Some("f1")));
-    assert_eq!(
-        slack_lines(&now, &none, Some("f1"), Some("Finance")),
-        ["Finance answers in Slack"]
-    );
-    assert!(!slack_widens(&now, &none, Some("m1")));
-    assert!(slack_lines(&now, &none, Some("m1"), None).is_empty());
-    // A new trigger word is a line.
-    let trigger = Patch {
-        trigger: Some("hey".into()),
-        ..Patch::default()
-    };
-    assert!(!slack_widens(&now, &trigger, None));
-    assert!(slack_lines(&now, &trigger, None, None)[0].contains("“hey”"));
-}
-
-/* --------------------------------------------------------- app and disk */
 
 #[test]
 fn the_apps_switches_say_what_they_did() {

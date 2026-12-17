@@ -81,7 +81,8 @@ pub enum Kind {
     Admin,
     /// Which of the user's accounts its turns spend.
     Account,
-    /// Answers the user's asks in Slack.
+    /// Answered the user's asks in Slack. The Slack trigger was removed
+    /// (17 Dec 2026): never produced now, kept so older clients still parse.
     Slack,
 }
 
@@ -187,14 +188,6 @@ pub struct BrowserFact {
     pub agents_browser: bool,
 }
 
-/// Slack, when it is connected, on, and this agent answers there.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlackFact {
-    /// It posts its reply by itself (`slack::decide`'s level and exact-text
-    /// conditions hold); else every reply is a card.
-    pub by_itself: bool,
-}
-
 /// Everything [`build`] reads, gathered from the stores by [`facts_for`].
 #[derive(Debug, Clone)]
 pub struct Facts {
@@ -211,7 +204,6 @@ pub struct Facts {
     pub admin: bool,
     /// The account it is pinned to, by the name it is shown with.
     pub pinned_account: Option<String>,
-    pub slack: Option<SlackFact>,
 }
 
 /* ------------------------------------------------------------- build */
@@ -376,27 +368,6 @@ pub fn build(f: &Facts) -> OnItsOwn {
             narrow: vec![Narrow::Admin],
         });
     }
-    if let Some(s) = &f.slack {
-        items.push(if s.by_itself {
-            Item {
-                key: "slack".into(),
-                kind: Kind::Slack,
-                text: "Replies in Slack by itself, under your name".into(),
-                detail: Some("Only to what you asked there yourself, in a turn that read nothing from outside".into()),
-                ends_at: None,
-                narrow: vec![Narrow::ExactText],
-            }
-        } else {
-            Item {
-                key: "slack".into(),
-                kind: Kind::Slack,
-                text: "Answers what you ask in Slack".into(),
-                detail: Some("Each reply waits for your OK on a card".into()),
-                ends_at: None,
-                narrow: Vec::new(),
-            }
-        });
-    }
     let engine = f.agent.engine.label();
     items.push(Item {
         key: "account".into(),
@@ -457,14 +428,6 @@ pub fn facts_for(agent: &Agent, now: i64) -> Facts {
             .find(|a| &a.id == id)
             .map(|a| super::wallet::line_name(&super::wallet::labelled(a, true).name))
     });
-    let slack_settings = super::slack::load();
-    let slack = (slack_settings.account.is_some() && slack_settings.enabled)
-        .then(|| super::slack::answering_agent(&slack_settings))
-        .flatten()
-        .filter(|a| a.id == agent.id)
-        .map(|_| SlackFact {
-            by_itself: level == Level::FullSend && !effective.outward_text_needs_ok,
-        });
     let plans = super::plan_grant::held_by(&agent.id, now);
     let names = store::list()
         .unwrap_or_default()
@@ -483,7 +446,6 @@ pub fn facts_for(agent: &Agent, now: i64) -> Facts {
         browser,
         admin: super::admin::is_admin(agent),
         pinned_account,
-        slack,
     }
 }
 

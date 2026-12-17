@@ -43,7 +43,6 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
 - **Morning brief** - Once a day at the user's time the Chief posts what the team did, what waits, what runs today and how much room is left, composed from the app's records with no model turn (`agents/brief.rs`)
 - **Notifications** - macOS notifications and the Dock badge when an agent needs you, the same alerts to a connected phone; an approval is never held by burst caps or quiet hours (`agents/notify.rs`, Settings → Notifications)
 - **Nothing goes silent** - A panicked, stopped or cut-off turn always ends in a line saying so, and delegators are told. The app can't go quiet either: readers never wait on the registry's one writer (`agents/store_lock.rs`), phone requests are bounded and answer "busy" instead of hanging (`companion/server.rs`), and a watchdog logs a hung phone server or bridge (`watchdog.rs`)
-- **Slack** - Start an agent from a Slack message (`mogbot:` …) and get the answer in the thread, polled from this Mac with the user's own Slack app's token; only the user's own messages are instructions, and every reply waits on a "Reply in Slack?" card unless Unleashed + the user's own message + no outside text + exact-text off (`agents/slack.rs`)
 - **Phone** - The companion app (`mobile/`, [docs/mobile.md](docs/mobile.md)) is the way in away from the desk: chats, Catch up, approvals (also from the Lock Screen), result cards, living pages, the timeline, rewind and edit, starting things (new agents, routines and "When…" routines, voice messages, Send to agent), Listen, Talk (a hands-free voice loop with an agent; approvals still take a tap) and Siri. It pairs by QR and talks to this Mac over the user's own Tailscale. No App Store build yet: built with Xcode or run in Expo Go
 - **Import** - From Ship Studio on this Mac (a preview, then a copy), or from Grok Bot or any other assistant over Remote Access: a sealed interview that ends on one review card in the Chief's chat; or, with no Remote Access, an export file or folder (Grok Bot, OpenBot, OpenClaw, Hermes) or a reply pasted back (`agents/import_export.rs`)
 - **Settings** - A window of its own (`dashboard/SettingsModal.tsx`): a section list (Agents, Independence, Accounts & usage, Phone, Notifications, Chrome, Apps, then Projects, Appearance, Advanced; `lib/settingsPages.ts`), each page reachable from ⌘K, a chat note's button and the Chief (`open_settings`). **Independence** is one idea with one name and one control, the four-stop slider, everywhere
@@ -107,8 +106,8 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
   the old app-support and `~/.<slug>` paths, rewrites old absolute paths in `agents/*.json` and
   agents' `CLAUDE.md`, and writes a marker; never while the old app runs, never over a non-empty
   new folder. Keychain items are carried on first read (`keychain`, "Carrying secrets over a
-  rename"); the old Funnel mount, Chrome host manifest, bundled-skill copies, preview MCP name and
-  Slack trigger are each handled where they live. Rename by changing `brand.json` and moving the
+  rename"); the old Funnel mount, Chrome host manifest, bundled-skill copies and preview MCP name
+  are each handled where they live. Rename by changing `brand.json` and moving the
   old values into `previous`; never hardcode an old name
 - **Ours** (derived from the brand, so this app and Ship Studio run side by side): app-support dir
   (app state, pins, agents, companion build, remote access, bridge token), logs, keychain
@@ -205,8 +204,8 @@ these without updating that doc.
   agent, never for outside-text turns; reads on the agent's own sites are free, anything else asks
   ([docs/agents.md](docs/agents.md), "Your browser")
 - **Outside text is sealed.** Connector imports and "When…" checks run in a sealed headless call
-  (no shell, no files, no web; read-only app tools only). Mail and Messages "When…" sources and
-  Slack messages from others arrive as outside text, and a turn answering it can't write its own
+  (no shell, no files, no web; read-only app tools only). Mail and Messages "When…" sources
+  arrive as outside text, and a turn answering it can't write its own
   memory, change the team, its living page or its skills without a card, nor ask the user to step
   in; an answer from a block after outside text is staged, not sent ([docs/agents.md](docs/agents.md),
   "When… routines"; [docs/remote-access.md](docs/remote-access.md), "Importing agents as a

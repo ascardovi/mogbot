@@ -34,7 +34,6 @@ fn facts(a: Agent) -> Facts {
         browser: BrowserFact::default(),
         admin: false,
         pinned_account: None,
-        slack: None,
     }
 }
 
@@ -129,7 +128,6 @@ fn every_standing_rule_is_listed_in_plain_words_with_its_way_off() {
     f.admin = true;
     f.pinned_account = Some("Work".into());
     f.exact_text = true;
-    f.slack = Some(SlackFact { by_itself: false });
     let v = build(&f);
     let by = |key: &str| v.items.iter().find(|i| i.key == key).unwrap();
 
@@ -183,25 +181,10 @@ fn every_standing_rule_is_listed_in_plain_words_with_its_way_off() {
         by("account").text,
         "Spends only your Work account (Claude Code)"
     );
-    assert!(
-        by("slack").narrow.is_empty(),
-        "a reply that's already a card has nothing to take"
-    );
     assert_eq!(
         v.always_asks,
         vec![ALWAYS_ASKS.to_string(), EXACT_TEXT.to_string()]
     );
-}
-
-#[test]
-fn slack_by_itself_can_be_held_for_the_exact_words() {
-    let mut f = facts(plain());
-    f.level = Level::FullSend;
-    f.slack = Some(SlackFact { by_itself: true });
-    let v = build(&f);
-    let slack = v.items.iter().find(|i| i.kind == Kind::Slack).unwrap();
-    assert_eq!(slack.text, "Replies in Slack by itself, under your name");
-    assert_eq!(slack.narrow, vec![Narrow::ExactText]);
 }
 
 #[test]
