@@ -1,7 +1,7 @@
 //! This Mac's apps: everything above the OS is tested against a fake
 //! ([`Fake`]); nothing here reads or writes the user's Calendar, Contacts,
 //! Notes, Reminders or Messages. The scripts themselves are only compiled
-//! (`osacompile`), never run.
+//! (`osacompile`), never run; only their shared helpers are, against no data.
 
 use super::os::{self, MacOs, Op, OpKind, OsError};
 use super::*;
@@ -696,4 +696,79 @@ fn every_script_compiles() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+/// JXA bridges a JS `null` argument to `[NSNull null]`, not nil, and EventKit
+/// then counts it: `calendar_list_events` with no calendar named failed with
+/// "-[NSNull count]: unrecognized selector". No EventKit or Contacts script
+/// passes a bare `null` to a framework method; optional arguments are `NIL`.
+#[test]
+fn no_script_hands_a_framework_null_for_nil() {
+    for kind in [
+        OpKind::CalendarEvents,
+        OpKind::CalendarCreate,
+        OpKind::RemindersList,
+        OpKind::RemindersAdd,
+        OpKind::RemindersComplete,
+        OpKind::ContactsSearch,
+    ] {
+        let s = os::script(kind).unwrap();
+        let body = &s[s.find("\nfunction main(").unwrap()..];
+        for bad in [
+            "let cals = null",
+            "(null",
+            ", null)",
+            "null, cals",
+            ".count; i++",
+            ".count === 0 ?",
+        ] {
+            assert!(!body.contains(bad), "{kind:?} contains {bad:?}");
+        }
+        if body.contains("let cals") {
+            assert!(body.contains("let cals = NIL"), "{kind:?}");
+        }
+    }
+}
+
+/// The same, run for real: the helpers the scripts share, and the predicate
+/// `calendar_list_events` builds with no calendar named. Building a predicate
+/// needs no access, asks nothing and reads no events.
+#[cfg(target_os = "macos")]
+#[test]
+#[allow(clippy::disallowed_methods)] // a local process in a test; no network, no app data
+fn the_event_predicate_takes_nil_calendars_and_counts_survive_nsnull() {
+    let s = os::script(OpKind::CalendarEvents).unwrap();
+    let helpers = &s[..s.find("\nfunction main(").unwrap()];
+    let probe = r#"
+function main(a) {
+  const store = $.EKEventStore.alloc.init;
+  let bridged = 'ok';
+  try { store.predicateForEventsWithStartDateEndDateCalendars(nsdate(a.from), nsdate(a.to), null); }
+  catch (e) { bridged = String(e.message || e); }
+  const p = store.predicateForEventsWithStartDateEndDateCalendars(nsdate(a.from), nsdate(a.to), NIL);
+  return {
+    bridged: bridged, predicate: !isNil(p),
+    counts: [count(NIL), count($.NSNull.null), count(undefined), count(null), count($.NSArray.arrayWithObject($('x')))],
+    nils: [isNil($.NSNull.null), isNil(NIL), isNil($.NSArray.array)]
+  };
+}
+"#;
+    let out = std::process::Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", &format!("{helpers}{probe}")])
+        .env(os::ARGS_ENV, r#"{"from":1797462000000,"to":1797548400000}"#)
+        .output()
+        .unwrap();
+    let v = os::parse_answer(
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    )
+    .unwrap();
+    // The bug itself, so the test proves it still means something.
+    assert!(
+        v["bridged"].as_str().unwrap().contains("NSNull count"),
+        "{v}"
+    );
+    assert_eq!(v["predicate"], true, "{v}");
+    assert_eq!(v["counts"], json!([0, 0, 0, 0, 1]), "{v}");
+    assert_eq!(v["nils"], json!([true, true, false]), "{v}");
 }
