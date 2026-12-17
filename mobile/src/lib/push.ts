@@ -122,7 +122,12 @@ export const agentFromResponse = (response: Notifications.NotificationResponse |
 async function environment(): Promise<PushEnvironment | null> {
   if (Platform.OS !== 'ios') return 'production';
   const env = await Application.getIosPushNotificationServiceEnvironmentAsync().catch(() => null);
-  return env === 'development' || env === 'production' ? env : null;
+  if (env === 'development' || env === 'production') return env;
+  // An App Store or TestFlight install carries no provisioning profile, so the
+  // library has nothing to read and answers null. Those builds are production.
+  // Reading null as "no entitlement" meant no store install ever sent its token.
+  const release = await Application.getIosApplicationReleaseTypeAsync().catch(() => null);
+  return release === Application.ApplicationReleaseType.APP_STORE ? 'production' : null;
 }
 
 /** Say why this phone has no token, so Settings can: nothing was silently dropped. */
