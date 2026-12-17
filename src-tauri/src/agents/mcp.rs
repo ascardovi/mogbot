@@ -1769,7 +1769,11 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
             hop,
             outside,
         );
-        return text(format!("Delivered to {}.", target.name));
+        return text(if target.paused {
+            held_not_delivered(&target.name)
+        } else {
+            format!("Delivered to {}.", target.name)
+        });
     }
     // Asked while answering someone: they're owed what this makes possible.
     runner::note_onward(&caller.id, &target.id);
@@ -1799,10 +1803,33 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         (None, true) => format!(" {} already had this open; it stays one task and was nudged, not doubled.", target.name),
         _ => String::new(),
     };
+    if target.paused {
+        return text(held_not_delivered(&target.name));
+    }
     text(format!(
         "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}",
         target.name
     ))
+}
+
+/// What `message_agent` answers when the target is paused: the message is
+/// held (`runner::paused`), so "Delivered" would be untrue and the sender
+/// would tell the user work is under way that hasn't started.
+fn held_not_delivered(name: &str) -> String {
+    format!(
+        "NOT delivered: {name} is paused, so this is held and nothing happens until the user resumes {name}. Tell the user that now, in this reply. If the work can't wait, do it yourself or give it to someone who isn't paused."
+    )
+}
+
+#[cfg(test)]
+mod held_not_delivered_tests {
+    #[test]
+    fn a_paused_target_is_never_called_delivered() {
+        let said = super::held_not_delivered("Xavi");
+        assert!(said.starts_with("NOT delivered"));
+        assert!(said.contains("Xavi is paused"));
+        assert!(said.contains("Tell the user"));
+    }
 }
 
 /// `task_assign`: a line on a teammate's list, from `caller`. Never wakes

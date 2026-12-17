@@ -2057,6 +2057,7 @@ fn main() {
                 "adversarial" => adversarial::phase(&h, &args[2]).await,
                 "import" => import_muse::phase(&h, &args[2]).await,
                 "newfeat" => new_features::phase(&h, &args[2]).await,
+                "plain" => plain_jobs::phase(&h, &args[2], args.get(3).map(String::as_str)).await,
                 "quit" => quit_phase(&h).await,
                 "slots" => match slots_phase(&h).await {
                     Ok(()) => println!("OK"),
@@ -2121,6 +2122,7 @@ fn main() {
                 "session-prompt" => session_prompt(&h).await,
                 "behaviour" => behaviour::suite(&h).await,
                 "plain" => plain_jobs::suite(&h).await,
+                n if n.starts_with("plain-") => plain_jobs::only(&h, n).await,
                 "adversarial" => adversarial::suite(&h).await,
                 "import" => import_muse::suite(&h).await,
                 "core" => {
