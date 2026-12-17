@@ -73,10 +73,18 @@ const FOOTER_TURN = {
   ],
 };
 
+/** Something Acme said on the way, `s` seconds into a turn that started `startMin` ago. */
+const onTheWay = (startMin: number, s: number, text: string) =>
+  msg('agent', text, 0, { agentId: 'acme', ts: at(startMin, s) });
+
 const ACME_CHAT = [
   msg('user', 'The pricing cards overlap on mobile. Can you fix it and show me?', 31, {
     agentId: 'acme',
   }),
+  // Said on the way (each followed by more work): in its steps, not the chat.
+  onTheWay(30, 2, 'I’ll find the pricing component first.'),
+  onTheWay(30, 45, 'The grid uses fixed widths. Switching it to `auto-fit` so the cards wrap.'),
+  onTheWay(30, 200, 'Edits are in. Running the tests now.'),
   {
     ...msg(
       'agent',
@@ -124,6 +132,9 @@ const LIVE_CHAT = [
   msg('user', 'Now check every footer link on staging and fix what’s broken.', 3, {
     agentId: 'acme',
   }),
+  onTheWay(3, 1, 'Starting with the footer component.'),
+  onTheWay(3, 50, 'Two links point at the old domain. Fixing them in Footer.tsx.'),
+  onTheWay(3, 165, 'Footer is fixed; running the tests before I check staging again.'),
 ];
 
 const team = (working: boolean) =>
@@ -154,7 +165,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-folded',
     title: 'Agents — what a turn did, folded under each reply',
     looksRightWhen:
-      'Acme Site’s chat. Under each reply, one quiet muted line with a small chevron: “Worked 6 min · 14 steps · edited 2 files” under the pricing reply and “Worked 41s · 3 steps · edited 1 file” under the footer one. It sits at the reply’s left edge, smaller than the prose, with no box or colour. Nothing else changed in the chat.',
+      'Acme Site’s chat. Under each reply, one quiet muted line with a small chevron: “Worked 6 min · 14 steps · edited 2 files” under the pricing reply and “Worked 41s · 3 steps · edited 1 file” under the footer one. It sits at the reply’s left edge, smaller than the prose, with no box or colour. Nothing else changed in the chat: what it said on the way (“I’ll find the pricing component first.” and two more) is not in the chat as bubbles.',
     requires: '.agent-work__toggle',
     openSelector: AGENTS_TAB,
     steps: [openAcme],
@@ -164,7 +175,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-expanded',
     title: 'Agents — a turn’s steps, opened',
     looksRightWhen:
-      'The pricing reply’s line is open (chevron turned down). Below it, fourteen rows in order, each a small monochrome icon (a pencil for edits), a plain-words past-tense label and a muted time into the turn on the right (0:03 … 6:00): Updated its plan, Searched for “PricingTable”, Read PricingTable.tsx … “Tried to edit PricingTable.tsx”, “You declined: Run a command” and “Asked to run rm — you declined” drawn quieter (muted) than the rest, “You allowed: Run a command”, Ran npm test, Took a screenshot of acme-marketing with the phone screenshot as a small thumbnail under its label, Messaged Chief of Staff, Ran npm run lint. Then a muted “Edited PricingTable.tsx, pricing.css”. No raw tool names, server ids or command arguments anywhere.',
+      'The pricing reply’s line is open (chevron turned down). Below it, fourteen rows in order, each a small monochrome icon (a pencil for edits), a plain-words past-tense label and a muted time into the turn on the right (0:03 … 6:00): Updated its plan, Searched for “PricingTable”, Read PricingTable.tsx … “Tried to edit PricingTable.tsx”, “You declined: Run a command” and “Asked to run rm — you declined” drawn quieter (muted) than the rest, “You allowed: Run a command”, Ran npm test, Took a screenshot of acme-marketing with the phone screenshot as a small thumbnail under its label, Messaged Chief of Staff, Ran npm run lint. Then a muted “Edited PricingTable.tsx, pricing.css”. No raw tool names, server ids or command arguments anywhere. Among the steps at their moments, three rows with a speech icon in Acme’s own words, wrapping in full: “I’ll find the pricing component first.” (0:02, before Updated its plan), “The grid uses fixed widths…” with `auto-fit` as code (0:45), “Edits are in. Running the tests now.” (3:20). The final reply “Fixed. The cards…” stays the one bubble above.',
     requires: '.agent-work[data-open] .agent-work__step',
     openSelector: AGENTS_TAB,
     steps: [openAcme, { click: '[data-message-ids="work-pricing"] .agent-work__toggle' }],
@@ -174,7 +185,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-live',
     title: 'Agents — the working line with its steps so far, folded',
     looksRightWhen:
-      'At the bottom of Acme Site’s chat, one working line: Acme’s small key cap, “Running npm test” with a soft shimmer, then muted “· 8 steps · 3:00”. The line itself is the toggle; no chevron, no pill, no second control beside it. The steps are not shown and nothing is duplicated.',
+      'At the bottom of Acme Site’s chat, one working line: Acme’s small key cap, “Running npm test” with a soft shimmer, then muted “· 8 steps · 3:00”. Under it, one muted line on the words’ edge: “Footer is fixed; running the tests before I check staging again.” (what it said last, ellipsised if long). The three things it said this turn are not chat bubbles. The line itself is the toggle; no chevron, no pill, no second control beside it. The steps are not shown and nothing is duplicated.',
     requires: '.agent-chat__row--working .agent-working__toggle',
     openSelector: AGENTS_TAB,
     steps: [openAcme],
@@ -184,7 +195,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-live-open',
     title: 'Agents — the live timeline, opened under the working line',
     looksRightWhen:
-      'The working line (“Running npm test · 8 steps · 3:00”, its meta a shade brighter now it’s open), and under it the steps already done (Read Footer.tsx, Searched for “href=”, Browsed acme.com, Browsed staging.acme.com, Worked in Chrome, Edited Footer.tsx, Took a screenshot of acme-marketing with its thumbnail), each with its time; the icons sit in the key cap’s column and the words on the line’s edge, exactly as a finished reply’s list. The last row is the step it’s on now, in full text, with its own ticking time and “Show output” under its words.',
+      'The working line (“Running npm test · 8 steps · 3:00”, its meta a shade brighter now it’s open), and under it the steps already done (Read Footer.tsx, Searched for “href=”, Browsed acme.com, Browsed staging.acme.com, Worked in Chrome, Edited Footer.tsx, Took a screenshot of acme-marketing with its thumbnail), each with its time; the icons sit in the key cap’s column and the words on the line’s edge, exactly as a finished reply’s list. Its three lines said on the way sit among the steps at their times with a speech icon (0:01, 0:50, 2:45), and the muted line under the working line is gone while open. The last row is the step it’s on now, in full text, with its own ticking time and “Show output” under its words.',
     requires: '.agent-chat__row--working .agent-work[data-open] .agent-work__step',
     openSelector: AGENTS_TAB,
     steps: [openAcme, { click: '.agent-chat__row--working .agent-working__toggle' }],

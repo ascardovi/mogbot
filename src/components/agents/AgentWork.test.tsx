@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { resetTurnStepsForTests } from '../../lib/turnSteps';
 import { AgentBubble, WorkingIndicator } from './AgentChatItems';
+import { TurnChatterContext } from './AgentWork';
 import type { Agent, AgentMessage, TurnWork } from '../../lib/agents';
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -101,7 +102,9 @@ describe('the working line, live', () => {
   it('is one line that says its steps so far and is itself the toggle', () => {
     render(<WorkingIndicator activity="Running npm test" work={live} agent={agent} />);
     expect(screen.getByText('Running npm test')).toBeInTheDocument();
-    const toggle = screen.getByRole('button', { name: /^Running npm test · .* · 3 steps/ });
+    const toggle = screen.getByRole('button', { name: /^Running npm test · 3 steps · / });
+    // The count is on the line itself, beside the time.
+    expect(screen.getByText(/· 3 steps ·/)).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     // One control: no separate "3 steps" toggle beside it.
     expect(screen.queryByRole('button', { name: /^3 steps/ })).toBeNull();
@@ -162,6 +165,59 @@ describe('the working line, live', () => {
   it('stays wordless when told to (the import bar says what is happening)', () => {
     const { container } = render(<WorkingIndicator activity={null} agent={agent} bare />);
     expect(container.querySelector('.agent-working__activity')).toBeNull();
+  });
+});
+
+describe('what it said on the way (out of the chat)', () => {
+  const said = (id: string, at: number, text: string): AgentMessage => ({
+    id,
+    agentId: 'acme',
+    ts: 1_000_000 + at,
+    kind: 'agent',
+    text,
+  });
+
+  it('sits among a finished turn’s steps at its moment, in full', () => {
+    const lines = [said('s1', 1_000, 'Looking at the hero.'), said('s2', 50_000, 'Tests next.')];
+    render(
+      <TurnChatterContext.Provider value={{ byAnchor: new Map([['r1', lines]]), live: [] }}>
+        <AgentBubble message={reply(work)} agent={agent} />
+      </TurnChatterContext.Provider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
+    const rows = screen.getAllByRole('listitem').map((li) => li.textContent?.replace(/\n/g, ''));
+    expect(rows).toEqual([
+      'Looking at the hero.0:01',
+      'Read Hero.tsx0:02',
+      'Edited Hero.tsx0:40',
+      'Tests next.0:50',
+      'Ran npm test1:15',
+    ]);
+  });
+
+  it('shows its newest line under the working line while folded, and in the steps when open', () => {
+    // A turn of its own: opening it is remembered by its start.
+    const live: TurnWork = {
+      ...work,
+      startedAt: 1_000_001,
+      endedAt: undefined,
+      files: [],
+      lastSignAt: Date.now(),
+    };
+    const { container } = render(
+      <TurnChatterContext.Provider
+        value={{
+          byAnchor: new Map(),
+          live: [said('a', 1_000, 'First.'), said('b', 50_000, 'Tests next.')],
+        }}
+      >
+        <WorkingIndicator activity="Running npm test" work={live} agent={agent} />
+      </TurnChatterContext.Provider>
+    );
+    expect(container.querySelector('.agent-working__said')?.textContent).toBe('Tests next.');
+    fireEvent.click(screen.getByRole('button', { name: /steps/ }));
+    expect(container.querySelector('.agent-working__said')).toBeNull();
+    expect(screen.getByText('First.')).toBeInTheDocument();
   });
 });
 

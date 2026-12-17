@@ -5,6 +5,7 @@
  * many steps so far and how long the turn has run:
  *
  *   [key] Running the Cypress tests · 5 steps · 6:02          Stop this step
+ *         Now I'll check the footer links.      (what it last said, folded)
  *         Test runs usually take a few minutes
  *         [its browser, live]
  *
@@ -32,7 +33,7 @@ import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
 import { WorkMenu } from './AgentWorkMenu';
-import { useLiveWork } from './AgentWork';
+import { useLiveWork, useTurnChatter } from './AgentWork';
 
 interface WorkingIndicatorProps {
   activity: string | null;
@@ -107,8 +108,17 @@ export function WorkingIndicator({
     ? needsOk.line
     : (step.text ??
       (bare || leaving ? null : shown && !work ? shown : (said.phrase ?? NO_STEP_YET)));
+  const steps =
+    work && work.stepCount > 0
+      ? `${work.stepCount} ${work.stepCount === 1 ? 'step' : 'steps'}`
+      : null;
   const meta =
-    needsOk || step.quiet ? '' : [said.progress, said.elapsed].filter(Boolean).join(' · ');
+    needsOk || step.quiet ? '' : [said.progress, steps, said.elapsed].filter(Boolean).join(' · ');
+  // The newest thing it said on the way (out of the chat, `turnChatter`):
+  // one line under the words while the steps are folded.
+  const chatter = useTurnChatter().live;
+  const latest = chatter.length > 0 ? chatter[chatter.length - 1].text : null;
+  const aside = latest && !live.open && !leaving && !needsOk && !typing ? latest : null;
   // While it collapses the time holds where it was.
   if (!leaving && frozen !== meta) setFrozen(meta);
   const tail = leaving ? frozen : meta;
@@ -189,15 +199,7 @@ export function WorkingIndicator({
             aria-expanded={live.open}
             aria-controls={live.controls}
             // The row shows the timer only; the steps so far are said to assistive tech.
-            aria-label={[
-              words,
-              tail,
-              work && work.stepCount > 0
-                ? `${work.stepCount} ${work.stepCount === 1 ? 'step' : 'steps'}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            aria-label={[words, tail].filter(Boolean).join(' · ')}
             title={live.open ? 'Hide the steps' : 'Show the steps'}
             onClick={live.toggle}
           >
@@ -226,6 +228,11 @@ export function WorkingIndicator({
           </span>
         )}
       </div>
+      {aside && (
+        <p className="agent-working__said" title={aside}>
+          {aside}
+        </p>
+      )}
       {live.list}
       {under && (
         <div className="agent-working__under">

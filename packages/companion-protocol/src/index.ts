@@ -68,6 +68,7 @@ export * from './failures';
 export * from './whenComposer';
 export * from './draftCard';
 export * from './workIndicator';
+export * from './chatter';
 export * from './bubbleInk';
 export * from './emptyLine';
 export * from './replyWords';

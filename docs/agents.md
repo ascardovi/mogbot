@@ -1039,6 +1039,25 @@ engine's own output (Claude Code's `tool_use`, a Codex item; a call reported
 twice is one step), an approval card, a preview screenshot. A turn with no
 steps has no line.
 
+- **What it said on the way is in the steps, not the chat**
+  (`companion-protocol/src/chatter.ts`, `turnChatter`; desk only so far). A
+  display grouping over the stored log, which is unchanged. The rule: a
+  turn's answer is what the agent wrote after its last step; a plain line
+  of its words written at or before a later step ("Let me check the
+  footer…") is drawn among the steps at its moment instead of as a bubble.
+  Never moved: a question, a wait on the user, a card, a result, blocks,
+  files, local links, a fix, a line cut off by Stop, room and peer lines,
+  the line the timeline is under, a line the chat was asked to jump to. A
+  finished turn that wrote nothing after its last step keeps its newest
+  line as its answer; a turn whose last step time isn't known (an older
+  Mac's page: `lastStepAt`, sent beside `stepsOmitted`) moves nothing.
+  While a turn runs, a line moves once another step (or the running call)
+  follows it, and the newest one shows as a muted line under the working
+  line, which says "Running npm test · 8 steps · 3m 1s". The phone still
+  shows every line as a bubble. This reverses "Progress lines stay in the
+  chat" below for the desk: the lines are still the user's news, now on
+  the working line instead of as a bubble each (Julian, 2026-12-17: "I also
+  don't want to have it just send a bazillion messages").
 - **Outcomes are observed**: a call is a request, so each step is matched to
   what came back by id (Claude Code's `tool_result` by `tool_use_id`, with
   `is_error` and the permission decision beside it; a Codex item's

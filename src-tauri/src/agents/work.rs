@@ -233,6 +233,11 @@ pub struct TurnWork {
     /// asked keeps getting the steps inline.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steps_omitted: bool,
+    /// With `steps_omitted`: when its newest step was seen, so the chat can
+    /// tell the turn's final reply (written after it) from what it said on
+    /// the way (`turnChatter` in the companion protocol).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_step_at: Option<i64>,
     /// The engine the turn ran on ("Claude Code"), as the runner started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
@@ -251,6 +256,7 @@ impl TurnWork {
         if self.steps.is_empty() {
             return;
         }
+        self.last_step_at = self.steps.iter().map(|s| s.at).max();
         self.steps = Vec::new();
         self.steps_omitted = true;
     }
@@ -2296,6 +2302,7 @@ pub fn live(agent_id: &str) -> Option<TurnWork> {
             project: None,
             own_browser: false,
             steps_omitted: false,
+            last_step_at: None,
             engine: live.work.engine.clone(),
             account: live.work.account.clone(),
             model: live.work.model.clone(),
@@ -2482,11 +2489,15 @@ pub fn omit_steps_json(page: &mut [serde_json::Value]) {
         .iter_mut()
         .filter_map(|m| m.get_mut("work").and_then(serde_json::Value::as_object_mut))
     {
-        let has_steps = work
+        let last = work
             .get("steps")
             .and_then(serde_json::Value::as_array)
-            .is_some_and(|s| !s.is_empty());
-        if has_steps {
+            .filter(|s| !s.is_empty())
+            .map(|s| s.iter().filter_map(|x| x.get("at")?.as_i64()).max());
+        if let Some(last) = last {
+            if let Some(at) = last {
+                work.insert("lastStepAt".into(), serde_json::Value::from(at));
+            }
             work.insert("steps".into(), serde_json::Value::Array(Vec::new()));
             work.insert("stepsOmitted".into(), serde_json::Value::Bool(true));
         }

@@ -197,6 +197,8 @@ export interface TurnWork {
    * from a Mac that never leaves them out, and from pages that didn't ask.
    */
   stepsOmitted?: boolean;
+  /** With `stepsOmitted`: when its newest step was seen (`turnChatter`). Older Macs omit it. */
+  lastStepAt?: number;
   /** The engine it ran on ("Claude Code"), as the Mac started it. Older Macs omit it. */
   engine?: string;
   /** The account it ran on, by the name it is shown by. */

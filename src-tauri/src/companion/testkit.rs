@@ -403,6 +403,7 @@ pub fn live_work() -> crate::agents::work::TurnWork {
         project: None,
         own_browser: false,
         steps_omitted: false,
+        last_step_at: None,
         engine: None,
         account: None,
         model: None,

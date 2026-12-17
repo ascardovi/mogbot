@@ -172,6 +172,24 @@
   font-style: italic;
 }
 
+/* What it said on the way: its words in full, wrapping, a shade brighter
+   than the steps' labels so they read as its voice, not one more step. */
+.agent-work__step--said {
+  align-items: start;
+}
+
+.agent-work__said {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.agent-work__said p {
+  margin: 0;
+}
+
 .agent-work__shot {
   grid-column: 2 / -1;
   margin-top: var(--spacing-xs);
@@ -457,6 +475,21 @@
   width: 100%;
   max-width: min(var(--agents-prose-measure), 100%);
   padding-left: var(--agents-work-indent);
+  font-size: var(--font-size-body-sm);
+  line-height: var(--line-height-compact);
+  color: var(--text-muted);
+}
+
+/* What it last said on the way (out of the chat): one quiet line on the
+   words' edge, the whole of it in the steps. */
+.agent-working__said {
+  width: 100%;
+  max-width: min(var(--agents-prose-measure), 100%);
+  margin: 0;
+  padding-left: var(--agents-work-indent);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--font-size-body-sm);
   line-height: var(--line-height-compact);
   color: var(--text-muted);

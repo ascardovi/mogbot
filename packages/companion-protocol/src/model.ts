@@ -202,6 +202,8 @@ export interface TurnWork {
    * from a Mac that never leaves them out, and from pages that didn't ask.
    */
   stepsOmitted?: boolean;
+  /** With `stepsOmitted`: when its newest step was seen (`turnChatter`). Older Macs omit it. */
+  lastStepAt?: number;
 }
 
 export interface Agent {

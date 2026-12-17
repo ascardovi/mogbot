@@ -135,6 +135,8 @@ import {
 } from './AgentChatItems';
 import { DecideCards } from './AgentAdmin';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
+import { lastStepAt, turnChatter } from '../../../packages/companion-protocol/src/chatter';
+import { TurnChatterContext } from './AgentWork';
 import { ChangeCard, useAgentProjects } from './AgentProject';
 import { ResultCardView, ResultChatProvider } from './AgentResult';
 import { AgentGalleryProvider } from './AgentGallery';
@@ -981,12 +983,46 @@ export const AgentChat = memo(function AgentChat({
     () => new Set(foreignKey ? foreignKey.split(' ') : []),
     [foreignKey]
   );
-  const listed = useMemo(
+  const owned = useMemo(
     () =>
       foreignOwners.size === 0
         ? shown
         : shown.filter((m) => !foreignOwners.has(m.approval?.prompt?.owner.id ?? '')),
     [shown, foreignOwners]
+  );
+  // What it said on the way through a turn goes in the turn's steps, not the
+  // chat: the chat keeps the answer (`turnChatter`; a display grouping only).
+  // Read from the running turn only its start and its newest step, so a
+  // status tick (every second) doesn't rebuild the history.
+  const runningWork = agent.status.state === 'idle' ? null : agent.status.work;
+  const runStart = runningWork?.startedAt ?? null;
+  const runLast = runningWork ? lastStepAt(runningWork) : null;
+  const chatter = useMemo(
+    () =>
+      turnChatter(
+        owned,
+        runStart === null
+          ? null
+          : {
+              startedAt: runStart,
+              stepCount: 0,
+              steps: [],
+              fileCount: 0,
+              lastStepAt: runLast ?? undefined,
+            },
+        jumpTo
+      ),
+    [owned, runStart, runLast, jumpTo]
+  );
+  const hiddenKey = [...chatter.hidden].join(' ');
+  const listed = useMemo(() => {
+    if (!hiddenKey) return owned;
+    const hidden = new Set(hiddenKey.split(' '));
+    return owned.filter((m) => !hidden.has(m.id));
+  }, [owned, hiddenKey]);
+  const chatterLines = useMemo(
+    () => ({ byAnchor: chatter.byAnchor, live: chatter.live }),
+    [chatter]
   );
   // The agent's open copy of its project: only its newest card offers Keep /
   // Discard, and that card reads the live status (it waits while working).
@@ -2367,7 +2403,10 @@ export const AgentChat = memo(function AgentChat({
                             )}
                           </div>
                         ) : (
-                          rows
+                          // What it said on the way, for the steps under the rows.
+                          <TurnChatterContext.Provider value={chatterLines}>
+                            {rows}
+                          </TurnChatterContext.Provider>
                         )}
                         {/* The Chief spoke first (its stored greeting); the ways in sit
               under it until the user says something. */}

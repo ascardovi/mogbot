@@ -931,6 +931,8 @@ fn a_page_can_leave_steps_out_and_say_so() {
     omit_steps(&mut page);
     let folded = page[0].work.as_ref().unwrap();
     assert!(folded.steps.is_empty() && folded.steps_omitted);
+    // When its newest step was seen stays, so the chat can tell the reply from what came before.
+    assert_eq!(folded.last_step_at, Some(1));
     assert_eq!(
         (
             folded.step_count,

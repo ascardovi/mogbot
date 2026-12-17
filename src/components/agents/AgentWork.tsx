@@ -14,7 +14,15 @@
  * @module components/agents/AgentWork
  */
 
-import { memo, useId, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useId,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import {
   AgentsIcon,
   CameraIcon,
@@ -31,7 +39,8 @@ import {
   TerminalIcon,
 } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
-import type { Agent, LiveCall, TurnWork, WorkStep } from '../../lib/agents';
+import type { Agent, AgentMessage, LiveCall, TurnWork, WorkStep } from '../../lib/agents';
+import { Prose } from './AgentProse';
 import {
   earlierSteps,
   liveSteps,
@@ -81,6 +90,47 @@ export function StepIcon({ kind }: { kind: string }) {
       <Icon size={12} />
     </span>
   );
+}
+
+/**
+ * What the agent said on the way through a turn (`turnChatter`), out of the
+ * chat and in its steps: a finished turn's by the line its timeline is under,
+ * the running turn's in `live`.
+ */
+export interface TurnChatterLines {
+  byAnchor: Map<string, AgentMessage[]>;
+  live: AgentMessage[];
+}
+
+const NO_CHATTER: TurnChatterLines = { byAnchor: new Map(), live: [] };
+export const TurnChatterContext = createContext<TurnChatterLines>(NO_CHATTER);
+export const useTurnChatter = () => useContext(TurnChatterContext);
+
+/** Its own words, in full, at their place among the steps. */
+function SaidRow({ line, startedAt }: { line: AgentMessage; startedAt: number }) {
+  return (
+    <li className="agent-work__step agent-work__step--said" data-kind="said">
+      <StepIcon kind="note" />
+      <div className="agent-work__said">
+        <Prose text={line.text} />
+      </div>
+      <time className="agent-work__time" dateTime={new Date(line.ts).toISOString()}>
+        {stepOffset({ at: line.ts, kind: 'note', label: '' }, startedAt)}
+      </time>
+    </li>
+  );
+}
+
+/** Steps and said lines, oldest first; a line said at a step's moment comes before it. */
+function interleave(steps: WorkStep[], said: AgentMessage[]) {
+  const rows: ({ step: WorkStep; i: number } | { line: AgentMessage })[] = [];
+  let j = 0;
+  steps.forEach((step, i) => {
+    while (j < said.length && said[j].ts <= step.at) rows.push({ line: said[j++] });
+    rows.push({ step, i });
+  });
+  while (j < said.length) rows.push({ line: said[j++] });
+  return rows;
 }
 
 function StepRow({
@@ -203,10 +253,12 @@ interface StepListProps {
   kept?: { agentId: string; messageId: string };
   /** A finished turn's footer, after the files: "What it was told". */
   foot?: ReactNode;
+  /** What it said on the way, placed among the steps by time. */
+  said?: AgentMessage[];
 }
 
 /** The steps, oldest first, and the files the turn edited. */
-function StepList({ work, agent, live, kept, foot }: StepListProps) {
+function StepList({ work, agent, live, kept, foot, said = [] }: StepListProps) {
   const steps = live
     ? live.current
       ? withoutCall(work.steps, live.current.call)
@@ -223,15 +275,19 @@ function StepList({ work, agent, live, kept, foot }: StepListProps) {
             {earlier === 1 ? '1 earlier step' : `${earlier} earlier steps`}
           </li>
         )}
-        {steps.map((step, i) => (
-          <StepRow
-            key={`${step.at}-${i}`}
-            step={step}
-            startedAt={work.startedAt}
-            agent={agent}
-            exact={kept && !live ? { ...kept, index: stepIndex(work, i) } : undefined}
-          />
-        ))}
+        {interleave(steps, said).map((row) =>
+          'line' in row ? (
+            <SaidRow key={row.line.id} line={row.line} startedAt={work.startedAt} />
+          ) : (
+            <StepRow
+              key={`${row.step.at}-${row.i}`}
+              step={row.step}
+              startedAt={work.startedAt}
+              agent={agent}
+              exact={kept && !live ? { ...kept, index: stepIndex(work, row.i) } : undefined}
+            />
+          )
+        )}
         {live?.current && <CurrentRow current={live.current} />}
       </ol>
       {!live && (files.length > 0 || foot) && (
@@ -288,6 +344,7 @@ interface WorkTimelineProps {
 /** The steps once read (`useTurnSteps`), or a line saying where they are. */
 function FinishedSteps({ work, agent, messageId, ownerId }: WorkTimelineProps) {
   const steps = useTurnSteps(ownerId, messageId, work, true);
+  const said = useTurnChatter().byAnchor.get(messageId);
   switch (steps.state) {
     case 'ready':
       return (
@@ -297,6 +354,7 @@ function FinishedSteps({ work, agent, messageId, ownerId }: WorkTimelineProps) {
             work={steps.work}
             agent={agent}
             kept={{ agentId: ownerId, messageId }}
+            said={said}
             foot={<BriefingLink agentId={ownerId} messageId={messageId} />}
           />
         </>
@@ -382,6 +440,7 @@ export function useLiveWork({ work, agent, activity, leaving, current }: LiveWor
   );
   const [ever, setEver] = useState(openAt !== null);
   const id = useId();
+  const said = useTurnChatter().live;
   // A new turn starts folded, whatever the last one did.
   const open = Boolean(work && openAt === work.startedAt && !leaving);
   if (!work || !agent || work.stepCount === 0) {
@@ -398,7 +457,12 @@ export function useLiveWork({ work, agent, activity, leaving, current }: LiveWor
       <div className="agent-work__body" id={id} aria-hidden={!open}>
         <div className="agent-work__inner">
           {(open || ever) && (
-            <StepList work={work} agent={agent} live={{ activity, current: current ?? null }} />
+            <StepList
+              work={work}
+              agent={agent}
+              live={{ activity, current: current ?? null }}
+              said={said}
+            />
           )}
         </div>
       </div>
