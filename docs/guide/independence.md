@@ -48,12 +48,11 @@ At Unleashed none of those ask, and neither do these, which ask below it: having
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).
 
-At Bold, an agent using one of your apps or online services (a CRM, Notion, Linear, a client
-portal) asks before anything that isn't plainly a read: creating, updating, asking, telling,
-queueing, messaging or notifying anyone there all ask. Reading (get, list, search, find and the
-like) runs. If you'd rather it just went ahead for one kind of change, say so in chat ("you can
-always update my deals") and it stops asking for that. The app's own tools on this Mac (its
-preview, your Calendar, Reminders, Notes, the browsers) work as before.
+At Bold, using one of your apps or online services (a CRM, Notion, Linear, a client portal),
+an agent asks before anything that reaches another person: asking, telling or answering a client,
+messaging, emailing, texting, notifying or reminding someone, queueing something for someone,
+handing a client over, inviting, sharing, posting or sending. Updating your own records there
+(a deal, a note, a task, a page) runs without a card.
 
 If an agent runs on Codex, the app asks you itself, whatever Codex's own settings say: Codex's
 automatic reviewer never answers for you there. A Codex turn that would have been answered without

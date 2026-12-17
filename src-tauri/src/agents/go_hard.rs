@@ -6779,7 +6779,7 @@ pub(super) fn tool_words(tool: &str) -> Vec<String> {
         .collect()
 }
 
-/// A connector tool on Go hard's send list ([`connector_sends`]), or whose name
+/// A connector tool that asks at Go hard ([`connector_asks`]), or whose name
 /// says it pays out, wipes, or touches credentials ([`floor`]).
 fn remembered_floor(tool: &str) -> bool {
     const FLOOR: &[&str] = &[
@@ -6840,70 +6840,16 @@ fn remembered_floor(tool: &str) -> bool {
         "login",
         "sudo",
     ];
-    connector_sends(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
+    connector_asks(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
 }
 
-/// At Go hard a connector on a network service runs only when its name says
-/// it reads ([`connector_reads`]); anything else asks. A deny-list of sending
-/// verbs let `askClient`, `tellClientPlanChanged`, `queueForPerson` and
-/// `notify…` reach other people with no card, and no list of verbs is ever
-/// complete. The app's own servers on this Mac (its tools, its preview, the
-/// browsers `browser_gate` judges) keep the deny-list ([`connector_sends`]).
-/// What a remembered rule may cover is still [`remembered_floor`], so "you can
-/// always update my tasks" said in chat goes on working.
+/// At Go hard a connector asks only when its name says it sends or publishes as
+/// the user, reaches another person (asks, tells, answers, messages, queues
+/// for or hands over to someone), spends, deletes, or deploys. Creating and updating records in the
+/// user's own tools (an upsert into their dashboard, a task, a page) just runs:
+/// asking for those is the "asks for everything" the owner rejected. A turn
+/// answering outside text still asks for any write.
 fn connector_asks(tool: &str, outside: bool) -> bool {
-    if on_this_mac(tool) {
-        return connector_sends(tool, outside);
-    }
-    !connector_reads(tool) || connector_sends(tool, outside)
-}
-
-/// A connector tool whose name says it only reads: the read recogniser the
-/// connections' grants use (`connections::reads_only`), on the tool's name
-/// or on its verb past a first word that only repeats the server's name
-/// (`slack_list_channels`). Anything it can't tell is a write.
-fn connector_reads(tool: &str) -> bool {
-    let name = tool.rsplit("__").next().unwrap_or(tool);
-    if super::connections::reads_only(name) {
-        return true;
-    }
-    let words = tool_words(tool);
-    verb_position(tool, &words, &[])
-        .first()
-        .is_some_and(|verb| super::connections::reads_only(verb))
-}
-
-/// The app's own MCP servers, which reach nothing off this Mac by
-/// themselves: its agent tools (they put up their own cards), its preview,
-/// this Mac's apps (`mac_apps`, one Allow per app, a send on the deny-list),
-/// and the two browsers, whose every call `browser_gate` judges.
-fn on_this_mac(tool: &str) -> bool {
-    let Some(server) = tool
-        .strip_prefix("mcp__")
-        .and_then(|rest| rest.split("__").next())
-    else {
-        return false;
-    };
-    const MAC_APPS: &[&str] = &[
-        "mac_calendar",
-        "mac_reminders",
-        "mac_contacts",
-        "mac_notes",
-        "mac_messages",
-    ];
-    server == super::prompts::SERVER_KEY
-        || server == crate::brand::preview_mcp_name()
-        || MAC_APPS.contains(&server)
-        || tool.starts_with(super::browser_gate::SERVER)
-        || tool.starts_with(super::browser_gate::AGENTS_SERVER)
-        || tool.starts_with(super::browser_gate::USER_CHROME_SERVER)
-}
-
-/// The deny-list Go hard used for every connector, and still the floor of
-/// what a remembered rule can't cover: a name that says it sends or
-/// publishes as the user, spends, deletes, or deploys, and code hosts' and
-/// databases' writes. A turn answering outside text asks for any write.
-fn connector_sends(tool: &str, outside: bool) -> bool {
     let words = tool_words(tool);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
     const SENDS_SPENDS_DELETES: &[&str] = &[
@@ -6939,6 +6885,20 @@ fn connector_sends(tool: &str, outside: bool) -> bool {
         "approve",
         "push",
         "upload",
+        // Reaching another person: a tool that asks, tells, answers or
+        // messages someone is a send whatever it's called (`askClient`,
+        // `tellClientPlanChanged`, `answerClientQuestion`, 16 Dec 2026).
+        "ask",
+        "tell",
+        "answer",
+        "notify",
+        "message",
+        "email",
+        "mail",
+        "text",
+        "dm",
+        "sms",
+        "remind",
     ];
     // A read named after what it reads ("get_post", "list_comments") is a read.
     const READS: &[&str] = &[
@@ -6957,6 +6917,9 @@ fn connector_sends(tool: &str, outside: bool) -> bool {
     {
         return true;
     }
+    if reaches_a_person(&verbs, &words) {
+        return true;
+    }
     // A code host or a database: any write there is a push, a pull request,
     // a release or a statement against live data, which ask like `git push`
     // and `gh` writes do.
@@ -6964,6 +6927,29 @@ fn connector_sends(tool: &str, outside: bool) -> bool {
         return true;
     }
     outside && connector_writes(&words)
+}
+
+/// Verbs that reach another person only with the words after them:
+/// queueing something for someone (`queueForPerson`), handing a client over
+/// (`handOverClient`), connecting someone's channel (`connectClientChannel`).
+/// Plain `queue_job`, `connect_database` or `hand_tool` don't.
+fn reaches_a_person(verbs: &[String], words: &[String]) -> bool {
+    let Some(verb) = verbs.last() else {
+        return false;
+    };
+    let after: Vec<&str> = words
+        .iter()
+        .skip_while(|w| *w != verb)
+        .skip(1)
+        .map(String::as_str)
+        .collect();
+    match verb.as_str() {
+        "queue" => after.contains(&"for"),
+        "hand" => after.first() == Some(&"over") || after.first() == Some(&"off"),
+        "handover" | "handoff" => true,
+        "connect" => after.iter().any(|w| matches!(*w, "channel" | "channels")),
+        _ => false,
+    }
 }
 
 /// Words that lead into the verb rather than being it: in `create_post`,

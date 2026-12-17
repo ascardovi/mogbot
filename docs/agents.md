@@ -1777,28 +1777,20 @@ below; it asks only for:
   other agents read only their own home; `crontab` (except `-l`),
   `security`, `launchctl`, `diskutil`, `dd`, `csrutil`, `pmset`, `nvram` and
   other system tools; `defaults write` / `delete` / `import` (any domain)
-- every connector call on a network service that its name doesn't say
-  reads (16 Dec 2026, `go_hard::connector_asks`): an allow-list, the read
-  recogniser the connections' grants use (`connections::reads_only`: get,
-  list, search, read, fetch, find, query, view, describe, show, lookup,
-  retrieve, whoami, me, count, as the name's first word or past a first word
-  that only repeats the server's name). A deny-list of send verbs let
-  `askClient`, `tellClientPlanChanged` and `queueForPerson` reach people with
-  no card. This reverses "records in the user's own tools just run":
-  `updateDeal`, `addNote`, `create_issue` and `updatePage` ask at Bold now,
-  and so does a read whose name doesn't say so (`myDay`,
-  `generate_typescript_types`). They stay off the floor, so "you can always
-  update my deals" said in chat (`remember_permission`) still covers them.
-  The app's own servers on this Mac (its agent tools, its preview, this Mac's
-  apps, the two browsers) keep the deny-list below. Unleashed is unchanged.
-- on those servers, and as the floor no remembered rule covers: connector
-  tools whose name sends, spends, deletes or deploys (send, post,
+- connector tools whose name sends, spends, deletes or deploys (send, post,
   publish, pay, delete…), judged **as a verb only**
   (`go_hard::verb_position`): the first word, or the word after a lead-in
   like `create_` / `do_` / `schedule_` / `add_`, past a first word that only
   repeats the server's name (`slack_post_message`). So `post_message`,
   `createPost`, `send_email` and `publishPost` ask, while `capturePost`,
-  `upsertSocialPosts` and `listPosts` run ("post" there names posts). Code
+  `upsertSocialPosts` and `listPosts` run ("post" there names posts). A
+  verb that reaches another person asks the same way (16 Dec 2026, after
+  `askClient` and `queueForPerson` reached clients with no card): ask, tell,
+  answer, notify, message, email, mail, text, dm, sms, remind, and queue…for,
+  hand over / handoff, connect…channel (`go_hard::reaches_a_person`), so
+  `askClient`, `tellClientPlanChanged`, `answerClientQuestion`,
+  `handOverClient` and `connectClientChannel` ask while `updateDeal`,
+  `addNote`, `createTask` and `myDay` run. Code
   hosts' and databases' writes ask too; uploads in the browser, except a
   picture, video or PDF inside the agent's own home, or a picture or video in
   the projects folder unless that folder is the home folder or above it
