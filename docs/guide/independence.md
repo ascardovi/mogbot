@@ -44,6 +44,9 @@ for good, pushing to production or a protected branch (like `main`), publishing 
 changing settings that affect what others see (domains, DNS, repository visibility), and anything that
 would keep running on your computer by itself (like a launch agent or a change to your shell profile).
 
+Below Unleashed, Convex `dev` and `deploy` ask because even a one-time development run can
+update a cloud deployment.
+
 At Unleashed none of those ask, and neither do these, which ask below it: having read a web page or
 an email earlier in the conversation, a plan of sends and pushes (it goes ahead with a line listing
 them), and installs when the disk is nearly full (a line says so instead).

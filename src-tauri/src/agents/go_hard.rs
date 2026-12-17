@@ -5430,6 +5430,12 @@ fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> 
             has(args, &["deploy"]) && has(args, &["--prod", "--prod-if-unlocked", "-p"])
         }
         "fly" | "flyctl" => has(args, &["deploy", "destroy"]),
+        // `dev --once` can push functions and indexes to the configured
+        // cloud deployment, even with CONVEX_AGENT_MODE=anonymous.
+        "convex" => {
+            matches!(positional(args).first(), Some(&"dev" | &"deploy"))
+                && !has(args, &["--help", "-h"])
+        }
         "firebase" => args
             .iter()
             .any(|a| a.starts_with("deploy") || a.contains(":deploy")),
