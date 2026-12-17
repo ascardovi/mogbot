@@ -58,11 +58,6 @@ pub fn enqueue_user_in(
         // A teammate it is waiting on carries on; the user comes first
         // (`switchboard`).
         super::switchboard::cancel_for(agent_id);
-        // A follow-up not run yet goes into their turn instead (`follow_up`).
-        if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
-            add_nudge(agent_id, &note);
-            let _ = app.emit(EVENT_REGISTRY, ());
-        }
     }
     let mut inbound = user_inbound(message_id, text, typed);
     inbound.conversation = conversation;

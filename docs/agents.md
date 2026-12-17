@@ -438,7 +438,7 @@ or exact text the user wants to see). The level's own section says the same
 set ends when they lift it, and a CLAUDE.md written for their other tools
 (Claude Code loads `~/.claude/CLAUDE.md` into every turn) adds no asks.
 
-**Promises kept** (`agents/follow_up.rs`). A reply that ends on an explicit
+*Switched off and removed 16 Dec 2026: the app adds no follow-up after a turn; an engine finishes what it was asked in the turn. Follow-ups recorded before then never run, and the update's migration removes them.* **Promises kept** (was `agents/follow_up.rs`). A reply that ends on an explicit
 commitment to act now or next ("I'll check Slack for that thread next", "Let
 me run the audit") with no tool call after it, and nothing it waits on (no
 `message_agent` this turn, no check-in it scheduled, no open card), gets a
@@ -694,6 +694,10 @@ that model's window isn't the conversation's. A fresh start, an engine switch
 or a model change clears it.
 
 ### Keeping context healthy (`src-tauri/src/agents/tidy.rs`)
+
+*Since 16 Dec 2026 the app runs no tidy turns of its own between turns:*
+the engine compacts its own conversation, with the every-turn settings below,
+which stay. The "between turns" parts below are how it worked.
 
 Two layers. **Every turn** has the engine's own compaction on
 and tuned, so nothing in the user's config can leave an agent to run into
@@ -7936,6 +7940,20 @@ low-disk note. The card wiring in `mcp::decide_inner` is covered by
 `disk::floor_asks` unit tests, not by an end-to-end approval test.
 
 ## Task lists and the Chief as manager (`agents/tasks.rs`)
+
+*Frozen 16 Dec 2026.* The app no longer keeps task lists, chases open asks
+(`tasks::tick`), keeps the list at the end of a turn (`tasks_keep`) or puts
+a board in the Chief's briefing: each engine keeps its own to-do list, and
+what one agent asked another is `<home>/handoffs.jsonl` (`runner::handoffs`,
+"Asking a teammate"), which now feeds the sidebar's subline, the phone's
+tasks and the end-of-day check-in. An old `tasks.jsonl` is read-only: its
+open lines show once in the agent's chat as "N to-dos from before this
+update", collapsed, with **Keep in memory** (one line in its memory) or
+**Clear** (the file is renamed `tasks.before-update.jsonl`, never deleted;
+`agents/old_todos.rs`). The task edit commands (`agents_task_add` / `move` /
+`drop`, phone `agents.taskAdd` / `taskMove` / `taskDrop`) answer "Agents keep
+their own to-do lists now" and are no longer advertised to the phone. What
+follows is how it worked.
 
 Observed on the 18 Nov calls: an ask given to an agent was gone once it got busy, two agents with
 near-identical jobs (Apollo PM, Apollo Finances) both got the same update, and nobody could see who

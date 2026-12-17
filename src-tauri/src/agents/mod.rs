@@ -49,7 +49,6 @@
 //! - [`team_setup`]: "Setting up your team" after an import: one checklist, quiet agents, the fan-out cap
 //! - [`on_its_own`]: "What can this agent do without asking me?", from the app's own stores; narrowing only
 //! - [`team_reach`]: who on the team can reach an app, from what the app knows (`who_can_reach`)
-//! - [`follow_up`]: a reply that promised work and stopped gets run as a follow-up
 //! - [`quiet`]: the team's quiet hours: scheduled work waits, notifications are held
 //! - [`templates`]: ready-made agents (role templates) the Chief and the New agent dialog offer
 //! - [`stream`]: a reply while it is being written (drafts)
@@ -113,7 +112,6 @@ pub mod exposure;
 pub mod failure;
 pub mod files;
 pub mod folders;
-pub mod follow_up;
 pub mod forecast;
 pub mod full_send;
 pub mod go_hard;
@@ -203,7 +201,6 @@ pub mod tab_accounts;
 pub mod takeover;
 pub mod task;
 pub mod tasks;
-pub mod tasks_keep;
 pub mod team_reach;
 pub mod team_record;
 pub mod team_setup;

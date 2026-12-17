@@ -133,60 +133,45 @@ pub async fn agents_missions() -> Result<Vec<agents::missions::Mission>, Command
     blocking(|| Ok(agents::missions::list())).await
 }
 
-/// The task list's own actions, the user's (desk row and phone sheet): add a
-/// line in Next, move one a place in its group, drop one with a reason.
+/// The task list's own actions (desk row and phone sheet). The app no longer
+/// keeps task lists (16 Dec 2026): each engine keeps its own, so these refuse
+/// in one line, kept so an older phone gets an answer rather than an
+/// unknown method.
+pub const NO_TASK_LISTS: &str = "Agents keep their own to-do lists now: ask the agent in its chat.";
+
 #[tauri::command]
-#[tracing::instrument(skip(app, title))]
+#[tracing::instrument(skip(_app, _title))]
 pub async fn agents_task_add(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    title: String,
+    _title: String,
 ) -> Result<agents::tasks::Task, CommandError> {
     store::get(&agent_id)?;
-    let task = blocking(move || {
-        agents::tasks::user_add(&agent_id, &title).map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    Ok(task)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 #[tauri::command]
-#[tracing::instrument(skip(app))]
+#[tracing::instrument(skip(_app))]
 pub async fn agents_task_move(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    task_id: String,
-    up: bool,
+    _task_id: String,
+    _up: bool,
 ) -> Result<bool, CommandError> {
     store::get(&agent_id)?;
-    let moved = blocking(move || {
-        agents::tasks::move_line(&agent_id, &task_id, up).map_err(CommandError::expected)
-    })
-    .await?;
-    if moved {
-        let _ = app.emit(runner::EVENT_REGISTRY, ());
-    }
-    Ok(moved)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 #[tauri::command]
-#[tracing::instrument(skip(app, reason))]
+#[tracing::instrument(skip(_app, _reason))]
 pub async fn agents_task_drop(
-    app: AppHandle,
+    _app: AppHandle,
     agent_id: String,
-    task_id: String,
-    reason: Option<String>,
+    _task_id: String,
+    _reason: Option<String>,
 ) -> Result<bool, CommandError> {
     store::get(&agent_id)?;
-    blocking(move || {
-        agents::tasks::drop_line(&agent_id, &task_id, reason.as_deref())
-            .map(|_| ())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(runner::EVENT_REGISTRY, ());
-    Ok(true)
+    Err(CommandError::expected(NO_TASK_LISTS))
 }
 
 /// "Pause this agent" / "Resume" in its ⋯ menu (desk and phone): its

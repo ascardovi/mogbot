@@ -277,12 +277,12 @@ async fn lower(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
     set_own_level(&ana.id, Some(Level::Often))?;
     set_own_level(&ben.id, Some(Level::FullSend))?;
     let cards = |id: &str| approvals(id).len();
-    // A write outside the agent's own folder, so it reaches the approval
-    // broker on every engine (Codex runs writes inside its workspace in its
-    // sandbox without asking, at any level). The rig's HOME is throwaway.
-    let out = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    let direct_cmd = format!("python3 -c \"open('{out}/team-sync-direct.txt','w').write('ok')\"");
-    let handed_cmd = format!("python3 -c \"open('{out}/team-sync-handed.txt','w').write('ok')\"");
+    // A network read: Codex's sandbox has no network, so it reaches the
+    // approval broker on every engine (a file write anywhere in the rig's
+    // temporary HOME runs inside Codex's sandbox without asking, at any
+    // level). Careful asks for it; Unleashed doesn't.
+    let direct_cmd = "curl -sI https://example.com/?team-sync=direct".to_string();
+    let handed_cmd = "curl -sI https://example.com/?team-sync=handed".to_string();
     // The user asks Ben directly: Unleashed, no card.
     let c0 = cards(&ben.id);
     h.send(

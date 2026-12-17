@@ -1147,6 +1147,12 @@ pub fn plan_with<Tz: TimeZone>(
     let mut plan = Plan::default();
     for agent in agents {
         for check_in in &agent.check_ins {
+            // Follow-ups the app recorded before 16 Dec 2026 never run: the
+            // app no longer adds work after a turn ends (the update's
+            // migration drops them).
+            if check_in.follow_up {
+                continue;
+            }
             let due = due(tz, check_in, now);
             if due.is_some() && waits(agent, check_in) {
                 continue;
@@ -1991,8 +1997,6 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     super::saver::tick(app);
     // The morning brief: prepared ahead, posted at the user's time (`brief`).
     super::brief::tick(app);
-    // Asks that sit open on an agent's list are nudged (`tasks`).
-    super::tasks::tick(app);
     // The end-of-day check-in at the user's time (`eod`).
     super::eod::tick(app);
     // Live missions: read their engines and pause at a share (`missions_run`).

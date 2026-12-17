@@ -113,8 +113,8 @@ records, so it doesn't use any of your plan.
 Once a day, at 6:00 PM, the Chief posts a short message in its chat: "Today · 7 done, 1 waits on
 you", what is still open, and one question with three buttons: **All good**, **Something missed** or
 **Not tonight**. Say something missed and the Chief asks what, at most three times, and puts any
-fix to an agent on a card rather than changing it quietly. It's built from the agents' task lists,
-so it doesn't use any of your plan.
+fix to an agent on a card rather than changing it quietly. It's built from what the agents asked each other
+and what they finished, so it doesn't use any of your plan.
 
 - On by default. Change the time or turn it off by telling the Chief ("stop the end-of-day
   check-in", "check in at 7"), or in **Settings → Notifications**, on the desk or on the phone (the

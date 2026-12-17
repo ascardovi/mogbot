@@ -707,26 +707,10 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             }
             Ok(Ended::Finished) => {
                 notify::account_back(&account_key(&agent_id));
-                // A plain agent's engine keeps its own list: the app adds
-                // no follow-up, kept task or nudge (`plain`).
-                let plain = store::get(&agent_id).map(|a| a.plain()).unwrap_or(false);
-                if room_ref.is_none() && !plain {
-                    // Read before `return_results` takes what it owes.
-                    let eligible = follow_up_eligible(&agent_id);
+                // The engine keeps its own list: the app adds no follow-up,
+                // kept task or nudge after a turn (16 Dec 2026).
+                if room_ref.is_none() {
                     leave_labels_only_note(&agent_id, &user_said, since);
-                    // "I'll run it next" and nothing ran: a follow-up (`follow_up`).
-                    if let Some(note) =
-                        super::follow_up::after_turn(&app, &agent_id, since, eligible)
-                    {
-                        add_nudge(&agent_id, &note);
-                    }
-                    // Asks the agent missed go on its list (`tasks_keep`).
-                    crate::agents::tasks_keep::after_turn(
-                        &app,
-                        &agent_id,
-                        if routine { "" } else { &user_said },
-                        since,
-                    );
                 }
                 return_results(&app, &agent_id, since, None)
             }
@@ -794,8 +778,6 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             notify::account_out(&app, &agent_id, &key, &body);
         }
         turn_notice(&app, &agent_id);
-        // A long conversation is tidied now, between turns (`tidy`).
-        maybe_tidy(&app, &agent_id, finished).await;
     }
 }
 
