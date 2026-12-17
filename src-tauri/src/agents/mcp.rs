@@ -74,9 +74,26 @@ fn grant_once_at(agent_id: &str, tool: &str, input: &Value, at: SystemTime) {
     GRANTS.lock().unwrap_or_else(|e| e.into_inner()).push((
         agent_id.to_string(),
         tool.to_string(),
-        input.clone(),
+        what_runs(tool, input),
         at,
     ));
+}
+
+/// A call's input as a grant compares it: what it does, without the label
+/// the engine writes beside it. Claude Code's Bash call carries a
+/// `description` it rewords on every retry; observed on this Mac
+/// (2026-11-25 to 12-16): 79 of 204 late Allows on "Run a command" were
+/// followed by a new card for the very same command, none with the same
+/// description, so the user's Allow went unused and they were asked again.
+/// The card shows the command, and only the command runs.
+fn what_runs(tool: &str, input: &Value) -> Value {
+    let mut input = input.clone();
+    if tool == "Bash" {
+        if let Some(fields) = input.as_object_mut() {
+            fields.remove("description");
+        }
+    }
+    input
 }
 
 /// The grant a late Allow makes for a card with no tool call behind it (a
@@ -97,9 +114,10 @@ fn take_grant(agent_id: &str, tool: &str, input: &Value) -> bool {
     let mut grants = GRANTS.lock().unwrap_or_else(|e| e.into_inner());
     let now = SystemTime::now();
     grants.retain(|(.., at)| late_grant_live(*at, now));
+    let input = what_runs(tool, input);
     match grants
         .iter()
-        .position(|(a, t, i, _)| a == agent_id && t == tool && i == input)
+        .position(|(a, t, i, _)| a == agent_id && t == tool && *i == input)
     {
         Some(index) => {
             grants.remove(index);
@@ -5036,6 +5054,44 @@ mod tests {
         assert!(take_grant("agent-a", "Bash", &input));
         // Once.
         assert!(!take_grant("agent-a", "Bash", &input));
+    }
+
+    #[test]
+    fn a_late_allow_matches_the_command_however_the_retry_labels_it() {
+        let asked = json!({
+            "command": "gh pr create --fill",
+            "description": "Open the approved PR",
+            "timeout": 60000
+        });
+        grant_once("agent-label", "Bash", &asked);
+        // Another command, or the same one run differently, isn't covered.
+        assert!(!take_grant(
+            "agent-label",
+            "Bash",
+            &json!({ "command": "gh pr merge", "description": "Open the approved PR", "timeout": 60000 })
+        ));
+        assert!(!take_grant(
+            "agent-label",
+            "Bash",
+            &json!({ "command": "gh pr create --fill", "description": "Open the approved PR", "run_in_background": true, "timeout": 60000 })
+        ));
+        // The same command with its label reworded goes through, once.
+        let retried = json!({
+            "command": "gh pr create --fill",
+            "description": "Create the pull request",
+            "timeout": 60000
+        });
+        assert!(take_grant("agent-label", "Bash", &retried));
+        assert!(!take_grant("agent-label", "Bash", &retried));
+        // Only Bash's label is set aside: another tool's fields all count.
+        let other = json!({ "name": "x", "description": "a" });
+        grant_once("agent-label", "mcp__app__thing", &other);
+        assert!(!take_grant(
+            "agent-label",
+            "mcp__app__thing",
+            &json!({ "name": "x", "description": "b" })
+        ));
+        assert!(take_grant("agent-label", "mcp__app__thing", &other));
     }
 
     #[test]

@@ -2166,7 +2166,11 @@ waits on that card, never a second one. A **late Allow** (`mcp::answer_late`,
 through the one-answer gate like any answer) grants exactly what the card
 showed, once: the tool call with the same input, or for a card with no tool
 call behind it (a push) the same ask by its key (`mcp::grant_card_once`), so a
-push whose commits changed since is a new card. It leaves the line "Allowed
+push whose commits changed since is a new card. "The same input" leaves out
+the one field that doesn't run, Claude Code's `description` beside a Bash
+command (`mcp::what_runs`): observed (2026-11-25 to 12-16), 79 of 204 late
+Allows on "Run a command" ended in a second card for the very same command,
+because the retry reworded that label, so the user was asked twice. It leaves the line "Allowed
 after it had stopped waiting · <title>. Picking it back up." and queues a turn
 telling the agent the user allowed exactly that and nothing else. A late Deny
 just records the No. **Stop** withdraws an agent's open cards as "Expired —
@@ -2198,7 +2202,8 @@ The card itself stays in the agent's chat (and the bell, and the phone).
 So approvals are asynchronous. `approve` waits 240s. If you haven't answered,
 it tells the agent "the user may be away: stop, say what you need, you'll be
 woken if they allow it", and **the card stays live**. A late **Allow** grants
-that exact tool call once (same tool, same input) and queues a turn telling the
+that exact tool call once (same tool, same input; a Bash command's
+reworded `description` doesn't count) and queues a turn telling the
 agent to carry on; its retry goes through without a second card. **Deny** is
 one click and just records the answer. **Deny with a note…**, in the card's
 … menu (as on the phone), declines and hands the
