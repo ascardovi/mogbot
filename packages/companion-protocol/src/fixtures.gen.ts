@@ -2584,15 +2584,122 @@ export const agentsSend = {
     }
   ]
 } satisfies Result<'agents.send'>;
-export const roomsList = [] satisfies Result<'rooms.list'>;
+export const roomsList = [
+  {
+    "createdAt": 1762280000000,
+    "id": "r1",
+    "lastActivityAt": 1762290004000,
+    "members": [
+      "a1",
+      "a2"
+    ],
+    "muted": false,
+    "name": "Month end",
+    "preview": "Ops: Filed.",
+    "turnCap": 8,
+    "turnsUsed": 2,
+    "unread": 1,
+    "waiting": [
+      "a2"
+    ]
+  }
+] satisfies Result<'rooms.list'>;
 export const roomsMessages = {
   "asOf": {
     "epoch": "epoch-test",
     "seq": 1
   },
-  "messages": [],
+  "messages": [
+    {
+      "agentId": "",
+      "id": "rm1",
+      "kind": "user",
+      "mentions": [
+        {
+          "id": "a1",
+          "name": "Finance"
+        },
+        {
+          "id": "a2",
+          "name": "Ops"
+        }
+      ],
+      "room": "r1",
+      "text": "@everyone where are we on month end?",
+      "ts": 1762290001000
+    },
+    {
+      "agentId": "a1",
+      "id": "rm2",
+      "kind": "agent",
+      "room": "r1",
+      "text": "Invoices are reconciled. @Ops can you file them?",
+      "ts": 1762290002000
+    },
+    {
+      "agentId": "a2",
+      "approval": {
+        "detail": "npm run file",
+        "requestId": "rq1",
+        "status": "pending",
+        "title": "Run a command"
+      },
+      "id": "rm3",
+      "kind": "approval",
+      "room": "r1",
+      "text": "",
+      "ts": 1762290003000
+    },
+    {
+      "agentId": "a2",
+      "id": "rm4",
+      "kind": "agent",
+      "room": "r1",
+      "text": "Filed.",
+      "ts": 1762290004000
+    },
+    {
+      "agentId": "",
+      "id": "rm5",
+      "kind": "note",
+      "room": "r1",
+      "text": "8 replies for one message, so nobody else was asked. Mention someone to carry on.",
+      "ts": 1762290005000
+    }
+  ],
   "more": false
 } satisfies Result<'rooms.messages'>;
+export const roomsSend = {
+  "asked": [
+    {
+      "id": "a1",
+      "name": "Finance"
+    },
+    {
+      "id": "a2",
+      "name": "Ops"
+    }
+  ],
+  "message": {
+    "agentId": "",
+    "clientId": "rc_fixture",
+    "id": "ru1",
+    "kind": "user",
+    "mentions": [
+      {
+        "id": "a1",
+        "name": "Finance"
+      },
+      {
+        "id": "a2",
+        "name": "Ops"
+      }
+    ],
+    "room": "r1",
+    "text": "Status?",
+    "ts": 1762290006000
+  }
+} satisfies Result<'rooms.send'>;
 export const roomsFocus = null satisfies Result<'rooms.focus'>;
 export const agentsStop = false satisfies Result<'agents.stop'>;
 export const agentsAnswerApproval = null satisfies Result<'agents.answerApproval'>;
@@ -4893,6 +5000,7 @@ export const frames = [
       "results.revise",
       "messages.reply",
       "routines.when",
+      "rooms",
       "logins",
       "logins.phone",
       "agents.looks",
@@ -5739,7 +5847,26 @@ export const frames = [
     "seq": 4,
     "event": {
       "type": "rooms.changed",
-      "rooms": []
+      "rooms": [
+        {
+          "createdAt": 1762280000000,
+          "id": "r1",
+          "lastActivityAt": 1762290004000,
+          "members": [
+            "a1",
+            "a2"
+          ],
+          "muted": false,
+          "name": "Month end",
+          "preview": "Ops: Filed.",
+          "turnCap": 8,
+          "turnsUsed": 2,
+          "unread": 1,
+          "waiting": [
+            "a2"
+          ]
+        }
+      ]
     }
   },
   {

@@ -91,6 +91,47 @@ pub(super) fn pause_queue(agent_id: &str) -> (bool, Vec<Inbound>) {
     (stopped, refused)
 }
 
+/// Stop only what this agent was doing for a room: what was asked of it
+/// there and hasn't started is dropped (whoever asked is told), and a turn
+/// answering there is stopped. Anything said to it elsewhere stays queued.
+pub fn stop_in_room(app: &AppHandle, agent_id: &str, room_id: &str) -> bool {
+    let (stopped, dropped) = stop_in_room_queue(agent_id, room_id);
+    let any = stopped || !dropped.is_empty();
+    tell_dropped(app, agent_id, dropped, Dropped::Stopped);
+    any
+}
+
+/// [`stop_in_room`]'s part under the lock: whether a turn there was told to
+/// stop, and the asks there it dropped (queued or held).
+pub(super) fn stop_in_room_queue(agent_id: &str, room_id: &str) -> (bool, Vec<Inbound>) {
+    let conversation = rooms::conversation_id(room_id);
+    let here = |m: &Inbound| m.conversation.as_deref() == Some(conversation.as_str());
+    let mut dropped = super::paused::take_where(agent_id, here);
+    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(runtime) = runtimes.get_mut(agent_id) else {
+        return (false, dropped);
+    };
+    let (gone, kept): (VecDeque<Inbound>, VecDeque<Inbound>) = std::mem::take(&mut runtime.queue)
+        .into_iter()
+        .partition(here);
+    runtime.queue = kept;
+    if !gone.is_empty() {
+        save_inbox(agent_id, &runtime.queue);
+    }
+    dropped.extend(gone);
+    let answering = runtime.running && runtime.conversation.as_deref() == Some(&conversation);
+    let stopped = match (answering, &runtime.cancel) {
+        (true, Some(cancel)) => {
+            update_mark(agent_id, |m| m.stopped = true);
+            runtime.interrupt = false;
+            cancel.notify_one();
+            true
+        }
+        _ => false,
+    };
+    (stopped, dropped)
+}
+
 /// [`stop`] for an agent about to be deleted: from now on nothing more is
 /// queued for it (`admit` refuses), so no turn starts while the delete waits
 /// for the dying one. [`undelete`] if the delete then fails.
@@ -170,6 +211,20 @@ pub(super) enum Dropped {
 }
 
 pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound>, why: Dropped) {
+    // A room that asked hears it won't be answered, once per room.
+    let mut asked_in: Vec<&str> = dropped
+        .iter()
+        .filter_map(|m| m.room.as_ref().map(|r| r.room_id.as_str()))
+        .collect();
+    asked_in.dedup();
+    for room in asked_in {
+        let line = match why {
+            Dropped::Stopped => "was stopped before answering.",
+            Dropped::Deleting => "is being deleted, so it won't answer.",
+            Dropped::Failed => "couldn't start on this: something went wrong running it.",
+        };
+        rooms::dropped(app, agent_id, room, line);
+    }
     let (askers, tickets) = dropped_debts(&dropped);
     if !tickets.is_empty() {
         // A failure settles as the turn's error line says (retried or reported).
@@ -440,7 +495,17 @@ pub(super) fn take_interrupt(agent_id: &str) -> bool {
     }
     let activity = runtime.status.as_ref().and_then(|s| s.activity.clone());
     let was = runtime.prompt.as_deref().unwrap_or("");
-    runtime.interrupted = Some(prompts::interrupted(was, activity.as_deref()));
+    // A room turn's prompt is what it was asked there, quoted under the
+    // app's headers (`rooms::asks`): its note never says the user sent it.
+    let in_room = runtime
+        .conversation
+        .as_deref()
+        .and_then(rooms::of_conversation)
+        .is_some();
+    runtime.interrupted = Some(match in_room {
+        true => prompts::interrupted_in_room(was, activity.as_deref()),
+        false => prompts::interrupted(was, activity.as_deref()),
+    });
     runtime.interrupted_in = place_of(runtime.conversation.as_deref());
     true
 }

@@ -619,7 +619,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
         "slack_settings" => Some("The Slack trigger was removed: agents no longer listen in Slack, so there is nothing to change. Tell the user in one line."),
         "set_end_of_day" => Some("The end-of-day check-in was removed: there is nothing to set. Tell the user in one line."),
         "create_room" | "add_to_room" | "remove_from_room" => {
-            Some("Rooms were removed: message the teammate directly with message_agent")
+            Some("Agents don't make rooms: the user makes one from the sidebar (New room). Ask a teammate directly with message_agent")
         }
         "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
         "forecast_usage" | "add_spare_work" | "finish_spare_work" | "set_usage_mode" | "run_routine_now" => Some("Usage modes, forecasts and the list of ideas for leftover usage were removed: agents just run, and switch accounts when one runs out. usage_overview still shows each account's limits. Tell the user in one line."),
@@ -1613,6 +1613,13 @@ async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> 
     let Some(hop) = runner::next_hop(&caller.id) else {
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");
     };
+    // From a turn in a room, to another member: answered in the room, and
+    // one of the round's turns (`rooms::call_into`).
+    let room = match super::rooms::call_into(caller, &target.id, hop) {
+        Some(Err(why)) => return error(why),
+        Some(Ok(room)) => Some(room),
+        None => None,
+    };
     // "The user approved" with nothing of theirs behind it, or a send after
     // a draft it promised to show them first (`approval_claim`).
     if let Some(why) = super::approval_claim::check(&caller.id, body, store::now_ms()) {
@@ -1636,7 +1643,11 @@ async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> 
     let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body);
     sent.peer = Some(peer(&target));
     let _ = runner::record(app, sent);
-    let _ = runner::record(app, received_line(caller, &target, body, false));
+    let mut received = received_line(caller, &target, body, false);
+    if let Some(room) = &room {
+        received.conversation = Some(super::rooms::conversation_id(&room.room_id));
+    }
+    let _ = runner::record(app, received);
     // Sent from a turn answering outside text: the taint goes with it, so
     // the recipient can't be talked into what the sender couldn't do.
     let outside = runner::from_outside(&caller.id);
@@ -1657,6 +1668,7 @@ async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> 
         hop,
         outside,
         cap,
+        room,
     );
     // While it waits, its turn slot is the teammate's to use.
     let lent = runner::lend_slot();
@@ -3142,6 +3154,10 @@ async fn ask_inner(
     let plain = summary
         .clone()
         .or_else(|| call.and_then(|(tool, input)| super::admin::summary_for(tool, input, None)));
+    let plain = match (plain, call) {
+        (Some(p), Some(("Bash", _))) => Some(command_said(&title, &p)),
+        (p, _) => p,
+    };
     let existing = open_card_id_for(&caller.id, &key).or_else(|| {
         plain
             .as_deref()
@@ -3275,8 +3291,22 @@ pub(super) fn open_card_saying(agent_id: &str, summary: &str) -> Option<String> 
         .unwrap_or_default()
         .into_iter()
         .filter(|a| a.plan.is_none() && a.secret.is_none() && a.login.is_none())
-        .find(|a| a.summary.as_deref().map(str::trim) == Some(summary))
+        .find(|a| {
+            let line = a.summary.as_deref().unwrap_or_default();
+            let said = match a.tool.as_deref() {
+                Some("Bash") => command_said(&a.title, line),
+                _ => line.to_string(),
+            };
+            said.trim() == summary
+        })
         .map(|a| a.request_id)
+}
+
+/// A command card's words for [`open_card_saying`]: its line is only why it
+/// asks ("Runs on this Mac."), shared by unrelated commands, so the step's
+/// own title goes with it.
+fn command_said(title: &str, line: &str) -> String {
+    format!("{} — {}", title.trim(), line.trim())
 }
 
 /// The answer already written on a card, if it's no longer pending.
@@ -3442,7 +3472,10 @@ pub(crate) fn new_card(
             spends,
             call.is_some(),
         ),
-        risk_note: call.and_then(|(tool, input)| super::risk_note::of(tool, input)),
+        // A command's reason is its line already (`admin::summary_for`).
+        risk_note: call
+            .filter(|(tool, _)| *tool != "Bash")
+            .and_then(|(tool, input)| super::risk_note::of(tool, input)),
         always_refused: spends,
         always,
         always_allowed: false,
@@ -3659,7 +3692,8 @@ pub fn describe_request(tool: &str, input: &Value) -> (String, String) {
             .to_string()
     };
     match tool {
-        "Bash" => ("Run a command".into(), field("command")),
+        // The step in the agent's own words, never "Run a command" (`admin::command_title`).
+        "Bash" => (super::admin::command_title(input), field("command")),
         "Write" => ("Create a file".into(), field("file_path")),
         "Edit" | "MultiEdit" => ("Edit a file".into(), field("file_path")),
         "Read" => ("Read a file outside its folders".into(), field("file_path")),
@@ -5328,11 +5362,27 @@ mod tests {
     }
 
     #[test]
-    fn commands_are_described_by_the_command_itself() {
-        let (title, detail) =
-            describe_request("Bash", &json!({ "command": "git push origin main" }));
-        assert_eq!(title, "Run a command");
-        assert_eq!(detail, "git push origin main");
+    fn commands_are_titled_by_what_they_are_for() {
+        // The agent's own description, in sentence case.
+        let input = json!({ "command": "grep '^SANITY_API_TOKEN=' .env", "description": "check the token." });
+        let (title, detail) = describe_request("Bash", &input);
+        assert_eq!(title, "Check the token");
+        assert_eq!(detail, "grep '^SANITY_API_TOKEN=' .env");
+        assert_eq!(
+            crate::agents::admin::summary_for("Bash", &input, None).as_deref(),
+            Some("Reads a saved login.")
+        );
+        // No description: why it asks, never a regex fragment.
+        let (title, _) = describe_request("Bash", &json!({ "command": "git push origin main" }));
+        assert_eq!(title, "Publishes to main, which others can see");
+        assert_eq!(
+            crate::agents::admin::summary_for(
+                "Bash",
+                &json!({ "command": "git push origin main" }),
+                None
+            ),
+            None
+        );
     }
 
     #[test]

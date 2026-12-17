@@ -8,9 +8,8 @@ pub(super) fn take_inbox(agent_id: &str) -> Vec<Inbound> {
     };
     // Damaged, it's set aside and the Chief told, rather than the messages
     // waiting in it vanishing with nothing said.
-    let mut queued: Vec<Inbound> =
+    let queued: Vec<Inbound> =
         super::survive::read_kept(&path, "Messages waiting for an agent").unwrap_or_default();
-    super::inbox::drop_room_asks(agent_id, &mut queued);
     let _ = std::fs::remove_file(path);
     queued
 }
@@ -405,8 +404,8 @@ pub(super) fn recovery_line(
 }
 
 /// Whether a cut-off turn is picked up by itself. Never when the user
-/// stopped it or was driving it by hand, never one an older build ran in a
-/// room (Rooms were removed), never twice, and never without its conversation
+/// stopped it or was driving it by hand, never one answering in a room (its
+/// asks are quoted fresh each turn), never twice, and never without its conversation
 /// on disk: a blank session would see only the chat and could redo the work.
 pub(super) fn pickup_after(
     mark: &TurnMark,

@@ -13,6 +13,7 @@
 
 import { useCallback, useState, type KeyboardEvent, type RefObject } from 'react';
 import { AgentKey } from './AgentKey';
+import { EVERYONE_ID } from '../../lib/agentRooms';
 import {
   agentColorway,
   mentionAt,
@@ -123,8 +124,16 @@ function MentionMenu({ candidates, active, onHover, onPick }: MentionMenuProps) 
           onMouseEnter={() => onHover(i)}
           onClick={() => onPick(agent)}
         >
-          <AgentKey id={agent.id} name={agent.name} color={agent.color} size="sm" />
-          <span className="agent-mention-menu__name">{agent.name}</span>
+          {agent.id === EVERYONE_ID ? (
+            // A room's @everyone is the whole room, not an agent: a neutral
+            // key with the people legend, never someone's.
+            <AgentKey name="Everyone" colorway="putty" icon="people" size="sm" />
+          ) : (
+            <AgentKey id={agent.id} name={agent.name} color={agent.color} size="sm" />
+          )}
+          <span className="agent-mention-menu__name">
+            {agent.id === EVERYONE_ID ? 'Everyone' : agent.name}
+          </span>
           {agent.role && <span className="agent-mention-menu__role">{agent.role}</span>}
         </button>
       ))}
@@ -163,7 +172,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 
 /**
  * Tints an agent's @mentions of the people in `members` inside rendered
- * prose: an @ that starts a
+ * prose, by the backend's rule (`rooms::mentioned_in`): an @ that starts a
  * word, then a whole member name (longest first, any case), never inside an
  * email address, a link or code. Only text nodes change; markup the
  * sanitizer produced is left as it is. Returns how many it tinted.

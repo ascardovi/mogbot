@@ -34,7 +34,7 @@
 //! - [`task`]: a copy of the project (a git worktree) per task, kept or discarded
 //! - [`procs`]: a turn's whole process tree, so Stop and quit leave nothing running
 //! - [`prompts`]: voice and role
-//! - [`rooms`]: removed; where old room threads are kept
+//! - [`rooms`]: one thread with 2–6 agents, a thin layer on the runner
 //! - [`search`]: find a message across every conversation
 //! - [`secrets`]: credentials an agent asked for, kept in the Keychain, never shown to it
 //! - [`mac_apps`]: this Mac's Calendar, Reminders, Contacts, Notes and Messages as tools, one Allow per app

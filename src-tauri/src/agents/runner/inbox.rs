@@ -252,19 +252,50 @@ pub fn enqueue_from_outside_in(
     );
 }
 
-/// Room asks an older build left queued or held (Rooms were removed, 17
-/// Dec 2026): dropped with one log line, never run, so nothing meant for a
-/// room's thread lands in the agent's own chat.
-pub(super) fn drop_room_asks(agent_id: &str, queued: &mut Vec<Inbound>) {
-    let before = queued.len();
-    queued.retain(|m| m.room.is_none());
-    if queued.len() < before {
-        tracing::info!(
-            agent = agent_id,
-            dropped = before - queued.len(),
-            "[Agents] Dropped room asks an older build queued: Rooms were removed"
-        );
+/// Queue a turn for a member of a room: asked there by the user, or brought
+/// in by another member's @mention (`agents::rooms`), in the member's own
+/// conversation for that room. `outside`: the reply that brought it in
+/// answered text from outside, and the taint goes with it; `cap`: that
+/// member's level, which this turn won't exceed.
+pub fn enqueue_room(
+    app: &AppHandle,
+    agent_id: &str,
+    text: String,
+    room: super::rooms::RoomRef,
+    outside: bool,
+    cap: Option<super::independence::Level>,
+) {
+    push(app, agent_id, room_inbound(text, room, outside, cap));
+}
+
+/// What [`enqueue_room`] queues.
+pub(super) fn room_inbound(
+    text: String,
+    room: super::rooms::RoomRef,
+    outside: bool,
+    cap: Option<super::independence::Level>,
+) -> Inbound {
+    let mut inbound = user_inbound("", text, None);
+    inbound.id = store::new_id();
+    inbound.conversation = Some(super::rooms::conversation_id(&room.room_id));
+    inbound.room = Some(room);
+    inbound.outside = outside;
+    inbound.cap = cap;
+    inbound
+}
+
+/// Whether the agent was asked in a room's `conversation` and hasn't
+/// started on it (busy elsewhere, waiting for a slot, or held while paused).
+pub fn queued_for_room(agent_id: &str, conversation: &str) -> bool {
+    let here = |m: &Inbound| m.conversation.as_deref() == Some(conversation);
+    if super::paused::held_any(agent_id, here) {
+        return true;
     }
+    let runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    runtimes.get(agent_id).is_some_and(|r| {
+        let answering = r.running && !r.queued && r.conversation.as_deref() == Some(conversation);
+        r.queue.iter().any(here) && !answering
+    })
 }
 
 /// Whether the agent's turn in progress answers text from outside (a
@@ -603,12 +634,18 @@ pub fn enqueue_call(
     hop: u8,
     outside: bool,
     cap: super::independence::Level,
+    room: Option<super::rooms::RoomRef>,
 ) {
     super::conversations::note_asked(&sender.id, agent_id);
     let mut inbound = agent_inbound(text, sender, hop, false, outside);
     inbound.id = call.to_string();
     inbound.call = Some(call.to_string());
     inbound.cap = Some(cap);
+    // Asked by a member in a room: answered there (`rooms::call_into`).
+    if let Some(room) = room {
+        inbound.conversation = Some(super::rooms::conversation_id(&room.room_id));
+        inbound.room = Some(room);
+    }
     push(app, agent_id, inbound);
 }
 
@@ -758,6 +795,13 @@ pub(super) fn load_conversation(app: &AppHandle, agent_id: &str, to: &str) {
         tracing::info!(agent = %agent_id, conversation = %to, "[Agents] loaded a conversation for its turn");
         let _ = app.emit(EVENT_REGISTRY, ());
     }
+}
+
+/// After a turn in a room: the agent's session goes back to the
+/// conversation the user is in, so what the app says to it between turns
+/// lands in its own chat, not the room's (`rooms::left`).
+pub fn back_to_own_conversation(app: &AppHandle, agent_id: &str) {
+    load_conversation(app, agent_id, &super::conversations::current(agent_id));
 }
 
 pub(super) fn start_worker(app: &AppHandle, agent_id: &str) {

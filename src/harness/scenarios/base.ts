@@ -409,8 +409,6 @@ export const baseCommands: CommandMap = {
   agents_quota: [],
   // ⌘K "Open logs": Finder opens the folder; the app says so in a toast.
   agents_open_logs: '/Users/sam/Library/Logs/Mogbot',
-  agents_rooms_kept: null,
-  agents_open_rooms_kept: null,
   // Usage wallets (agents::wallet::AccountView): only this Mac's own sign-ins,
   // unnamed, so each is shown as who it is signed in as (or as this Mac's
   // own when its engine doesn't record who).
@@ -641,6 +639,8 @@ export const baseCommands: CommandMap = {
     permissions: { screenRecording: true, accessibility: false },
   },
   // Rooms: none until someone makes one (`./agentsRooms`).
+  agents_rooms: [],
+  agents_room_focus: null,
   agents_mark_unread: null,
   // From import::import_prompt in src-tauri/src/agents/import.rs, for a Chief called Chief of Staff.
   agents_import_prompt:

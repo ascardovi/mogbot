@@ -22,6 +22,7 @@ import {
   relativeLuminance,
 } from './accent';
 import { AGENT_COLORS } from './agents';
+import { COLORWAYS as KEY_COLORWAYS } from '../../packages/companion-protocol/src/agentKeys';
 
 const AGENT_COLORS_FOR_TESTS = [...AGENT_COLORS];
 import { terminalTheme } from '../components/terminal/terminalTheme';
@@ -497,6 +498,64 @@ describe('scrims', () => {
     const modal = alphaOf(semanticLight.get('--scrim-modal'));
     expect(modal).toBeGreaterThan(alphaOf(semanticLight.get('--overlay-80')));
     expect(modal).toBeLessThanOrEqual(0.32);
+  });
+});
+
+describe('a speaker’s name in its agent’s colour', () => {
+  // `.agent-room__speaker-name`: the tint mixed toward the text colour. The
+  // share is read from the stylesheet, so the test holds what is drawn.
+  const rooms = readFileSync(resolve('src/styles/features/agents-rooms.css'), 'utf8');
+  const agents = readFileSync(resolve('src/styles/features/agents.css'), 'utf8');
+  const share = (theme: 'dark' | 'light') => {
+    const name = theme === 'light' ? '--agents-name-tint-light' : '--agents-name-tint';
+    const m = new RegExp(`${name}:\\s*(\\d+)%`).exec(rooms);
+    if (!m) throw new Error(`${name} is not set in agents-rooms.css`);
+    return Number(m[1]) / 100;
+  };
+  const tintOf = (key: string, theme: 'dark' | 'light') => {
+    const light = /:root\[data-theme='light'\]\s*\{([^}]*)\}/.exec(agents)?.[1] ?? '';
+    const own =
+      theme === 'light'
+        ? new RegExp(`--agents-tint-${key}:\\s*(#[0-9a-f]{6})`, 'i').exec(light)
+        : null;
+    const base = new RegExp(`--agents-tint-${key}:\\s*(#[0-9a-f]{6})`, 'i').exec(agents);
+    return (own?.[1] ?? base![1]).toLowerCase();
+  };
+
+  it.each(['dark', 'light'] as const)('clears AA on the app and a panel (%s)', (theme) => {
+    const text = resolveHex('--text-primary', theme);
+    for (const key of [...AGENT_COLORS]) {
+      const ink = mixHex(tintOf(key, theme), text, 1 - share(theme));
+      for (const bg of ['--surface-app', '--surface-panel']) {
+        const r = contrastRatio(parseHex(ink)!, parseHex(resolveHex(bg, theme))!);
+        expect([key, bg, r >= AA_TEXT]).toEqual([key, bg, true]);
+      }
+    }
+  });
+
+  // A name or @mention takes its key's colourway (`--agents-ink-*`) wherever
+  // the colourway is known; each must clear AA the same way.
+  const inkOf = (id: string, theme: 'dark' | 'light') => {
+    const light = /:root\[data-theme='light'\]\s*\{([^}]*)\}/.exec(agents)?.[1] ?? '';
+    const re = new RegExp(`--agents-ink-${id}:\\s*(#[0-9a-f]{6})`, 'i');
+    const own = theme === 'light' ? re.exec(light) : null;
+    const base = re.exec(agents);
+    expect(base, `--agents-ink-${id}`).toBeTruthy();
+    return (own?.[1] ?? base![1]).toLowerCase();
+  };
+
+  it.each(['dark', 'light'] as const)('every colourway clears AA too (%s)', (theme) => {
+    const text = resolveHex('--text-primary', theme);
+    for (const { id } of KEY_COLORWAYS) {
+      expect(agents).toContain(
+        `[data-colorway='${id}'] {\n  --agents-tint: var(--agents-ink-${id});`
+      );
+      const ink = mixHex(inkOf(id, theme), text, 1 - share(theme));
+      for (const bg of ['--surface-app', '--surface-panel']) {
+        const r = contrastRatio(parseHex(ink)!, parseHex(resolveHex(bg, theme))!);
+        expect([id, bg, r >= AA_TEXT]).toEqual([id, bg, true]);
+      }
+    }
   });
 });
 

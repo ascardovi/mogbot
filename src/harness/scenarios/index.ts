@@ -32,6 +32,7 @@ import { agentsCatchUpScenarios } from './agentsCatchUp';
 import { agentsBigChatScenarios } from './agentsBigChat';
 import { agentsBriefBlocksScenarios } from './agentsBriefBlocks';
 import { agentsPreviewScenarios } from './agentsPreview';
+import { agentsRoomsScenarios } from './agentsRooms';
 import { agentsStackScenarios } from './agentsStack';
 import { agentsFirstWinScenarios } from './agentsFirstWin';
 import { agentsGuideScenarios } from './agentsGuide';
@@ -115,6 +116,7 @@ export const scenarios: Scenario[] = [
   ...agentsBigChatScenarios,
   ...agentsBriefBlocksScenarios,
   ...agentsPreviewScenarios,
+  ...agentsRoomsScenarios,
   ...agentsStackScenarios,
   ...agentsFirstWinScenarios,
   ...agentsGuideScenarios,

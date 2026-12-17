@@ -14,6 +14,11 @@
  * session is already live in the store; for the rest this reads the last
  * few lines, again whenever that agent's row changes. Nothing is inferred.
  *
+ * Rooms: a card or reply said in a room says which room ("in Pricing
+ * launch"), is answered here like any other, and its row opens the room. A
+ * card waiting in a room is also read from the room's own thread, so it is
+ * here even when the agent's own recent lines don't reach it.
+ *
  * @module components/agents/AgentsTeamView
  */
 
@@ -63,6 +68,7 @@ import {
   agentKeyState,
 } from '../../lib/agents';
 import { refreshAgents, upsertMessage, useAgentsSelector } from '../../lib/agentsStore';
+import { getRoomMessages, roomKey, type Room } from '../../lib/agentRooms';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentsStayOnNote } from './AgentsStayOn';
@@ -77,6 +83,7 @@ import {
   SETUP_TITLE,
   useResumableTeamSetup,
 } from '../../lib/teamSetup';
+import { withRoomCards } from '../../lib/catchUpDesk';
 
 /** Lines read per chat: enough for its latest reply. A chat with a card open reads a page. */
 const RECENT_LINES = 20;
@@ -122,6 +129,61 @@ export function useRecentLines(agents: Agent[], loaded: Record<string, AgentMess
     for (const [id, entry] of Object.entries(fetched)) merged[id] = entry.lines;
     return { ...merged, ...loaded };
   }, [fetched, loaded]);
+}
+
+/**
+ * Cards waiting in rooms, read from each room's own thread while one of its
+ * members is waiting on you there; refetched when that member's row changes.
+ */
+export function useRoomCards(
+  agents: Agent[],
+  rooms: Room[],
+  loaded: Record<string, AgentMessage[]>
+) {
+  const [fetched, setFetched] = useState<Record<string, { key: string; lines: AgentMessage[] }>>(
+    {}
+  );
+  const wanted = rooms
+    .map((room) => {
+      const asking = agents.filter(
+        (a) => !a.hidden && room.members.includes(a.id) && needsYou(a) && a.status.room === room.id
+      );
+      return {
+        id: room.id,
+        key: asking.map((a) => `${a.id}:${a.lastActivityAt}:${a.pendingApprovals}`).join(' '),
+        live: Boolean(loaded[roomKey(room.id)]),
+      };
+    })
+    .filter((w) => w.key);
+  const signature = wanted.map((w) => `${w.id}@${w.key}`).join(' ');
+
+  useEffect(() => {
+    let live = true;
+    for (const w of wanted) {
+      if (w.live || fetched[w.id]?.key === w.key) continue;
+      getRoomMessages(w.id, CARD_LINES)
+        .then((lines) => {
+          if (live) setFetched((current) => ({ ...current, [w.id]: { key: w.key, lines } }));
+        })
+        .catch(() => {
+          /* that room just doesn't contribute; its member's own lines still do */
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A few rooms' lines at most: cheap enough to read on every render.
+  const byAgent = new Map<string, AgentMessage[]>();
+  for (const w of wanted) {
+    const lines = loaded[roomKey(w.id)] ?? fetched[w.id]?.lines ?? [];
+    for (const m of lines) {
+      if (m.approval?.status !== 'pending' || !m.agentId) continue;
+      byAgent.set(m.agentId, [...(byAgent.get(m.agentId) ?? []), { ...m, room: w.id }]);
+    }
+  }
+  return byAgent;
 }
 
 function Section({
@@ -172,6 +234,8 @@ function Section({
 
 interface RowProps {
   agent: Agent;
+  /** Said in a room: its name, after the agent's ("in Pricing launch"). */
+  place?: string;
   line: ReactNode;
   meta?: ReactNode;
   state?: 'working' | 'waiting' | 'failed' | 'limited';
@@ -196,6 +260,7 @@ interface RowProps {
  */
 function Row({
   agent,
+  place,
   line,
   meta,
   state,
@@ -229,6 +294,7 @@ function Row({
       <span className="agents-team__text">
         <span className="agents-team__name">
           <span className="agents-team__name-text">{agent.name}</span>
+          {place && <span className="agents-team__place">in {place}</span>}
           <AgentEngineBadge engine={agent.engine} />
         </span>
         {pill && (
@@ -337,10 +403,20 @@ export function AgentsTeamView({
   onStop,
 }: AgentsTeamViewProps) {
   const agents = useAgentsSelector((s) => s.agents);
+  const rooms = useAgentsSelector((s) => s.rooms);
   const messages = useAgentsSelector((s) => s.messages);
-  /** Where a line was said: at that line when there is one, else the agent's chat. */
-  const openWhere = (agent: Agent, messageId?: string, conversation?: string) => {
-    if (messageId) onOpenMessage(agent.id, messageId, conversation);
+  const roomCards = useRoomCards(agents, rooms, messages);
+  const roomName = (id: string | undefined) =>
+    id ? rooms.find((r) => r.id === id)?.name : undefined;
+  /** Where a line was said: its room when it was said in one, else the agent's chat. */
+  const openWhere = (
+    agent: Agent,
+    room: string | undefined,
+    messageId?: string,
+    conversation?: string
+  ) => {
+    if (room && roomName(room)) onOpenAgent(roomKey(room));
+    else if (messageId) onOpenMessage(agent.id, messageId, conversation);
     else onOpenAgent(agent.id);
   };
   const { showToast } = useOptionalToast();
@@ -475,7 +551,8 @@ export function AgentsTeamView({
   );
   const chief = agents.find((a) => a.isMain);
 
-  // Needs you, with the cards just answered here still in their places.
+  // Needs you, with the cards waiting in rooms and those just answered here
+  // still in their places.
   const groups = useMemo(() => {
     const byAgent = new Map(
       team.needsYou.flatMap((g) => {
@@ -487,6 +564,7 @@ export function AgentsTeamView({
         return [[g.agent.id, { ...g, approvals }] as [string, typeof g]];
       })
     );
+    for (const g of withRoomCards([...byAgent.values()], roomCards)) byAgent.set(g.agent.id, g);
     for (const h of Object.values(held)) {
       const agent = agents.find((a) => a.id === h.agentId);
       if (!agent) continue;
@@ -497,7 +575,7 @@ export function AgentsTeamView({
       byAgent.set(agent.id, group);
     }
     return [...byAgent.values()];
-  }, [team.needsYou, held, agents, setupLogins]);
+  }, [team.needsYou, held, agents, roomCards, setupLogins]);
 
   // Rows that join a section while this view is open rise in once; what was
   // there when it opened holds still. Replies load after the view mounts, so
@@ -648,6 +726,10 @@ export function AgentsTeamView({
             {groups.map(({ agent, approvals, failure }, place) => {
               const kind = failedTurn(agent);
               const pending = approvals.some((m) => m.approval?.status === 'pending');
+              // The room the card waits in: the card's own tag, else where the turn is.
+              const room =
+                approvals.find((m) => m.approval?.status === 'pending')?.room ??
+                (needsYou(agent) ? agent.status.room : undefined);
               // The group folds with its last answered card, rather than vanish after it.
               const stays =
                 pending ||
@@ -694,6 +776,7 @@ export function AgentsTeamView({
                     <div className="agents-team__head">
                       <Row
                         agent={agent}
+                        place={roomName(room)}
                         line={line}
                         pill={pill}
                         state={
@@ -710,13 +793,13 @@ export function AgentsTeamView({
                         onOpen={() =>
                           foldable
                             ? setOpened((o) => ({ ...o, [agent.id]: !expanded }))
-                            : openWhere(agent)
+                            : openWhere(agent, room)
                         }
                       />
                       <TextButton
                         tabIndex={0}
                         className="agents-team__open"
-                        onClick={() => openWhere(agent)}
+                        onClick={() => openWhere(agent, room)}
                         aria-label={`Open ${agent.name}’s chat`}
                       >
                         Open chat
@@ -816,10 +899,11 @@ export function AgentsTeamView({
               >
                 <Row
                   agent={agent}
+                  place={roomName(agent.status.room)}
                   line={<AgentWorkingLine agent={agent} />}
                   state="working"
                   working
-                  onOpen={() => openWhere(agent)}
+                  onOpen={() => openWhere(agent, agent.status.room)}
                 />
                 {onStop && (
                   <TextButton
@@ -845,6 +929,7 @@ export function AgentsTeamView({
               <ActionColumn key={agent.id}>
                 <Row
                   agent={agent}
+                  place={roomName(reply?.room)}
                   line={
                     reply?.result?.title ??
                     (reply ? replyPreview(reply.text) : (previewText(agent.preview) ?? ''))
@@ -853,7 +938,9 @@ export function AgentsTeamView({
                   meta={reply ? formatAgo(reply.ts) : undefined}
                   arrived={reply ? isNewReply(reply.id) : false}
                   onOpen={() =>
-                    reply ? openWhere(agent, reply.id, reply.conversation) : onOpenAgent(agent.id)
+                    reply
+                      ? openWhere(agent, reply.room, reply.id, reply.conversation)
+                      : onOpenAgent(agent.id)
                   }
                 />
               </ActionColumn>

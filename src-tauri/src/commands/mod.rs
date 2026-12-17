@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod agent_bridge;
+pub mod agent_rooms;
 pub mod agents;
 pub mod agents_desk;
 pub mod agents_folders;

@@ -355,7 +355,8 @@ fn step(words: &[String], cwd: Option<&str>) -> String {
         }
         "grep" | "rg" | "ag" => {
             let place = args.get(1).copied().or(cwd).map(folder);
-            match (args.first(), place) {
+            // A pattern in a variable can't be read: not shown as one.
+            match (args.first().filter(|p| !p.contains(['$', '`'])), place) {
                 (Some(p), Some(place)) => format!("Search {place} for {}", quoted(p)),
                 (Some(p), None) => format!("Search its files for {}", quoted(p)),
                 _ => "Search its files".into(),
@@ -693,7 +694,25 @@ pub fn command_summary(command: &str) -> String {
     let mut cwd: Option<String> = None;
     let mut said = Vec::new();
     let mut names: Vec<String> = Vec::new();
-    for words in real_commands(command) {
+    let all = real_commands(command);
+    // A pattern or flag the lexer took for a program ("^TOKEN=", "-s") is
+    // never named as one; printing a line says nothing when more follows.
+    let named = |w: &[String]| {
+        w[0].chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '~' | '_'))
+            && w[0].chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '~' | '_' | '-' | '+')
+            })
+    };
+    let quiet = |w: &[String]| {
+        matches!(
+            w[0].as_str(),
+            "echo" | "printf" | "sleep" | "date" | "true" | ":"
+        )
+    };
+    let loud = all.iter().any(|w| named(w) && !quiet(w) && w[0] != "cd");
+    for words in all.into_iter().filter(|w| named(w) && !(loud && quiet(w))) {
         if words[0] == "cd" {
             cwd = words.get(1).cloned();
             continue;
@@ -772,9 +791,57 @@ fn what(tool: &str, input: &Value) -> Option<String> {
     })
 }
 
+/// A command card's title: the step in the agent's own words
+/// (`description`, which the engine gives every command), in sentence case;
+/// else why it asks; else what it does. The owner, 17 Dec: "it should be
+/// asking for permission to do things", never "Run a command".
+pub fn command_title(input: &Value) -> String {
+    let described = input
+        .get("description")
+        .and_then(Value::as_str)
+        .map(|d| d.trim().trim_end_matches('.').trim())
+        .filter(|d| !d.is_empty());
+    let title = match described {
+        Some(d) => {
+            let mut chars = d.chars();
+            chars
+                .next()
+                .map(|c| c.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+        None => match super::risk_note::of("Bash", input) {
+            Some(why) => why.trim_end_matches('.').to_string(),
+            None => what("Bash", input).unwrap_or_else(|| "Run a command".into()),
+        },
+    };
+    if title.chars().count() > 120 {
+        title.chars().take(119).collect::<String>() + "…"
+    } else {
+        title
+    }
+}
+
 /// The card's one line: what it does, and why when the agent said
-/// (`description` on a command, or the engine's own reason).
+/// (`description` on a command, or the engine's own reason). A command's
+/// title already says what it does ([`command_title`]): its line is why it
+/// asks (`risk_note`), else the engine's reason; the command itself stays
+/// under Details.
 pub fn summary_for(tool: &str, input: &Value, why: Option<&str>) -> Option<String> {
+    if tool == "Bash" {
+        let reason = super::risk_note::of(tool, input).or_else(|| {
+            why.map(str::trim)
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+        });
+        let title = command_title(input);
+        // A title that already is the reason needs no second line; nothing
+        // the classifier names (no delete, push, send, login): it runs here.
+        return match reason {
+            Some(r) if r.trim_end_matches('.') == title => None,
+            Some(r) => Some(r),
+            None => Some("Runs on this Mac.".into()),
+        };
+    }
     let what = what(tool, input)?;
     let why = why
         .map(str::to_string)

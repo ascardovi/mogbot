@@ -367,9 +367,7 @@ pub const FEATURE_ROOMS: &str = "rooms";
 /// and keeps trying through it (switching Tailscale back fixes it).
 pub const FEATURE_OTHER_ACCOUNT: &str = "refused.otherAccount";
 
-/// `welcome.features`: the `rooms.*` methods and `rooms.changed`. No
-/// longer sent since Rooms were removed (17 Dec 2026), so an app that
-/// shows rooms hides them; its `rooms.*` calls still get an answer.
+/// `welcome.features`: the `rooms.*` methods and `rooms.changed`.
 pub const MAC_FEATURE_ROOMS: &str = "rooms";
 
 /// `welcome.features`: login cards (`approval.login`) and the `agents.login*`
@@ -439,6 +437,7 @@ pub const MAC_FEATURES: &[&str] = &[
     MAC_FEATURE_REVISE_RESULTS,
     MAC_FEATURE_REPLY,
     MAC_FEATURE_WHEN_ROUTINES,
+    MAC_FEATURE_ROOMS,
     MAC_FEATURE_LOGINS,
     MAC_FEATURE_LOGINS_PHONE,
     MAC_FEATURE_LOOKS,

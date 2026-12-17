@@ -79,9 +79,6 @@ export const resumeAllRoutines = () => invoke<number>('agents_routines_resume_al
 
 /** Open the app's log folder; returns its path. */
 export const openLogs = () => invoke<string>('agents_open_logs');
-/** Where the room threads are kept since Rooms were removed; null when there are none. */
-export const roomsKept = () => invoke<string | null>('agents_rooms_kept');
-export const openRoomsKept = () => invoke<void>('agents_open_rooms_kept');
 
 /** The Routines overview's place in Agents, as What's in flight has `TEAM_ID`. */
 export const ROUTINES_ID = '__routines';

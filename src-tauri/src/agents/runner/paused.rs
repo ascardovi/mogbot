@@ -31,6 +31,13 @@ pub(super) fn fate(m: &Inbound) -> Fate {
     if m.routine {
         return Fate::Refuse;
     }
+    // A room ask another member made is typed by no one at this door.
+    if m.room
+        .as_ref()
+        .is_some_and(|r| r.asker != super::rooms::Asker::User)
+    {
+        return Fate::Hold;
+    }
     match (&m.from, m.outside) {
         (From::User | From::App, false) => Fate::Run,
         _ => Fate::Hold,
@@ -59,10 +66,6 @@ fn with_held_saved<T>(agent_id: &str, f: impl FnOnce(&mut Vec<Inbound>) -> T) ->
         path(agent_id)
             .and_then(|p| {
                 super::survive::read_kept::<Vec<Inbound>>(&p, "Messages held for a paused agent")
-            })
-            .map(|mut held| {
-                super::inbox::drop_room_asks(agent_id, &mut held);
-                held
             })
             .unwrap_or_default()
     });
@@ -196,6 +199,15 @@ pub(super) fn forget(agent_id: &str, ids: &[String]) {
 /// Everything held, taken out for good (the agent is being deleted).
 pub(super) fn take_all(agent_id: &str) -> Vec<Inbound> {
     with_held(agent_id, std::mem::take)
+}
+
+/// What is held that `f` picks, taken out (a room's Stop).
+pub(super) fn take_where(agent_id: &str, f: impl Fn(&Inbound) -> bool) -> Vec<Inbound> {
+    with_held(agent_id, |held| {
+        let (here, rest): (Vec<_>, Vec<_>) = held.drain(..).partition(|m| f(m));
+        *held = rest;
+        here
+    })
 }
 
 /// The engine read this message after the pause kept it: it is part of the

@@ -1619,6 +1619,8 @@ pub fn delete(id: &str) -> Result<Agent, CommandError> {
     // under the registry lock (`store_lock.rs`). Policy's lock is taken
     // before the registry's when it writes a fresh file, so forgetting a
     // policy under the registry lock could wait on each other for ever.
+    // It leaves its rooms; the rooms stay, with what it said in them.
+    super::rooms::forget_agent(&removed.id);
     super::secrets::forget_all(&removed);
     super::connections::forget_agent(&removed.id);
     super::policy::forget(&removed.id);
@@ -2267,6 +2269,65 @@ pub(crate) fn read_text(path: &Path) -> Result<String, CommandError> {
     }
 }
 
+/// Messages read from the end of the log backwards, oldest first, until
+/// `enough` is satisfied by what has been read or the log runs out. Opening a
+/// long chat, or paging back through it, costs what it shows, not the whole
+/// history. A torn line is skipped. Answers are not applied here.
+pub(crate) fn read_back(
+    path: &Path,
+    mut enough: impl FnMut(&[AgentMessage]) -> bool,
+) -> Result<Vec<AgentMessage>, CommandError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(super::err_io(e.to_string())),
+    };
+    let mut start = file
+        .metadata()
+        .map_err(|e| super::err_io(e.to_string()))?
+        .len();
+    let mut chunk_len: u64 = 64 * 1024;
+    // Bytes before the first newline read so far: a line cut by the chunk edge.
+    let mut carry: Vec<u8> = Vec::new();
+    let mut read: Vec<AgentMessage> = Vec::new();
+    while start > 0 {
+        let from = start.saturating_sub(chunk_len);
+        let mut buf = vec![0u8; (start - from) as usize];
+        file.seek(SeekFrom::Start(from))
+            .and_then(|_| file.read_exact(&mut buf))
+            .map_err(|e| super::err_io(e.to_string()))?;
+        buf.extend_from_slice(&carry);
+        start = from;
+        // Unless this reaches the file's start, its first line may be cut.
+        let whole_from = if start == 0 {
+            0
+        } else {
+            match buf.iter().position(|b| *b == b'\n') {
+                Some(at) => at + 1,
+                None => {
+                    carry = buf;
+                    chunk_len = chunk_len.saturating_mul(2);
+                    continue;
+                }
+            }
+        };
+        carry = buf[..whole_from].to_vec();
+        let text = String::from_utf8_lossy(&buf[whole_from..]);
+        let mut older: Vec<AgentMessage> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        older.append(&mut read);
+        read = older;
+        if enough(&read) {
+            break;
+        }
+        chunk_len = chunk_len.saturating_mul(2);
+    }
+    Ok(read)
+}
+
 /// A log's lines from its end backwards, newest first, read in growing
 /// chunks only as far back as they are asked for. Lines come back raw: the
 /// caller parses only those it keeps.
@@ -2348,7 +2409,7 @@ fn id_needle(id: &str) -> String {
     format!("\"id\":{}", serde_json::to_string(id).unwrap_or_default())
 }
 
-/// [`messages_page`]'s read, for any log of messages:
+/// [`messages_page`]'s read, for any log of messages (an agent's, a room's):
 /// the `limit` messages before `before` (from the end if absent), reaching
 /// back to `through` when that is older, at most `cap` in all. Read from the
 /// end; lines after `before` are scanned, never parsed, and only the page is.

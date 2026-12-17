@@ -1,0 +1,488 @@
+/* Rooms: a thread shared by you and two to six agents (components/agents/RoomChat.tsx).
+   The room is neutral; each agent's run of lines carries its own colour under
+   its name. Everything else is the agent chat's own surfaces. */
+
+/* ------------------------------------------------------------ badges */
+
+/* A room's members, in its header and empty state: up to three faces side by
+   side, then "+N". Never overlapped: a face cut by the next one loses its
+   second initial, and two rooms' stacks then read the same. */
+.agent-room-avatars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--spacing-3xs);
+  align-items: center;
+}
+
+.agent-room-avatars__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--spacing-lg) + var(--spacing-2xs));
+  height: calc(var(--spacing-lg) + var(--spacing-2xs));
+  padding: 0 var(--spacing-2xs);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-label);
+  color: var(--text-secondary);
+  background: var(--surface-control);
+  border-radius: var(--radius-sm);
+}
+
+/* A room's own badge in the list: its initials on an outlined neutral tile,
+   in an agent badge's footprint, so room rows line up with agent rows and a
+   room never passes for an agent (an agent's tile is filled with its colour). */
+.agent-room-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--agent-key-size-md);
+  height: var(--agent-key-size-md);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-heading);
+  line-height: 1;
+  color: var(--text-secondary);
+  border: var(--border-width-default) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  user-select: none;
+}
+
+.agent-room-mark--selected {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+/* ------------------------------------------------------------ sidebar */
+
+/* The Rooms section uses the groups' header (agents.css, .agents-list__group). */
+
+/* ------------------------------------------------------------ the room */
+
+.agent-room__title {
+  gap: var(--spacing-sm);
+}
+
+.agent-room__heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.agent-room__name {
+  overflow: hidden;
+  font-size: var(--font-size-subhead);
+  font-weight: var(--font-weight-heading);
+  line-height: var(--line-height-compact);
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-room__members {
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* One agent's run of lines: its name once, in its colour, then what it said. */
+.agent-room__speaker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-top: var(--spacing-xl);
+}
+
+.agent-room__speaker[data-continued] {
+  margin-top: var(--spacing-md);
+}
+
+/* How much of the agent's colour the name keeps; the rest is the text colour.
+   Light takes less because its tints are the dark theme's (theme.test.ts holds
+   both to AA on the app and a panel). */
+.agent-room__speaker {
+  --agents-name-tint: 70%;
+  --agents-name-tint-light: 40%;
+}
+
+.agent-room__speaker-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  color: color-mix(
+    in srgb,
+    var(--agents-tint, var(--text-secondary)) var(--agents-name-tint),
+    var(--text-primary)
+  );
+}
+
+.agent-room__speaker > .agent-note {
+  align-self: flex-start;
+  text-align: left;
+}
+
+/* Only there to find the prose whose @names it tints: no box of its own. */
+.agent-room__prose {
+  display: contents;
+}
+
+/* "Acme Site stopped before finishing its reply.": the room's own centred
+   line, with the name in its colour. */
+.agent-room__member-note .agent-mention {
+  font-weight: var(--font-weight-body);
+}
+
+/* Your line, and who it was for, against the right edge. */
+.agent-room__user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-2xs);
+  margin-top: var(--spacing-xl);
+}
+
+.agent-room__user:first-child,
+.agent-chat__messages > .agent-room__speaker:first-child {
+  margin-top: 0;
+}
+
+.agent-room__to {
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+}
+
+.agent-chat__messages > :is(.agent-note, .agent-room__speaker)[data-gap~='note-speaker'] {
+  margin-top: var(--spacing-lg);
+}
+
+/* Who's replying now, each under its own name. */
+.agent-room__working {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.agent-room__working[data-leaving] {
+  animation: agents-room-fade-out var(--transition-interaction-fast) forwards;
+}
+
+.agent-room__working[data-entering] {
+  animation: agents-room-fade-in var(--transition-interaction-fast);
+}
+
+.agent-room__working .agent-chat__row--working {
+  margin-top: 0;
+}
+
+.agent-room__waiting {
+  margin-top: var(--spacing-md);
+}
+
+.agent-room__turns {
+  margin-top: var(--spacing-sm);
+  font-size: var(--font-size-caption);
+  color: var(--text-muted);
+}
+
+@keyframes agents-room-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes agents-room-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-room__working[data-leaving],
+  .agent-room__working[data-entering] {
+    animation: none;
+  }
+}
+
+/* "Who should answer?": a card's quiet cousin, right above the composer. */
+.agent-room__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+  box-sizing: border-box;
+  margin: 0 var(--agents-column-inset) var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--surface-panel);
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.agent-room__ask-title {
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+}
+
+.agent-room__ask-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.agent-room__ask-choices .agent-key {
+  margin-right: var(--spacing-2xs);
+}
+
+.agent-room__address {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-room__empty .agent-room-avatars__more {
+  height: var(--control-height-standard);
+  min-width: var(--control-height-standard);
+  font-size: var(--font-size-body-sm);
+  border-radius: var(--radius-control);
+}
+
+/* A new room's first screen: how it works, then a first message. */
+.agent-room__how {
+  list-style: none;
+  margin: var(--spacing-md) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--spacing-md);
+  width: min(100%, 440px);
+  margin-bottom: var(--spacing-md);
+  text-align: left;
+  counter-reset: room-how;
+}
+
+.agent-room__how li {
+  counter-increment: room-how;
+  display: grid;
+  grid-template-columns: var(--control-height-compact) 1fr;
+  column-gap: var(--spacing-sm);
+  row-gap: var(--spacing-2xs);
+  line-height: 1.4;
+}
+
+.agent-room__how li::before {
+  content: counter(room-how);
+  grid-row: span 2;
+  width: var(--control-height-compact);
+  height: var(--control-height-compact);
+  border-radius: var(--radius-pill);
+  display: grid;
+  place-items: center;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-label);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--border-default);
+}
+
+.agent-room__how-title {
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+}
+
+.agent-room__how-text {
+  color: var(--text-secondary);
+  font-size: var(--font-size-body-sm);
+}
+
+.agent-room__starters {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-xs);
+  width: min(100%, 440px);
+}
+
+.agent-room__starters .button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+
+/* In an agent's own chat: what it said in a room, as one line. */
+.agent-room-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+}
+
+.agent-room-fold__icon {
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------ editor */
+
+.agent-room-editor__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg) var(--spacing-xl) var(--spacing-xl);
+}
+
+.agent-room-editor__lead {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-body-sm);
+  line-height: var(--line-height-help);
+  color: var(--text-secondary);
+}
+
+.agent-room-editor__label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: var(--spacing-sm);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+}
+
+.agent-room-editor__count {
+  font-weight: var(--font-weight-body);
+  color: var(--text-muted);
+}
+
+.agent-room-editor__members {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--control-height-standard) * 7);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.agent-room-editor__members li + li {
+  border-top: var(--border-width-default) solid var(--border-subtle);
+}
+
+.agent-room-editor__member {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: var(--control-height-standard);
+  padding: var(--spacing-xs) var(--spacing-md);
+  cursor: pointer;
+}
+
+.agent-room-editor__member:hover {
+  background: var(--tint-subtle);
+}
+
+/* The room is full: the others stay listed, quieter, and can't be picked. */
+.agent-room-editor__member[data-closed] {
+  cursor: default;
+  opacity: var(--text-field-disabled-opacity);
+}
+
+.agent-room-editor__member[data-closed]:hover {
+  background: none;
+}
+
+.agent-room-editor__member-name {
+  flex: 0 0 auto;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-primary);
+}
+
+.agent-room-editor__member-role {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-room-editor__leads {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.agent-room-editor__lead-select {
+  align-self: flex-start;
+  min-width: calc(var(--control-height-standard) * 7);
+}
+
+.agent-room-editor__error {
+  margin: 0;
+  font-size: var(--font-size-body-sm);
+  color: var(--accent-error);
+}
+
+/* Under its name, a member's working line starts on the prose's edge: the
+   name's key cap is the one that moves, so the line doesn't repeat it. */
+.agent-room__working .agent-working__lead {
+  display: none;
+}
+
+.agent-room__working .agent-working__under {
+  padding-left: 0;
+}
+
+/* The first working row keeps the thread's rhythm: a speaker's gap, no more. */
+.agent-room__working > .agent-room__speaker:first-child {
+  margin-top: var(--spacing-xl);
+}
+
+/* One set of dots per member: the working line's ⋯ (its session, take over)
+   belongs to that agent's own chat, and beside the typing dots it read as a
+   second set. */
+.agent-room__working .agent-working__more {
+  display: none;
+}
+
+.agent-room__working .agent-room__turns {
+  align-self: center;
+}
+
+.modal-frame-content.agent-room-editor {
+  width: min(480px, 90vw);
+}
+
+/* ------------------------------------------------------------ elsewhere */
+
+/* What's in flight: "in Pricing launch" after the name, when it was said in
+   a room. Quiet; the row opens the room. */
+.agents-team__place {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-body);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The working rows' first speaker carries the thread's gap; the group adds none. */
+.agent-chat__messages > .agent-room__working {
+  margin-top: 0;
+}
+
+:root[data-theme='light'] .agent-room__speaker-name {
+  color: color-mix(
+    in srgb,
+    var(--agents-tint, var(--text-secondary)) var(--agents-name-tint-light),
+    var(--text-primary)
+  );
+}

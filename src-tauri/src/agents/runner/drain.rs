@@ -15,6 +15,17 @@ pub(super) struct Batch {
     pub(super) user_said: String,
     /// The conversation it answers in, when its messages said.
     pub(super) conversation: Option<String>,
+    /// Asked in a room: its prompt is the room's, written as the turn starts
+    /// (`rooms::prompt`), from who asked and what they said.
+    pub(super) room: Option<(super::rooms::RoomRef, Vec<(super::rooms::Asker, String)>)>,
+}
+
+/// Said by the user themselves: not a room ask another member made.
+fn users_own(m: &Inbound) -> bool {
+    matches!(m.from, From::User)
+        && m.room
+            .as_ref()
+            .is_none_or(|r| r.asker == super::rooms::Asker::User)
 }
 
 /// Take everything queued as the next turn, or `None` when the queue was
@@ -107,7 +118,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.turn_mixed |= !routine;
     // The user's own words in it: carried over from an interrupted turn.
     let users = batch.iter().any(|m| {
-        matches!(m.from, From::User)
+        users_own(m)
             && (m.ticket.is_none() || m.ticket.as_deref().is_some_and(approved_ticket))
             && (!m.routine || m.ticket.as_deref().is_some_and(approved_ticket))
             && !m.outside
@@ -116,13 +127,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.user_asked = users || (runtime.interrupted.is_some() && runtime.user_asked);
     let mut words: Vec<String> = batch
         .iter()
-        .filter(|m| {
-            matches!(m.from, From::User)
-                && m.ticket.is_none()
-                && !m.routine
-                && !m.outside
-                && m.resume == 0
-        })
+        .filter(|m| users_own(m) && m.ticket.is_none() && !m.routine && !m.outside && m.resume == 0)
         .map(|m| m.text.clone())
         .collect();
     if batch
@@ -149,7 +154,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     let request = batch.first().map(|m| m.text.clone()).unwrap_or_default();
     let user_said = batch
         .iter()
-        .filter(|m| matches!(m.from, From::User))
+        .filter(|m| matches!(m.from, From::User) && m.room.is_none())
         .map(|m| m.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
@@ -180,6 +185,21 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
             .max()
             .unwrap_or(0)
     };
+    // Asked in a room: the deepest hop it answers, so a member it brings in
+    // can't begin a fresh chain of its own.
+    let room = batch.first().and_then(|m| m.room.clone()).map(|mut room| {
+        room.hop = batch
+            .iter()
+            .filter_map(|m| m.room.as_ref().map(|r| r.hop))
+            .max()
+            .unwrap_or(room.hop);
+        runtime.hop = runtime.hop.max(room.hop);
+        let asked = batch
+            .iter()
+            .filter_map(|m| m.room.as_ref().map(|r| (r.asker.clone(), m.text.clone())))
+            .collect::<Vec<_>>();
+        (room, asked)
+    });
     // An interrupted turn's debts carry over to the turn that replaces it.
     // An answer to a request this agent made on someone else's behalf owes
     // them the outcome (see [`ONWARD`]), so it goes back up the chain.
@@ -229,7 +249,8 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         if let (From::Agent { sender, .. }, false, Some(call)) = (&m.from, m.reply, &m.call) {
             runtime.calls.push((call.clone(), sender.id.clone()));
         }
-        if let (From::Agent { .. }, Some(cap)) = (&m.from, m.cap) {
+        // A teammate's level, or the member's that brought this one in.
+        if let (From::Agent { .. }, Some(cap)) | (From::User, Some(cap)) = (&m.from, m.cap) {
             runtime.level_cap = Some(match runtime.level_cap {
                 Some(now) => super::switchboard::lower(now, cap),
                 None => cap,
@@ -245,6 +266,11 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     runtime.cancel = Some(Arc::new(Notify::new()));
     runtime.interrupt = false;
     let prompt = match spent {
+        // What a room asked, quoted under who asked it: never the user's own
+        // words in this chat (the interruption note quotes it too).
+        _ if room.is_some() => {
+            super::rooms::asks(&room.as_ref().map(|r| r.1.clone()).unwrap_or_default())
+        }
         true => format!(
             "{}{}",
             prompts::chain_spent(runtime.owed.is_empty()),
@@ -270,7 +296,11 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     };
     // The labels-only note, and the Chief's notes about a level the user
     // plainly wants changed (`level_hint`).
-    let nudge = runtime.nudge.take().unwrap_or_default() + &super::level_hint::take(agent_id);
+    let nudge = match room {
+        // The labels-only note belongs to the agent's own chat, where it was earned.
+        Some(_) => String::new(),
+        None => runtime.nudge.take().unwrap_or_default() + &super::level_hint::take(agent_id),
+    };
     let conversation = runtime.conversation.clone();
     // Disk low: every turn opens with it, wherever it answers (`disk`).
     let disk = super::disk::turn_note();
@@ -281,7 +311,11 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
             .as_deref()
             .unwrap_or(super::conversations::FIRST),
     );
-    let prompt = format!("{nudge}{disk}{page}{preamble}{prompt}");
+    // A room's prompt is written when the turn starts (`drain_turns`).
+    let prompt = match room {
+        Some(_) => format!("{disk}{preamble}"),
+        None => format!("{nudge}{disk}{page}{preamble}{prompt}"),
+    };
     Some(Batch {
         prompt,
         routine,
@@ -289,6 +323,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         request,
         user_said,
         conversation,
+        room,
     })
 }
 
@@ -556,12 +591,26 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             request,
             user_said,
             conversation,
+            room,
         } = batch;
         // Its conversation's session, loaded before anything reads the
         // agent's session for this turn (`conversations::swap`).
         if let Some(to) = conversation.as_deref() {
             load_conversation(&app, &agent_id, to);
         }
+        // A room's turn reads the room as it is now; one deleted or left
+        // while this waited has nothing to answer and nowhere to say it.
+        let prompt = match &room {
+            Some((r, asked)) => match super::rooms::prompt(&agent_id, r, asked) {
+                Some(text) => format!("{prompt}{text}"),
+                None => {
+                    clear_mark(&agent_id);
+                    super::rooms::left(&app, &agent_id);
+                    continue;
+                }
+            },
+            None => prompt,
+        };
         // Working from the moment the turn is taken, not from when its
         // engine is spawned: its copy, its account and its engine are made
         // ready first, and that took 0.5 to 1.1s on the fake engine (more
@@ -575,6 +624,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 activity: None,
                 since: Some(store::now_ms()),
                 work: None,
+                room: None,
             },
         );
         // A bound agent works in its own copy of its project (`task`): the
@@ -721,6 +771,9 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             Ok(Ended::Interrupted) => {
                 // Its debts and scheduled runs carry over to the next turn.
                 turn_notice(&app, &agent_id);
+                if room.is_some() {
+                    super::rooms::left(&app, &agent_id);
+                }
                 continue;
             }
             Ok(Ended::Stopped(note)) => {
@@ -791,6 +844,18 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         }
         if let Some((key, body)) = account_out {
             notify::account_out(&app, &agent_id, &key, &body);
+        }
+        // A room hears who the reply hands over to (its @mentions); an
+        // answer to a member's call went back to it instead.
+        if let Some((r, asked)) = &room {
+            let answered_call = asked
+                .iter()
+                .any(|(a, _)| matches!(a, super::rooms::Asker::Asks { .. }));
+            if !answered_call {
+                let outside = from_outside(&agent_id);
+                super::rooms::turn_ended(&app, &agent_id, r, since, finished, outside);
+            }
+            super::rooms::left(&app, &agent_id);
         }
         turn_notice(&app, &agent_id);
     }

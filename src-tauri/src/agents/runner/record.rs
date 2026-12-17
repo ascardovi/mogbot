@@ -114,6 +114,9 @@ pub(super) fn record_as(
     if message.conversation.is_none() && !message.agent_id.is_empty() {
         message = super::conversations::stamped(&message);
     }
+    if message.room.is_none() {
+        message.room = room_of(&message);
+    }
     if let Err(e) = store::append_message(&message) {
         // A deleted agent's dying turn: nothing to show, nowhere to show it.
         if !store::is_gone(&message.agent_id) {
@@ -136,6 +139,9 @@ pub(super) fn announce(
     message: AgentMessage,
     alert: bool,
 ) -> Result<AgentMessage, CommandError> {
+    if message.room.is_some() {
+        return announce_in_room(app, message, alert);
+    }
     // Anything the agent says (or a check-in firing) while it isn't on screen
     // notifies. Approvals aren't unread: they're counted as pending until answered.
     let wants_user = message.kind.wants_user() && !notify::on_screen(app, &message.agent_id);
@@ -170,6 +176,60 @@ pub(super) fn announce(
     });
     let _ = app.emit(EVENT_MESSAGE, &message);
     let _ = app.emit(EVENT_REGISTRY, ());
+    if wants_user {
+        if let (Ok(agent), true) = (&updated, alert) {
+            notify::message_recorded(app, agent, &message, in_turn(&message.agent_id));
+        }
+        notify::refresh_badge(app);
+    }
+    Ok(message)
+}
+
+/// The room a line belongs to: said in a member's conversation for a room,
+/// the room's thread has it too (`announce_in_room`). Not what a member was
+/// sent there by another, which the room already shows as that member's ask.
+pub(super) fn room_of(message: &AgentMessage) -> Option<String> {
+    if message.kind == MessageKind::FromAgent {
+        return None;
+    }
+    let room = message
+        .conversation
+        .as_deref()
+        .and_then(rooms::of_conversation);
+    room.map(str::to_string)
+}
+
+/// `announce` for a line said in a room: copied into the room's thread,
+/// whose row (not the agent's) gets the preview and the unread count. The
+/// agent's row still carries a failure (its turn didn't finish), and a card
+/// still notifies, since the agent's work waits on it either way.
+fn announce_in_room(
+    app: &AppHandle,
+    message: AgentMessage,
+    alert: bool,
+) -> Result<AgentMessage, CommandError> {
+    let room = message.room.clone().unwrap_or_default();
+    let room_on_screen = notify::on_screen(app, &format!("room:{room}"));
+    rooms::mirror(app, &message, room_on_screen);
+    let failure = match message.kind {
+        MessageKind::Error => Some(Some(
+            message
+                .failure
+                .clone()
+                .unwrap_or(super::failure::Failure::OTHER),
+        )),
+        MessageKind::Agent => Some(None),
+        _ => None,
+    };
+    let updated = match failure {
+        Some(failure) => store::update(&message.agent_id, |agent| agent.failure = failure),
+        None => store::get(&message.agent_id),
+    };
+    let _ = app.emit(EVENT_MESSAGE, &message);
+    let _ = app.emit(EVENT_REGISTRY, ());
+    let wants_user = message.kind == MessageKind::Approval
+        && !room_on_screen
+        && !notify::on_screen(app, &message.agent_id);
     if wants_user {
         if let (Ok(agent), true) = (&updated, alert) {
             notify::message_recorded(app, agent, &message, in_turn(&message.agent_id));

@@ -69,7 +69,7 @@ lock you ask for, like closing the lid.
 
 ## What the phone can't do
 
-Pushing to git and deleting agents are done on the computer.
+Pushing to git, deleting agents, and a few room settings are done on the computer.
 
 ## Notifications
 

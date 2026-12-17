@@ -121,6 +121,16 @@ pub fn show_args(q: &Question) -> Value {
     })
 }
 
+/// Whether a question of this agent's is waiting in `conversation` (a room
+/// sends the user's next words there to it, `rooms::send`).
+pub fn waiting_in(agent_id: &str, conversation: &str) -> bool {
+    WAITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|(_, c, _)| c == conversation)
+}
+
 /// The user's message in `conversation`, if a question of this agent's live
 /// turn there is waiting: it is the answer, and no turn starts for it.
 pub fn answer(agent_id: &str, conversation: &str, text: &str) -> bool {

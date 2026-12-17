@@ -359,7 +359,17 @@ pub fn go_live(app: &AppHandle, root_id: &str, card: &str, allow: bool) -> bool 
             let call = store::new_id();
             handoffs::open(&call, &root_ref, &agent, &list);
             let cap = policy::chosen_level(&root);
-            enqueue_call(app, &agent.id, &call, text, root_ref.clone(), 1, false, cap);
+            enqueue_call(
+                app,
+                &agent.id,
+                &call,
+                text,
+                root_ref.clone(),
+                1,
+                false,
+                cap,
+                None,
+            );
         }
     }
     true
@@ -377,7 +387,9 @@ pub fn go_live_prompt(root: &str, list: &str, allow: bool) -> String {
 /// Queue an app note (a late answer) in one of the agent's conversations
 /// (`None`, or one since deleted: the one its engine has loaded).
 pub fn enqueue_app_in(app: &AppHandle, agent_id: &str, text: String, conversation: Option<String>) {
-    let conversation = conversation.filter(|c| conversations::exists(agent_id, c));
+    // A room the agent is still in counts: a late answer is told there.
+    let conversation = conversation
+        .filter(|c| conversations::exists(agent_id, c) || rooms::member_of(agent_id, c));
     super::inbox::push(
         app,
         agent_id,

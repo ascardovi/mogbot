@@ -290,6 +290,22 @@ pub(super) fn with_work(agent_id: &str, status: &mut Status) {
     if let Some(work) = status.work.as_mut() {
         (work.handed, work.heard) = super::steer::seen(agent_id);
     }
+    status.room = match status.state {
+        "idle" => None,
+        _ => conversation_now(agent_id)
+            .as_deref()
+            .and_then(rooms::of_conversation)
+            .map(str::to_string),
+    };
+}
+
+/// The conversation the turn in progress (or the last one) answers in.
+pub(super) fn conversation_now(agent_id: &str) -> Option<String> {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .and_then(|r| r.conversation.clone())
 }
 
 /// Who handed this agent the turn it is running: another agent's id, or

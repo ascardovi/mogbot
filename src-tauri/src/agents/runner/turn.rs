@@ -868,6 +868,7 @@ async fn run_attempt(
             activity: None,
             since: Some(started),
             work: None,
+            room: None,
         },
     );
 
@@ -974,7 +975,7 @@ async fn run_attempt(
                 if driver == Driver::ClaudePrint && turn_end.on_line(&value) {
                     let now = status_of(agent_id);
                     if now.state == "idle" || now.activity.as_deref().is_some_and(super::turn_end::is_waiting_line) {
-                        set_status(app, agent_id, Status { state: "working", activity: None, since: Some(started), work: None });
+                        set_status(app, agent_id, Status { state: "working", activity: None, since: Some(started), work: None, room: None });
                     }
                 }
                 // One of the user's messages, read mid-turn (`steer`).
@@ -1137,7 +1138,7 @@ async fn run_attempt(
                         }
                         Step::Activity(activity) => {
                             if status_of(agent_id).state != "waiting" {
-                                set_status(app, agent_id, Status { state: "working", activity: Some(activity), since: Some(started), work: None });
+                                set_status(app, agent_id, Status { state: "working", activity: Some(activity), since: Some(started), work: None, room: None });
                             }
                         }
                         Step::Action(action) => {
@@ -1148,7 +1149,7 @@ async fn run_attempt(
                             super::workplace::note(app, agent_id, &layout.cwd, &action);
                             let doing = super::work::on_action(agent_id, action, store::now_ms());
                             if status_of(agent_id).state != "waiting" {
-                                set_status(app, agent_id, Status { state: "working", activity: Some(doing), since: Some(started), work: None });
+                                set_status(app, agent_id, Status { state: "working", activity: Some(doing), since: Some(started), work: None, room: None });
                             }
                         }
                         Step::Result(result) => {
@@ -1253,7 +1254,7 @@ async fn run_attempt(
                             if helpers == 0 {
                                 set_status(app, agent_id, Status::idle());
                             } else {
-                                set_status(app, agent_id, Status { state: "working", activity: Some(super::turn_end::waiting_line(helpers)), since: Some(started), work: None });
+                                set_status(app, agent_id, Status { state: "working", activity: Some(super::turn_end::waiting_line(helpers)), since: Some(started), work: None, room: None });
                             }
                             // Let Claude Code go unless a message of the user's
                             // is still waiting: it answers that next (`steer`).
@@ -1360,7 +1361,7 @@ async fn run_attempt(
                 if now.state == "working" && !turn_end.over() {
                     if let Some(line) = quiet_line(engine.label(), last_word, store::now_ms(), tool_open) {
                         if now.activity.as_deref() != Some(line.as_str()) {
-                            set_status(app, agent_id, Status { state: "working", activity: Some(line), since: Some(started), work: None });
+                            set_status(app, agent_id, Status { state: "working", activity: Some(line), since: Some(started), work: None, room: None });
                         }
                     }
                 }
@@ -1487,7 +1488,15 @@ async fn run_attempt(
                 clear_interrupted(agent_id);
                 return Ok(Attempt::Ended(Ended::Interrupted));
             }
-            let line = "Interrupted to read your new message";
+            // Cut off in a room for a message in its own chat: the room hears
+            // it won't get an answer here.
+            let line = match conversation_now(agent_id)
+                .as_deref()
+                .and_then(rooms::of_conversation)
+            {
+                Some(_) => "Interrupted for a message in its own chat, so it didn't answer here.",
+                None => "Interrupted to read your new message",
+            };
             let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
             return Ok(Attempt::Ended(Ended::Interrupted));
         }

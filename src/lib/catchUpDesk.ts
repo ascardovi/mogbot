@@ -44,6 +44,27 @@ export function answersHere(m: AgentMessage | undefined): boolean {
 }
 
 /**
+ * The cards waiting in rooms (read from each room's thread, by the agent that
+ * asked) added to that agent's group, each once, oldest first. A request made
+ * in a room isn't in the agent's own chat, so without this the bell said
+ * "1 needs you" while Catch up said "Needs you · 0".
+ */
+export function withRoomCards(
+  groups: CatchGroup[],
+  roomCards: Map<string, AgentMessage[]>
+): CatchGroup[] {
+  return groups.map((g) => {
+    const cards = roomCards.get(g.agent.id);
+    if (!cards?.length) return g;
+    const known = new Set(g.approvals.map((m) => m.id));
+    const approvals = [...g.approvals, ...cards.filter((m) => !known.has(m.id))].sort(
+      (a, b) => a.ts - b.ts
+    );
+    return { ...g, approvals };
+  });
+}
+
+/**
  * Every item: the card each waiting agent is blocked on right now (its
  * newest open one), newest first; then every other open card, newest first;
  * then turns that didn't finish. A fresh card someone is waiting on never

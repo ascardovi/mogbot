@@ -925,9 +925,6 @@ export interface Methods {
   'agents.import.exportReview': { params: { text: string }; result: ExportImportPosted };
 
   // ---- Rooms (a Mac whose welcome.features has `rooms`) --------------------
-  // Rooms were removed (17 Dec 2026): a current Mac no longer lists `rooms`
-  // in welcome.features and answers older phones with an empty list, an
-  // empty thread, `refused` for a send and `null` for focus.
   'rooms.list': { params: Record<string, never>; result: RoomView[] };
   /** A page of the room's thread, oldest first; `before` for scrollback. */
   'rooms.messages': {

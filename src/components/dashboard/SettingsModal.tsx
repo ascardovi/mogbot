@@ -38,7 +38,6 @@ import { ThemeSetting } from './ThemeSetting';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import { Group, Row, Toggle } from '../agents/AgentSettingsRows';
-import { KeptRoomsRow } from './KeptRoomsRow';
 import { AreaBoundary } from '../primitives/AreaBoundary';
 import { getAnalyticsEnabled, setAnalyticsEnabled, trackEvent } from '../../lib/analytics';
 import { useOptionalToast } from '../../contexts/ToastContext';
@@ -830,7 +829,6 @@ export function SettingsModal({
                       />
                     </Row>
                   </Group>
-                  <KeptRoomsRow />
                   {isMac() && (
                     <Group id="advanced-extras" title="Extras">
                       <Row

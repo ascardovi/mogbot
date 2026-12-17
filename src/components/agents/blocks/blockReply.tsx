@@ -6,7 +6,7 @@
  * the user said after a message, if anything: an answered block shows its
  * answer and sends nothing again.
  *
- * Outside a chat that provides one (a room, a search result) blocks still
+ * Outside a chat that provides one (a search result) blocks still
  * draw, and their answers are off.
  *
  * @module components/agents/blocks/blockReply

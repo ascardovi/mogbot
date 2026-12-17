@@ -272,7 +272,7 @@ export const agentsProbeScenarios: Scenario[] = [
     id: 'agents-probe-fifty',
     title: 'Agents — fifty agents',
     looksRightWhen:
-      'The sidebar scrolls; every row the same height; working rows show their line; counts never wrap. Nothing below the list (the usage line) is pushed out of reach.',
+      'The sidebar scrolls; every row the same height; working rows show their line; counts never wrap. Nothing below the list (rooms, the usage line) is pushed out of reach.',
     openSelector: AGENTS_TAB,
     requires: '[data-agent-id="a49"]',
     commands: { agents_overview: overview(FIFTY), agents_messages: messagesFor },

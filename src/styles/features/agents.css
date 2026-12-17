@@ -27,7 +27,7 @@
      colourway (`data-colorway`, agent-keys.json), not the older avatar hue
      above, which stays the accent's: Sage is olive, never success green.
      The key faces, lifted just enough on dark to clear AA once mixed toward
-     the text. */
+     the text (agents-rooms.css, theme.test.ts). */
   --agents-ink-blue: #3f6fd8;
   --agents-ink-orange: #ec6a2e;
   --agents-ink-putty: #e6decc;
