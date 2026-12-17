@@ -1,6 +1,6 @@
 /**
  * A one-time note from us in the Chief's chat, after an update: what went
- * wrong, what changed, one thing to try and a way to tell us. The words are
+ * changed and a way to tell us. The words are
  * data (`lib/announcements`), so the next one is a new entry, not new JSX.
  *
  * `AgentChat` decides where: the Chief's chat only, once the user has typed
@@ -8,14 +8,13 @@
  * open on an apology), never with the import question open or a turn
  * running, and ahead of the phone offer (one question at a time).
  *
- * Any of the three answers puts it away: "Try a plain agent" makes one and
- * opens its chat (⌘K "New plain agent", the same function). "Send feedback"
- * opens the bug report form when brand.json names an issue repo; else, when
- * it names an error-report endpoint, it stages a starter line in the Chief's
+ * Either answer puts it away: "Got it" just does. "Send feedback" opens
+ * the bug report form when brand.json names an issue repo; else, when it
+ * names an error-report endpoint, it stages a starter line in the Chief's
  * message box (never sent) that leads the Chief to `report_problem`, whose
  * card shows the exact text before it goes; with neither, no button.
- * Cancelling the form or the line doesn't bring the card back. "Not now"
- * just puts it away. ⌘K "What changed with agents" shows it again.
+ * Cancelling the form or the line doesn't bring the card back. ⌘K "What
+ * changed with agents" shows it again.
  *
  * Desk only: the phone draws its chat from the Mac's messages, and this
  * card isn't one.
@@ -23,16 +22,13 @@
  * @module components/agents/ChiefAnnouncement
  */
 
-import { useState } from 'react';
 import { InfoIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { AgentCard } from './AgentCard';
 import { useOpenModal } from '../../contexts/ModalContext';
-import { useOptionalToast } from '../../contexts/ToastContext';
-import { asCommandError, formatCommandError } from '../../lib/errors';
 import { BRAND_LINKS } from '../../lib/brand';
 import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { requestAgentsIntent, startPlainAgent } from '../../commands/useAgentsCommands';
+import { requestAgentsIntent } from '../../commands/useAgentsCommands';
 import {
   ANNOUNCEMENT,
   answerAnnouncement,
@@ -123,19 +119,9 @@ export function ChiefAnnouncement({
 }) {
   const pending = useAnnouncementPending(announcement.id);
   const openModal = useOpenModal();
-  const { showToast } = useOptionalToast();
-  const [busy, setBusy] = useState(false);
   if (!pending) return null;
 
   const answer = (how: AnnouncementAction) => {
-    if (how === 'plain') {
-      setBusy(true);
-      startPlainAgent()
-        .then(() => answerAnnouncement(announcement.id, how))
-        .catch((e: unknown) => showToast(formatCommandError(asCommandError(e)), 'error'))
-        .finally(() => setBusy(false));
-      return;
-    }
     answerAnnouncement(announcement.id, how);
     if (how !== 'feedback') return;
     if (feedback === 'form') openModal('bugReport');
@@ -151,19 +137,10 @@ export function ChiefAnnouncement({
       title={announcement.title}
       actions={
         <>
-          <Button
-            variant="secondary"
-            size="compact"
-            disabled={busy}
-            onClick={() => answer('later')}
-          >
-            {buttons.later}
-          </Button>
           {feedback && (
             <Button
               variant="secondary"
               size="compact"
-              disabled={busy}
               onClick={() => answer('feedback')}
               data-announcement-feedback
             >
@@ -173,11 +150,10 @@ export function ChiefAnnouncement({
           <Button
             variant="strong"
             size="compact"
-            disabled={busy}
-            onClick={() => answer('plain')}
+            onClick={() => answer('ok')}
             data-announcement-main
           >
-            {buttons.plain}
+            {buttons.ok}
           </Button>
         </>
       }

@@ -62,6 +62,7 @@ pub mod access_check;
 pub mod account_reach;
 pub mod admin;
 pub mod agency;
+pub mod agents_update;
 pub mod answer_gate;
 pub mod app_connect;
 pub mod approval_claim;

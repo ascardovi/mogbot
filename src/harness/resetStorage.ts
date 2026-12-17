@@ -36,13 +36,13 @@ overrideRelayForHarness(scenario.relay === true ? true : null);
 // would load app modules (which read storage at module scope) before the wipe.
 const PHONE_OFFER_KEY = 'shipstudio.chief.phoneOffer';
 // The current announcement's key (`lib/announcements`, ANNOUNCEMENT.id), written out the same way.
-const ANNOUNCEMENT_KEY = 'shipstudio.announcement.2026-12-plain';
+const ANNOUNCEMENT_KEY = 'shipstudio.announcement.2026-12-one-agent';
 
 // The Chief's phone offer reads as answered unless the scenario is about it
 // (`phoneOffer: true`); a scenario's own `storage` still wins.
 const seeded: Record<string, string> = {
   ...(scenario.phoneOffer ? {} : { [PHONE_OFFER_KEY]: 'later' }),
-  ...(scenario.announcement ? {} : { [ANNOUNCEMENT_KEY]: 'later' }),
+  ...(scenario.announcement ? {} : { [ANNOUNCEMENT_KEY]: 'ok' }),
   ...scenario.storage,
 };
 

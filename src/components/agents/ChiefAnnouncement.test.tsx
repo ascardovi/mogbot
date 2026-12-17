@@ -1,20 +1,17 @@
 /**
- * Our one-time note in the Chief's chat: shown once, put away by any answer,
+ * Our one-time note in the Chief's chat: shown once, put away by either answer,
  * back from ⌘K; never a dead feedback button.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ModalProvider, useModal } from '../../contexts/ModalContext';
 import type { AgentMessage } from '../../lib/agents';
 
-const startPlainAgent = vi.hoisted(() => vi.fn());
 const requestAgentsIntent = vi.hoisted(() => vi.fn());
-vi.mock('../../commands/useAgentsCommands', () => ({ startPlainAgent, requestAgentsIntent }));
-const showToast = vi.hoisted(() => vi.fn());
-vi.mock('../../contexts/ToastContext', () => ({ useOptionalToast: () => ({ showToast }) }));
+vi.mock('../../commands/useAgentsCommands', () => ({ requestAgentsIntent }));
 
 import { announcementShows, ChiefAnnouncement, typedByUser } from './ChiefAnnouncement';
 import {
@@ -62,9 +59,13 @@ describe('typedByUser', () => {
 });
 
 describe('the announcement data', () => {
-  it('keeps to a title, at most three lines and three buttons', () => {
+  it('keeps to a title, at most three lines and two buttons', () => {
     expect(ANNOUNCEMENT.lines.length).toBeLessThanOrEqual(3);
-    expect(Object.keys(ANNOUNCEMENT.buttons)).toEqual(['plain', 'feedback', 'later']);
+    expect(Object.keys(ANNOUNCEMENT.buttons)).toEqual(['ok', 'feedback']);
+    expect(ANNOUNCEMENT.title).toBe('Agents now work the way Claude Code and Codex do');
+    expect(ANNOUNCEMENT.buttons).toEqual({ ok: 'Got it', feedback: 'Send feedback' });
+    // No "plain" left in what it says.
+    for (const w of [ANNOUNCEMENT.title, ...ANNOUNCEMENT.lines]) expect(w).not.toMatch(/plain/i);
     // No em dashes in the copy.
     const words = [
       ANNOUNCEMENT.title,
@@ -100,41 +101,19 @@ describe('feedbackRoute', () => {
 describe('ChiefAnnouncement', () => {
   beforeEach(() => {
     localStorage.clear();
-    startPlainAgent.mockReset().mockResolvedValue(undefined);
     requestAgentsIntent.mockReset();
     setComposerDraft(CHIEF, '');
-    showToast.mockReset();
   });
 
   it('shows the title, the lines and the buttons, the main one neutral', () => {
     renderCard();
     expect(screen.getByText(ANNOUNCEMENT.title)).toBeInTheDocument();
     for (const line of ANNOUNCEMENT.lines) expect(screen.getByText(line)).toBeInTheDocument();
-    const main = screen.getByRole('button', { name: 'Try a plain agent' });
+    const main = screen.getByRole('button', { name: 'Got it' });
     expect(main.className).toContain('strong');
     expect(main.className).not.toContain('primary');
     expect(screen.getByRole('button', { name: 'Send feedback' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
-  });
-
-  it('Try a plain agent makes one, puts the card away, and stays answered', async () => {
-    const { unmount } = renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Try a plain agent' }));
-    expect(startPlainAgent).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument());
-    expect(localStorage.getItem(KEY)).toBe('plain');
-    unmount();
-    renderCard();
-    expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
-  });
-
-  it('a failed plain agent says why and keeps the card', async () => {
-    startPlainAgent.mockRejectedValue(new Error('no engine'));
-    renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Try a plain agent' }));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.any(String), 'error'));
-    expect(screen.getByTestId('chief-announcement')).toBeInTheDocument();
-    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
   });
 
   it('Send feedback opens the bug report form (a build with an issue repo) and counts as answered', () => {
@@ -143,16 +122,17 @@ describe('ChiefAnnouncement', () => {
     expect(screen.getByTestId('bug-report-open')).toBeInTheDocument();
     expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
     expect(localStorage.getItem(KEY)).toBe('feedback');
-    expect(startPlainAgent).not.toHaveBeenCalled();
   });
 
-  it('Not now puts it away without doing anything else', () => {
-    renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+  it('Got it puts it away for good without doing anything else', () => {
+    const { unmount } = renderCard();
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bug-report-open')).not.toBeInTheDocument();
-    expect(startPlainAgent).not.toHaveBeenCalled();
-    expect(localStorage.getItem(KEY)).toBe('later');
+    expect(localStorage.getItem(KEY)).toBe('ok');
+    unmount();
+    renderCard();
+    expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
     // The phone offer doesn't follow straight on.
     expect(announcementAnsweredThisLaunch()).toBe(true);
   });
@@ -177,12 +157,12 @@ describe('ChiefAnnouncement', () => {
   it('has no feedback button when this build has nowhere to send it', () => {
     renderCard(null);
     expect(screen.queryByRole('button', { name: 'Send feedback' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try a plain agent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Got it' })).toBeInTheDocument();
   });
 
   it('⌘K’s “What changed with agents” brings it back', () => {
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
     act(() => showAnnouncementAgain(ANNOUNCEMENT.id));
     expect(screen.getByTestId('chief-announcement')).toBeInTheDocument();

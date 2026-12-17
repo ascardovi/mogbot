@@ -316,6 +316,15 @@ pub fn run() {
                     Ok(Err(e)) => tracing::warn!("[Agents] Couldn't fold the import into setting up the team: {e}"),
                     _ => {}
                 }
+                // The one-time update to one briefing and hand-offs, a copy
+                // of the agents' state taken first (`agents_update`).
+                {
+                    let app = badge_app.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        agents::agents_update::run_at_launch(&app)
+                    })
+                    .await;
+                }
                 // Agents' secrets, known to redaction before any turn runs.
                 let _ = tauri::async_runtime::spawn_blocking(agents::secrets::load_known).await;
                 // Started with the outward hold: one line in the Chief's chat (`hold`).

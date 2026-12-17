@@ -12,7 +12,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-export type AnnouncementAction = 'plain' | 'feedback' | 'later';
+export type AnnouncementAction = 'ok' | 'feedback';
 
 export interface Announcement {
   /** Stable, dated id; a new announcement gets a new one. */
@@ -20,7 +20,7 @@ export interface Announcement {
   title: string;
   /** At most three short lines. */
   lines: readonly string[];
-  /** Button labels: the main answer, feedback, and putting it away. */
+  /** Button labels: putting it away, and feedback. */
   buttons: Readonly<Record<AnnouncementAction, string>>;
   /**
    * Put in the Chief's message box (never sent) by "Send feedback" when this
@@ -34,17 +34,16 @@ export interface Announcement {
 
 /** The current one. Every word the owner may edit is here. */
 export const ANNOUNCEMENT: Announcement = {
-  id: '2026-12-plain',
-  title: 'Agents were going quiet. That’s fixed',
+  id: '2026-12-one-agent',
+  title: 'Agents now work the way Claude Code and Codex do',
   lines: [
-    'Some of you asked for something and never heard back. Work handed to another agent could finish, or get stuck, without a word. That was a bug on our side.',
-    'It’s fixed in this version. There’s also a new, simpler kind of agent that does the whole job itself and tells you when it’s done.',
+    'Each agent keeps its own to-do list and uses its own helpers, and finishes what you asked before it stops.',
+    'When one agent asks another, it waits for the answer, or tells you who’s still on it. Nothing gets lost between them.',
     'If anything still goes quiet or feels off, tell us. We read every one.',
   ],
   buttons: {
-    plain: 'Try a plain agent',
+    ok: 'Got it',
     feedback: 'Send feedback',
-    later: 'Not now',
   },
   feedbackStarter: 'Report this problem to the people who make the app: ',
   commandTitle: 'What changed with agents',
@@ -92,7 +91,7 @@ export function announcementAnswered(id: string): boolean {
   return read(id) !== null;
 }
 
-/** Any of the three answers puts it away for good. */
+/** Either answer puts it away for good. */
 export function answerAnnouncement(id: string, how: AnnouncementAction): void {
   try {
     window.localStorage.setItem(announcementKey(id), how);

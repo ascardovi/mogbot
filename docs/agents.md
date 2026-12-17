@@ -4038,6 +4038,21 @@ waits for this question to be settled, never came. Afterwards there is no Import
 ⌘K "Import agents…", the Chief, Settings → Agents → Import, and the phone's
 ⋯ menu.
 
+**The update to one briefing (16 Dec 2026, `agents/agents_update.rs`).** At
+the first launch of this version, before any turn can start, the app copies
+the agents' state as it was into `<app support>/backups/before-agents-update-<time>/`
+(every file at the top of the agents folder and of each agent's home, with a
+`MANIFEST.txt`; folders such as worktrees and browser profiles are left
+alone and not copied; on APFS the copies are clones). With no copy it
+changes nothing and tries again next launch. Then, once (the marker
+`agents/.agents-update-2026-12` holds the copy's path): follow-ups the app
+recorded are removed, the Chief's default instructions are brought up to
+date (`upgrade_chief`; their words no longer mention `project_open` or a
+session), and a paused agent holding teammates' messages is named in one
+line in the Chief's chat ("Paused, with work waiting for them: …"). Held
+messages stay held, routines, memory, logins and conversations are
+untouched, `extra.plain` stays on disk (ignored), and nothing starts a turn.
+
 **Announcements.** A one-time note from us can sit in the Chief's chat after
 an update (`ChiefAnnouncement`; its words are data in `lib/announcements.ts`,
 keyed by a dated id, so the next one is a new entry). It shows only in the
@@ -4045,9 +4060,12 @@ Chief's chat once the user has typed there (first-run picks such as "I'm
 starting fresh" don't count), never mid-turn or with the import question
 open, and ahead of the phone offer, which waits while it is pending. Any
 answer puts it away (this window's storage); ⌘K "What changed with agents"
-(`agents.whatChanged`) shows it again. The first (`2026-12-plain`) owns up to
-agents going quiet after a hand-off and offers a plain agent (the same
-`startPlainAgent` as ⌘K "New plain agent"); its Send feedback opens the bug
+(`agents.whatChanged`) shows it again. The first (`2026-12-plain`) owned up
+to agents going quiet after a hand-off and offered a plain agent. The current
+one (`2026-12-one-agent`), "Agents now work the way Claude Code and Codex
+do", says each agent keeps its own to-do list and helpers and finishes what
+was asked, and that an agent asking another waits for the answer or says
+who's still on it; its buttons are **Got it** and **Send feedback**, which opens the bug
 report form when `links.issueRepo` is set; else, with `links.errorReports`
 set, it stages "Report this problem to the people who make the app: " in the
 Chief's composer (never sent; worded to match `report_problem`'s description,

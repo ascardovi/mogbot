@@ -38,29 +38,25 @@ You can also ask the Chief in chat: "Make me an agent that…". It replies with 
 
 There are also ready-made agents to start from (Research assistant, Inbox triage, Weekly review).
 
-## A plain agent
+## How every agent works
 
-A plain agent works the way its engine does on its own, as if you were using Claude Code, Codex
-or OpenCode directly: it keeps its own task list, uses its engine's own helpers, and gets a short
-briefing instead of the team's full one. To make one, press ⌘K and choose **New plain agent**. It
-is made at once, called "Plain" ("Plain 2" and so on if that name is taken), on your default
-engine and model, and its chat opens. Its chat header says **Plain** beside its name.
+Every agent, the Chief included, works the way its engine does on its own, as if you were using
+Claude Code, Codex or OpenCode directly: it keeps its own to-do list, uses its engine's own helpers
+for parallel pieces, and finishes what you asked before it stops. When it needs something from a
+teammate it asks and waits for the answer; if the teammate takes longer than a few minutes, it
+tells you who's still on it, and the answer comes back to it when it's ready.
 
-After the update that brought plain agents, the Chief's chat shows a short note once (if you had
-already written to the Chief): agents could go quiet after handing work to a teammate, that's
-fixed, and here is a plain agent to try. **Try a plain agent** makes one, **Send feedback** opens
-the bug report form, or, in builds without one, puts "Report this problem to the people who make
-the app: " in the Chief's message box for you to finish and send (the Chief then shows you the
-exact report on a card before it goes). **Not now** puts it away. To see it
-again, press ⌘K and choose **What changed with agents**.
+After this update the Chief's chat shows a short note once (if you had already written to the
+Chief): **Agents now work the way Claude Code and Codex do**. **Got it** puts it away, **Send
+feedback** opens the bug report form, or, in builds without one, puts "Report this problem to the
+people who make the app: " in the Chief's message box for you to finish and send (the Chief then
+shows you the exact report on a card before it goes). To see it again, press ⌘K and choose **What
+changed with agents**.
 
-What it doesn't do:
-
-- It isn't on the Chief's team list, so the Chief doesn't hand it work.
-- Other agents can't message it, and it doesn't message them.
-- The app doesn't nudge it or keep a task list for it; its engine keeps its own.
-
-You can still talk to it, rename it and change it in **Edit agent** like any other agent.
+If an agent had to-dos on the list the app used to keep, its chat shows them once, folded, as
+"N to-dos from before this update": **Keep in memory** puts one line about them in its memory,
+**Clear** puts them away. A paused agent that has messages from teammates waiting is named once in
+the Chief's chat; they run when you resume it.
 
 ## The briefing
 
