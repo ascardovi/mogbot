@@ -161,7 +161,8 @@ these without updating that doc.
   cards answered for the user are ones their independence level covers (a four-stop slider shown as
   Careful, Steady, Bold, Unleashed; stored as `often`, `judgement`, `go_hard`, `full_send`, which
   never change; `mcp::decide`, for
-  every engine alike; each agent's own level, else the team's, `policy::chosen_level`;
+  every engine alike; each agent's own level, else the team's, `policy::chosen_level`, and a job
+  another agent handed it runs at the lower of the two agents' levels (`runner::switchboard`);
   raising one from chat is a card, lowering applies with a line; outside text stays capped;
   the Chief offers a change once a day per agent when the user sounds fed up, `agents/level_hint.rs`): reads at "Steady" (`agents/autoallow.rs`, an
   allow-list), and at "Bold" everything except a short ask list (`agents/go_hard.rs`): pushing,

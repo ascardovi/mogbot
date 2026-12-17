@@ -9,6 +9,8 @@ pub fn enqueue(app: &AppHandle, agent_id: &str, text: String, from: From) {
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from,
@@ -53,6 +55,9 @@ pub fn enqueue_user_in(
     // They're up: quiet hours hold nothing for a while (`quiet`).
     if typed.is_some() {
         super::quiet::user_wrote(store::now_ms());
+        // A teammate it is waiting on carries on; the user comes first
+        // (`switchboard`).
+        super::switchboard::cancel_for(agent_id);
         // A follow-up not run yet goes into their turn instead (`follow_up`).
         if let Some(note) = super::follow_up::fold_into_user_turn(agent_id) {
             add_nudge(agent_id, &note);
@@ -66,6 +71,8 @@ pub fn enqueue_user_in(
 
 pub(super) fn user_inbound(message_id: &str, text: String, typed: Option<String>) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: message_id.to_string(),
         text,
         from: From::User,
@@ -167,6 +174,8 @@ pub fn enqueue_scheduled_in(
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from: From::User,
@@ -197,6 +206,8 @@ pub fn enqueue_assistant_for(app: &AppHandle, agent_id: &str, message_id: &str, 
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: message_id.to_string(),
             text,
             from: From::User,
@@ -230,6 +241,8 @@ pub fn enqueue_from_outside_in(
         app,
         agent_id,
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text,
             from: From::User,
@@ -263,6 +276,8 @@ pub fn enqueue_room(
 /// outside taint of the reply that brought it in.
 pub(super) fn room_inbound(text: String, room: super::rooms::RoomRef, outside: bool) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text,
         from: From::User,
@@ -525,6 +540,18 @@ pub(super) fn give_answer(
     line.peer = Some(sender.clone());
     line.conversation = asked.clone();
     let _ = record(app, line);
+    // A paused asker: the answer is in its chat (above) and the user is
+    // told now; it is held for the asker's next turn too, never only held.
+    if store::get(&to.id).is_ok_and(|a| a.paused) {
+        notify::alert_user(
+            app,
+            &to.id,
+            &format!(
+                "{} answered {} (paused): it's in {}'s chat.",
+                sender.name, to.name, to.name
+            ),
+        );
+    }
     match answer_way(hop) {
         AnswerWay::Turn(next) => {
             enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
@@ -562,6 +589,28 @@ pub fn enqueue_request(
     );
 }
 
+/// A `message_agent` call (`switchboard`): the request, queued under the
+/// call's id, carrying the asker's level (the turn answering it runs at no
+/// higher, `policy::chosen_level`) and the outside taint of its turn.
+#[allow(clippy::too_many_arguments)]
+pub fn enqueue_call(
+    app: &AppHandle,
+    agent_id: &str,
+    call: &str,
+    text: String,
+    sender: AgentRef,
+    hop: u8,
+    outside: bool,
+    cap: super::independence::Level,
+) {
+    super::conversations::note_asked(&sender.id, agent_id);
+    let mut inbound = agent_inbound(text, sender, hop, false, outside);
+    inbound.id = call.to_string();
+    inbound.call = Some(call.to_string());
+    inbound.cap = Some(cap);
+    push(app, agent_id, inbound);
+}
+
 /// What another agent's request (or answer, `reply`) queues.
 pub(super) fn agent_inbound(
     text: String,
@@ -571,6 +620,8 @@ pub(super) fn agent_inbound(
     outside: bool,
 ) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text,
         from: From::Agent { sender, hop },

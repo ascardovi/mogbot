@@ -1037,18 +1037,6 @@ pub(super) async fn run_turn(
                                 nothing_new(app, agent_id);
                                 continue;
                             }
-                            // An agent's answer with nothing new for the user.
-                            if !quiet && super::schedule::is_nothing_new(&text) && quiet_answer(agent_id) {
-                                if let Some(id) = &draft_id {
-                                    emit_draft(app, agent_id, id, "");
-                                }
-                                said_anything = true;
-                                let _ = record_in_turn(
-                                    app,
-                                    new_message(agent_id, MessageKind::Note, ANSWER_READ_LINE),
-                                );
-                                continue;
-                            }
                             // The marker anywhere else is never a bubble: the
                             // words around it are the reply, and the marker
                             // alone is said by the turn's closing line, if the
@@ -1578,7 +1566,7 @@ pub(super) async fn run_turn(
 }
 
 /// Whether the user waits on what the turn in progress says: it answers
-/// their own message, or an answer to work asked for them (`FOR_USER`).
+/// their own message, or an answer to work asked for them (`switchboard`).
 fn user_waits(agent_id: &str) -> bool {
     RUNTIMES
         .lock()

@@ -74,6 +74,16 @@ pub(super) struct Inbound {
     /// ask: the turn runs in whichever is loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) conversation: Option<String>,
+    /// Another agent's request made with `message_agent`: the call's id
+    /// (`switchboard`). The turn answering it hands its reply to the waiting
+    /// call, else (nobody waits any more) starts the asker's turn and
+    /// settles the hand-off (`handoffs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) call: Option<String>,
+    /// The asker's independence level when it asked: the turn answering
+    /// this runs at the lower of it and its own (`policy::chosen_level`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cap: Option<super::independence::Level>,
 }
 
 pub(super) fn is_zero(n: &u8) -> bool {
@@ -202,17 +212,19 @@ pub(super) struct Runtime {
     /// (or the one it replaced): its words ride in the same prompt as the
     /// user's, so the turn is not the user's alone ([`users_own_ask`]).
     pub(super) agent_in: bool,
-    /// Everything the turn in progress answers (and the one it replaced) is
-    /// other agents' answers to this agent: it may end with no post
-    /// ([`quiet_answer`]).
-    pub(super) answers_only: bool,
     /// Among what the turn in progress answers (or the one it replaced) is
-    /// an answer to a request this agent made for the user ([`FOR_USER`]):
-    /// its outcome is told to the user, never [`quiet_answer`].
+    /// an answer to a request this agent made for the user (`switchboard`):
+    /// its outcome is told to the user, never "[nothing new]".
     pub(super) for_user: bool,
     /// The way into the turn in progress for the user's next messages, while
     /// its engine takes them mid-turn (`steer`).
     pub(super) steer: Option<super::steer::Slot>,
+    /// The `message_agent` calls the turn in progress answers (or the one
+    /// it replaced): (call id, asker id). Taken when it ends (`return_results`).
+    pub(super) calls: Vec<(String, String)>,
+    /// The lowest level of the agents whose requests the turn in progress
+    /// answers (or the one it replaced): it runs at no higher a level.
+    pub(super) level_cap: Option<super::independence::Level>,
 }
 
 /// Why a take-over can't start now.

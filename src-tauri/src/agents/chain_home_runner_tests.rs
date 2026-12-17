@@ -76,7 +76,6 @@ fn the_chiefs_answer_past_the_cap_starts_it_and_it_tells_the_user() {
         // Its last word is for the user: never "[nothing new]", and it may
         // notify.
         assert!(RUNTIMES.lock().unwrap()[&chief.id].for_user);
-        assert!(!quiet_answer(&chief.id));
         // No new delegation from here.
         assert_eq!(next_hop(&chief.id), None);
         done(&chief.id);

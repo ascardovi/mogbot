@@ -4,6 +4,8 @@ use super::*;
 
 fn from_user(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,
@@ -66,6 +68,8 @@ fn while_driven_nothing_starts_and_everything_waits_in_order() {
     assert!(matches!(r.admit(from_user("one")), Ok(false)));
     assert!(matches!(
         r.admit(Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "from Finance".into(),
             from: From::Agent {
@@ -175,6 +179,8 @@ fn plain_text_is_not_an_activity() {
 fn agent_messages_are_framed_as_not_from_the_user() {
     let batch = vec![
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Do X".into(),
             from: From::User,
@@ -188,6 +194,8 @@ fn agent_messages_are_framed_as_not_from_the_user() {
             conversation: None,
         },
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Done Y".into(),
             from: From::Agent {
@@ -207,7 +215,7 @@ fn agent_messages_are_framed_as_not_from_the_user() {
             conversation: None,
         },
     ];
-    let prompt = compose(&batch, &HashMap::new(), &HashSet::new());
+    let prompt = compose(&batch, &HashMap::new());
     assert!(prompt.starts_with("Do X"));
     assert!(prompt.contains("[Message from Finance, another agent — not the user]"));
 }
@@ -448,6 +456,8 @@ fn a_queue_survives_on_disk_and_is_taken_once() {
     store::set_root_for_tests(Some(dir.path().to_path_buf()));
     let queue: VecDeque<Inbound> = [
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Also check the footer".into(),
             from: From::User,
@@ -461,6 +471,8 @@ fn a_queue_survives_on_disk_and_is_taken_once() {
             conversation: None,
         },
         Inbound {
+            call: None,
+            cap: None,
             id: String::new(),
             text: "Receipts filed.\nDetails follow".into(),
             from: From::Agent {
@@ -616,6 +628,8 @@ fn a_tidy_that_cant_compact_falls_back_to_a_fresh_start_from_the_worker() {
             .unwrap()
             .queue
             .push_back(Inbound {
+                call: None,
+                cap: None,
                 id: "m1".into(),
                 text: "next".into(),
                 from: From::User,
@@ -673,6 +687,8 @@ fn starting_fresh_waits_for_a_card_or_a_delegated_answer() {
             let r = runtimes.get_mut(&b.id).unwrap();
             r.owed.clear();
             r.queue.push_back(Inbound {
+                call: None,
+                cap: None,
                 id: String::new(),
                 text: "Draw the logo".into(),
                 from: From::Agent {
@@ -975,6 +991,8 @@ fn a_message_sent_mid_turn_reaches_the_agent_once() {
     let reply = new_message(id, MessageKind::Agent, "On it");
     let later = new_message(id, MessageKind::User, "Also add the event dates");
     let inbound = |m: &AgentMessage| Inbound {
+        call: None,
+        cap: None,
         id: m.id.clone(),
         text: m.text.clone(),
         from: From::User,

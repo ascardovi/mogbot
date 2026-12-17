@@ -118,6 +118,10 @@ pub use session_env::*;
 
 mod steer;
 
+pub mod switchboard;
+
+pub mod handoffs;
+
 mod paused;
 pub use paused::{held_count, release as release_held};
 

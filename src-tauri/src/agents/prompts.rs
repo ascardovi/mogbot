@@ -637,11 +637,10 @@ pub fn chain_spent(last: bool) -> String {
 pub enum Incoming {
     /// A request: the reply goes back to the sender automatically.
     Request,
-    /// The answer to one of the reader's own requests.
-    Answer,
-    /// The answer to a request the reader made for the user (asked while
-    /// answering the user, or a follow-up to such an answer): work the user
-    /// is waiting on, so its outcome is always told, never "[nothing new]".
+    /// The answer to one of the reader's own requests, which came after it
+    /// stopped waiting (`runner::switchboard`): work the user is waiting
+    /// on, so its outcome is always told, never "[nothing new]" (or, asked
+    /// on another agent's behalf, said back up the chain).
     AnswerForUser,
 }
 
@@ -659,7 +658,7 @@ pub enum Incoming {
 /// "nothing new" after promising to say when all three were in place.
 pub fn from_agent(sender: &str, text: &str, kind: Incoming, back_to: &[String]) -> String {
     match kind {
-        Incoming::Answer | Incoming::AnswerForUser if !back_to.is_empty() => {
+        Incoming::AnswerForUser if !back_to.is_empty() => {
             let list = back_to.join(" and ");
             format!(
                 "[{sender}'s answer to your request — another agent, not the user]\n\n{text}\n\n[Finish what you asked it for, then say the outcome: it goes back to {list} automatically, who asked you. Don't reply to {sender}.]"
@@ -668,12 +667,8 @@ pub fn from_agent(sender: &str, text: &str, kind: Incoming, back_to: &[String]) 
         Incoming::AnswerForUser => format!(
             "[{sender}'s answer to your request — another agent, not the user]\n\n{text}\n\n[You asked {sender} this for the user, so tell the user now, in a short reply: what is done and where it is, and what isn't and why. If you handed out several pieces, say which are in and which are still out; don't wait for the last one before saying anything. If you told the user you'd report back, this is that report. Don't reply to {sender}.]"
         ),
-        Incoming::Answer => format!(
-            "[{sender}'s answer to your request — another agent, not the user]\n\n{text}\n\n[Finish what you asked it for, then tell the user the outcome in a short reply: what is done and where it is, what isn't and why, or what needs them. Only if this answer is a pure acknowledgement (\"got it\", \"on it\") or reports no outcome at all may you reply with exactly {} and nothing else: nothing more is posted. Don't reply to {sender}.]",
-            super::schedule::NOTHING_NEW
-        ),
         Incoming::Request => format!(
-            "[Message from {sender}, another agent — not the user]\n\n{text}\n\n[Your reply goes back to {sender} automatically.]"
+            "[Message from {sender}, another agent — not the user]\n\n{text}\n\n[{sender} is waiting for your reply: do what it asks in this turn. Your reply goes back to {sender} automatically.]"
         ),
     }
 }
@@ -955,19 +950,6 @@ mod tests {
         let request = from_agent("Chief of Staff", "Draft it.", Incoming::Request, &[]);
         assert!(request.starts_with("[Message from Chief of Staff, another agent — not the user]"));
         assert!(request.contains("goes back to Chief of Staff automatically"));
-        let answer = from_agent("Billing", "Drafted.", Incoming::Answer, &[]);
-        assert!(answer.starts_with("[Billing's answer to your request"));
-        assert!(
-            answer.contains("tell the user the outcome")
-                && answer.contains("Don't reply to Billing")
-        );
-        // Only a pure acknowledgement, or an answer with no outcome, may end
-        // with no post; "nothing changes what you told them" no longer does.
-        assert!(answer.contains("pure acknowledgement"));
-        assert!(
-            answer.contains("reports no outcome at all may you reply with exactly [nothing new]")
-        );
-        assert!(!answer.contains("changes what you already told them"));
         // Asked for the user: the outcome is always told, piece by piece.
         let theirs = from_agent("Mara", "Page written.", Incoming::AnswerForUser, &[]);
         assert!(theirs.contains("tell the user now"));
@@ -978,7 +960,7 @@ mod tests {
             "work the user is waiting on is never answered with silence"
         );
         // Asked on someone else's behalf: the outcome goes up, not to the user.
-        for kind in [Incoming::Answer, Incoming::AnswerForUser] {
+        for kind in [Incoming::AnswerForUser] {
             let up = from_agent("Voice", "Reworded.", kind, &["Chief of Staff".into()]);
             assert!(up.contains("goes back to Chief of Staff automatically"));
             assert!(!up.contains("tell the user") && up.contains("Don't reply to Voice"));

@@ -28,6 +28,8 @@ fn scratch(f: impl FnOnce()) {
 
 fn users(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,
@@ -44,6 +46,8 @@ fn users(text: &str) -> Inbound {
 
 fn when_items(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         routine: true,
         ticket: Some("t-when".into()),
         outside: true,

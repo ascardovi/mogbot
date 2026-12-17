@@ -136,13 +136,6 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         || (runtime.interrupted.is_some() && runtime.noted);
     runtime.agent_in = batch.iter().any(|m| matches!(m.from, From::Agent { .. }))
         || (runtime.interrupted.is_some() && runtime.agent_in);
-    runtime.answers_only = batch.iter().all(|m| {
-        matches!(m.from, From::Agent { .. })
-            && m.reply
-            && m.room.is_none()
-            && m.ticket.is_none()
-            && !m.outside
-    }) && (runtime.interrupted.is_none() || runtime.answers_only);
     runtime.origin = if batch.iter().any(|m| m.from.here()) {
         None
     } else {
@@ -173,7 +166,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     // An answer to a request this agent made on someone else's behalf owes
     // them the outcome (see [`ONWARD`]), so it goes back up the chain.
     let mut onward: HashMap<String, Vec<AgentRef>> = HashMap::new();
-    // Answers to requests made for the user: told to the user (see [`FOR_USER`]).
+    // Answers to requests made for the user: told to the user (`switchboard`).
     let mut for_user: HashSet<String> = HashSet::new();
     // Past the hop cap nothing new can be handed out, so an answer that owes
     // nobody further up is the chain's last word: the user hears it.
@@ -184,8 +177,9 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         };
         let to = if m.reply {
             let up = onward_for(agent_id, &sender.id);
-            if up.is_empty() && m.room.is_none() && (spent || asked_for_user(agent_id, &sender.id))
-            {
+            // A teammate's answer that came after the asker stopped waiting
+            // is always told to the user (`switchboard`).
+            if up.is_empty() && m.room.is_none() {
                 for_user.insert(sender.id.clone());
             }
             onward.insert(sender.id.clone(), up.clone());
@@ -200,6 +194,23 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         }
     }
     runtime.for_user = !for_user.is_empty() || (runtime.interrupted.is_some() && runtime.for_user);
+    // The calls it answers, and the lowest level among those who asked
+    // (`switchboard`): an interrupted turn's carry over to its replacement.
+    if runtime.interrupted.is_none() {
+        runtime.calls.clear();
+        runtime.level_cap = None;
+    }
+    for m in &batch {
+        if let (From::Agent { sender, .. }, false, Some(call)) = (&m.from, m.reply, &m.call) {
+            runtime.calls.push((call.clone(), sender.id.clone()));
+        }
+        if let (From::Agent { .. }, Some(cap)) = (&m.from, m.cap) {
+            runtime.level_cap = Some(match runtime.level_cap {
+                Some(now) => super::switchboard::lower(now, cap),
+                None => cap,
+            });
+        }
+    }
     // So do its scheduled runs: settled when this turn ends.
     runtime
         .tickets
@@ -219,9 +230,9 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
         None if spent => format!(
             "{}{}",
             prompts::chain_spent(runtime.owed.is_empty()),
-            compose(&batch, &onward, &for_user)
+            compose(&batch, &onward)
         ),
-        None => compose(&batch, &onward, &for_user),
+        None => compose(&batch, &onward),
     };
     runtime.prompt = Some(prompt.clone());
     // What an interrupted turn left is told only to a turn in the same place;
@@ -330,11 +341,13 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
     runtime.typed = None;
     runtime.user_asked = false;
     runtime.for_user = false;
+    runtime.level_cap = None;
     runtime.noted = false;
     runtime.agent_in = false;
     runtime.user_text.clear();
     Some(Idle {
         owed: std::mem::take(&mut runtime.owed),
+        calls: std::mem::take(&mut runtime.calls),
         tickets: std::mem::take(&mut runtime.tickets),
         hop,
     })
@@ -343,6 +356,7 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
 /// What a worker going idle still owes (see [`finish_if_idle`]).
 pub(super) struct Idle {
     pub(super) owed: Vec<AgentRef>,
+    pub(super) calls: Vec<(String, String)>,
     pub(super) tickets: Vec<String>,
     /// The hop of the last turn, from before the reset: word sent for it
     /// travels one further, and not past [`MAX_HOPS`].
@@ -459,7 +473,17 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             // Stale dependency and build folders in its home go (`disk`).
             super::disk::after_idle(&agent_id);
             // An interrupted turn whose replacement never ran (stopped).
-            for to in &idle.owed {
+            let why = "it was stopped before it finished.";
+            let name = store::get(&agent_id).map(|a| a.name).unwrap_or_default();
+            let mut answered: Vec<String> = Vec::new();
+            for (call, asker) in &idle.calls {
+                if super::switchboard::answer(call, &format!("{name} couldn't finish: {why}")) {
+                    answered.push(asker.clone());
+                } else {
+                    super::handoffs::settle(asker, call, "stopped");
+                }
+            }
+            for to in idle.owed.iter().filter(|to| !answered.contains(&to.id)) {
                 tell_couldnt_finish(
                     &app,
                     &agent_id,

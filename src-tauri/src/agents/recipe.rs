@@ -339,7 +339,7 @@ pub fn for_agent(id: &str) -> Result<Preview, CommandError> {
         .into_iter()
         .map(|(c, _)| c.title)
         .collect();
-    let independence = Some(super::policy::chosen_level(&agent));
+    let independence = Some(super::policy::own_level(&agent));
     let skills = super::skills_learn::list(&store::agent_home(&agent.id)?);
     Ok(preview_of(build(Source {
         agent: &agent,

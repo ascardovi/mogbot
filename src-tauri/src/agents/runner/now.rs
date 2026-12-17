@@ -20,34 +20,6 @@ pub(super) fn quiet_check_in(agent_id: &str) -> bool {
         })
 }
 
-/// The turn in progress answers nothing but other agents' answers to this
-/// agent's own messages, and owes nobody an outcome: an answer that only
-/// acknowledges, or repeats what the user was already told, may end with
-/// [`super::schedule::NOTHING_NEW`] and post nothing. Observed: a weekly
-/// report sent to the Chief came back as two acknowledgements, and each
-/// became a post in the reporter's chat retelling the Chief's news about a
-/// third agent, which the user had already read in two other chats.
-pub(super) fn quiet_answer(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| {
-            r.running
-                && r.answers_only
-                && r.tickets.is_empty()
-                && !r.user_asked
-                && !r.noted
-                && !r.outside
-                && r.owed.is_empty()
-                && !r.for_user
-                && r.room.is_none()
-        })
-}
-
-/// The quiet line an answer with nothing new for the user leaves.
-pub const ANSWER_READ_LINE: &str = "Read the answer · nothing new for you";
-
 /// A check-in answered [`super::schedule::NOTHING_NEW`]: no reply, no
 /// notification, and the unread its firing line added taken back. One quiet
 /// line says it ran.
@@ -221,21 +193,13 @@ pub(super) static ONWARD: LazyLock<Mutex<OnwardMap>> = LazyLock::new(Default::de
 /// `asker`'s turn is sending `helper` a request: whoever that turn owes an
 /// answer is owed the one `helper`'s reply makes possible too.
 pub fn note_onward(asker: &str, helper: &str) {
-    let (owed, for_user) = RUNTIMES
+    let owed = RUNTIMES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(asker)
-        .map(|r| (r.owed.clone(), r.user_asked || r.for_user))
+        .map(|r| r.owed.clone())
         .unwrap_or_default();
     let key = (asker.to_string(), helper.to_string());
-    {
-        let mut asked = FOR_USER.lock().unwrap_or_else(|e| e.into_inner());
-        if owed.is_empty() && for_user {
-            asked.insert(key.clone());
-        } else {
-            asked.remove(&key);
-        }
-    }
     let mut onward = ONWARD.lock().unwrap_or_else(|e| e.into_inner());
     if owed.is_empty() {
         onward.remove(&key);
@@ -244,22 +208,10 @@ pub fn note_onward(asker: &str, helper: &str) {
     }
 }
 
-/// The (asker, helper) pairs whose latest request was made for the user:
-/// asked in a turn answering the user's own message, or answering an answer
-/// to such a request, and owing no other agent. The helper's answer is work
-/// the user is waiting on, so the turn reading it reports to the user and may
-/// not end with [`super::schedule::NOTHING_NEW`]. Observed: the Chief handed
-/// three asks out, said it would tell the user when all three were in place,
-/// then read each answer as "nothing new" and never did. Written when the
-/// request is sent, replaced by the next one between the same two; in memory
-/// only, like [`ONWARD`].
-pub(super) static FOR_USER: LazyLock<Mutex<HashSet<(String, String)>>> =
-    LazyLock::new(Default::default);
-
 /// Whether the user is waiting on what the turn in progress says, so its
 /// end may notify (desk and phone): they asked (their own message, a
 /// routine, an outside wake, a note the app queued for them), or it reads an
-/// answer to a request made for them ([`FOR_USER`]). A turn that answers
+/// answer a teammate sent after it stopped waiting (`switchboard`). A turn that answers
 /// only other agents is the team talking among itself: its lines stay in
 /// its chat, unread, but nothing is posted or pushed for it. Observed: on a
 /// busy day about 7 in 10 "Finished" pushes were turns like that, and they
@@ -275,15 +227,6 @@ pub(super) fn user_waits_on(agent_id: &str) -> bool {
 /// [`user_waits_on`]'s rule: anything but another agent's word alone.
 pub(super) fn waited_on(from_agent: bool, user_asked: bool, for_user: bool) -> bool {
     !from_agent || user_asked || for_user
-}
-
-/// Whether `asker`'s latest request to `helper` was made for the user (see
-/// [`FOR_USER`]).
-pub(super) fn asked_for_user(asker: &str, helper: &str) -> bool {
-    FOR_USER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(&(asker.to_string(), helper.to_string()))
 }
 
 /// Who `asker` asked `helper` on behalf of (see [`ONWARD`]).
@@ -394,6 +337,16 @@ pub fn next_hop(agent_id: &str) -> Option<u8> {
 pub(super) fn reply_hop(hop: u8) -> Option<u8> {
     let next = hop.saturating_add(1);
     (next <= MAX_HOPS).then_some(next)
+}
+
+/// The level the turn in progress may run at no higher than: the lowest
+/// of the agents whose `message_agent` requests it answers (`switchboard`).
+pub fn level_cap(agent_id: &str) -> Option<super::independence::Level> {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .and_then(|r| r.level_cap)
 }
 
 /// Whether a worker is draining this agent's inbox (a turn is running or about to).

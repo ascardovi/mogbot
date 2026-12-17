@@ -13,6 +13,8 @@ fn scratch(f: impl FnOnce()) {
 
 fn said(text: &str, conversation: Option<&str>) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,

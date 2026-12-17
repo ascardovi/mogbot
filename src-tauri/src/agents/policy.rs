@@ -815,9 +815,21 @@ pub fn is_admin(agent: &Agent) -> bool {
     super::admin::is_admin(agent)
 }
 
-/// The level the user chose for it: its own, or the team's (before any
-/// outside-text cap). What Go hard's local auto-allow reads.
+/// The level its turn runs at (before any outside-text cap): its own, or
+/// the team's, and never higher than the agent that handed it the job in
+/// progress (`runner::switchboard`): a teammate asked by a Careful agent
+/// works carefully, whatever its own level. What every decision reads.
 pub fn chosen_level(agent: &Agent) -> Level {
+    let own = own_level(agent);
+    match super::runner::level_cap(&agent.id) {
+        Some(cap) => super::runner::switchboard::lower(own, cap),
+        None => own,
+    }
+}
+
+/// The level the user chose for it: its own, or the team's, whatever the
+/// job in progress (what its settings and recipe show).
+pub fn own_level(agent: &Agent) -> Level {
     load()
         .agents
         .get(&agent.id)
@@ -833,8 +845,7 @@ pub fn own_independence(saved: &Saved, agent_id: &str) -> Option<Level> {
 /// The level its turns run at: its own, or the team's; never Go hard when
 /// the turn answers outside text (`independence::for_turn`).
 pub fn independence_for(agent: &Agent, outside: bool) -> Level {
-    let own = load().agents.get(&agent.id).and_then(|o| o.independence);
-    super::independence::for_turn(own.unwrap_or_else(super::independence::level), outside)
+    super::independence::for_turn(chosen_level(agent), outside)
 }
 
 /* ------------------------------------------------------- enforcement */

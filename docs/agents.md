@@ -1185,7 +1185,7 @@ those turns exposed is replaced once at the next launch.)
 | Tool | Who | What |
 | --- | --- | --- |
 | `list_agents` | all | names, roles, busy / waiting |
-| `message_agent` | all | async: records "Messaged X" here and "Message from Y" there, queues a turn for X |
+| `message_agent` | all | call and wait: records "Messaged X" here and "Message from Y" there, queues a turn for X and returns X's reply as the tool result (below, "Asking a teammate") |
 | `team_lookup` | all | read-only: what the rest of the team handed back, ranked and cited, ≤ 1,500 characters (below, "Knowing what the team did") |
 | `project_*`, `session_*`, `preview_screenshot`, `git_status`, `push`, `deploy_status` | all | working on projects, below |
 | `share_file` | all | hands the user a file it made: copied into its `attachments/`, posted as its own message with a file card |
@@ -1200,16 +1200,45 @@ those turns exposed is replaced once at the next launch.)
 | `add_to_room`, `remove_from_room` | Chief | change who's in a room (it keeps 2–6); a joiner gets the room's files |
 | `approve` | CLI only | the permission prompt tool (below) |
 
-**Answers come back on their own.** A `message_agent` request is a debt: the
-turn that handles it owes the sender an answer. When that turn ends, whatever
-it said (or "couldn't finish: …" if it failed) is delivered back to the
-sender as its answer (`runner::return_results`), so delegated work always
-reports back and the delegate never spends a tool call doing it. Messaging
-the sender during the turn settles the debt instead (`runner::settle`). An
-answer is framed differently from a request ("Billing's answer to your
-request … tell the user the outcome; don't reply"), and handling it owes
-nobody anything, so answers can't ping-pong. Stop drops the debt; an
-interrupted turn passes it to the turn that replaces it.
+**Asking a teammate: call and wait** (`runner/switchboard.rs`, 16 Dec 2026).
+`message_agent` works the way an engine's own helper does: the teammate runs
+as itself (its own session, memory, logins, project and engine), and the
+asker's tool call waits for the end of the teammate's turn that answers it
+(`after_turn::return_results`, which runs however that turn ends). Its reply,
+plus the title of any result card it shared, is the tool's result, in the
+asker's own turn: no answer turn and no "[nothing new]". A busy teammate
+takes it after its current turn; the window counts from the call.
+
+- **The window is 240 seconds**, the approval cards' budget, under every
+  engine's tool timeout (Claude Code's raised `MCP_TOOL_TIMEOUT`, Codex's
+  `tool_timeout_sec=300`, OpenCode's `mcp_timeout`). Past it the call returns
+  "{name} is still on it; its answer will come to you as a new message; the
+  user can see it in {name}'s chat", and the asker tells the user and ends.
+  The same happens when the user writes to the asker mid-wait
+  (`switchboard::cancel_for` in `enqueue_user`) and when the asker's turn is
+  stopped. The late answer always starts one asker turn framed as work for the
+  user (`Incoming::AnswerForUser`), which must report; a paused asker gets the
+  answer in its chat and a notification, and it is held for its next turn too.
+- **Refused at once**, in the live turn, with a reason the asker relays: a
+  paused teammate (the user can Resume it); a teammate waiting, directly or
+  through others, on the asker (a wait-for graph of the calls live now); a
+  chain of waiting agents deeper than 3 (`switchboard::MAX_DEPTH`); a request
+  to an agent this turn owes an answer (its reply goes back by itself).
+- **Slots.** A waiting call lends its turn slot to the agents it waits on
+  (`switchboard::lend`), so waiters can never hold every slot.
+- **Trust.** A handed-off job runs at the lower of the asker's and the
+  teammate's independence levels: the request carries the asker's level
+  (`Inbound::cap`) and `policy::chosen_level` caps the turn answering it
+  (`own_level` is the setting itself). Before this the delegate ran at its own
+  level, so a Careful agent could get a Bold one to do what it would have
+  asked about.
+- **Written down** (`runner/handoffs.rs`): a call that stops waiting without
+  the answer adds a line to the asker's `handoffs.jsonl`; the teammate's turn
+  end settles it (answered, failed or stopped), never a model, and it survives
+  a restart through the inbox.
+
+Stop drops what an interrupted turn owes; an interrupted turn passes its calls
+and its cap to the turn that replaces it.
 
 **Outside text taints one turn, not the next.** A "When…" routine's items
 (or a message carrying their taint) seal the turn that answers them, and a turn

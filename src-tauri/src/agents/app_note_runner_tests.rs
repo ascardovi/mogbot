@@ -29,6 +29,8 @@ fn chief() -> store::Agent {
 
 fn plain(text: &str, from: From) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from,

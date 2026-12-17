@@ -200,7 +200,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "message_agent",
-        description: "Hand another agent work, or answer one. Asynchronous: it returns once delivered; they work in their own conversation and their answer comes back to you as a new message. Brief them in a few lines: they don't see your conversation with the user. Pass on a file (one the user attached) by its full path, never just its name: they can read it there.",
+        description: "Ask another of the user's agents and wait for its answer, which comes back as this tool's result (up to 4 minutes; past that it says who is still on it and the answer comes to you later as a new message). It works as itself, with its own memory, logins and project. Brief it in a few lines: it doesn't see your conversation with the user. Pass on a file by its full path.",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -950,7 +950,7 @@ async fn call(
 ) -> Value {
     match name {
         "list_agents" => list_agents(caller),
-        "message_agent" => message_agent(app, caller, args),
+        "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
         super::team_record::TOOL => team_lookup(caller, args).await,
@@ -1720,7 +1720,29 @@ fn peer(agent: &store::Agent) -> AgentRef {
     }
 }
 
-fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+/// Who there is to ask, for a name that matched nobody.
+fn team_names(caller: &store::Agent) -> String {
+    let names: Vec<String> = store::list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.id != caller.id && !a.hidden)
+        .map(|a| a.name)
+        .collect();
+    if names.is_empty() {
+        "There are no other agents yet.".to_string()
+    } else {
+        format!("Your teammates: {}.", names.join(", "))
+    }
+}
+
+/// `message_agent`: ask a teammate and wait for its answer
+/// (`runner::switchboard`). The teammate runs as itself; its reply is this
+/// call's result, in the asker's own turn. Past the window (or when the user
+/// writes to the asker meanwhile) the call says who is still on it, the
+/// hand-off is written down (`runner::handoffs`) and the answer starts one
+/// asker turn when it lands.
+async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
+    use runner::switchboard::{self, Outcome};
     let (Some(target_name), Some(body)) = (arg(args, "agent"), arg(args, "message")) else {
         return error("Both `agent` and `message` are required.");
     };
@@ -1728,28 +1750,30 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         Ok(Some(t)) => t,
         _ => {
             return error(format!(
-                "There's no agent called {target_name}. list_agents shows who exists."
+                "There's no agent called {target_name}. {}",
+                team_names(caller)
             ))
         }
     };
     if target.id == caller.id {
         return error("That's you.");
     }
-    // A plain agent takes work from the user only (`plain`).
-    if target.plain() {
-        return error(format!(
-            "{} works only with the user directly. Do this yourself or hand it to another agent.",
-            target.name
+    // Paused: nothing would happen until the user resumes it.
+    if target.paused {
+        return error(paused_refusal(&target.name));
+    }
+    // It asked this agent: what this turn says goes back to it by itself.
+    if runner::owes(&caller.id, &target.id) {
+        return error(switchboard::refusal_text(
+            &switchboard::Refusal::WaitsOnYou,
+            &target.name,
         ));
     }
-    // The hop cap stops new work being handed out, never an answer going
-    // home to the agent that asked (`runner::answer_way`).
-    let hop = if runner::owes(&caller.id, &target.id) {
-        runner::answer_hop(&caller.id)
-    } else {
-        runner::next_hop(&caller.id)
-    };
-    let Some(hop) = hop else {
+    // A wait in a circle, or a chain too deep.
+    if let Err(why) = switchboard::check(&caller.id, &target.id) {
+        return error(switchboard::refusal_text(&why, &target.name));
+    }
+    let Some(hop) = runner::next_hop(&caller.id) else {
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");
     };
     // "The user approved" with nothing of theirs behind it, or a send after
@@ -1759,101 +1783,91 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
         return error(why);
     }
     // Handing out work is capped per reply, and an agent that just came in
-    // with an import stays quiet until the user says hi. An answer to an
-    // agent that asked isn't new work.
-    if !runner::owes(&caller.id, &target.id) {
-        if let Err(why) = super::team_setup::admit(
-            &caller.id,
-            runner::turn_number(&caller.id),
-            &target.id,
-            &target.name,
-            super::team_setup::is_quiet(&target.id),
-        ) {
-            return error(why);
-        }
+    // with an import stays quiet until the user says hi.
+    if let Err(why) = super::team_setup::admit(
+        &caller.id,
+        runner::turn_number(&caller.id),
+        &target.id,
+        &target.name,
+        super::team_setup::is_quiet(&target.id),
+    ) {
+        return error(why);
     }
-    // Answering a request the target sent: settles it (see runner::settle).
-    let answer = runner::settle(&caller.id, &target.id);
     // The Chief passing on the user's "try again": the target may ask again
     // for what expired unanswered.
     runner::relay_lifts_expired(caller, &target.id);
     let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body);
     sent.peer = Some(peer(&target));
     let _ = runner::record(app, sent);
-    let _ = runner::record(app, received_line(caller, &target, body, answer));
+    let _ = runner::record(app, received_line(caller, &target, body, false));
     // Sent from a turn answering outside text: the taint goes with it, so
     // the recipient can't be talked into what the sender couldn't do.
     let outside = runner::from_outside(&caller.id);
-    if answer {
-        super::tasks::answered(&caller.id, &target.id);
-        runner::enqueue_reply_from(
-            app,
-            &target.id,
-            body.to_string(),
-            peer(caller),
-            hop,
-            outside,
-        );
-        return text(if target.paused {
-            held_not_delivered(&target.name)
-        } else {
-            format!("Delivered to {}.", target.name)
-        });
-    }
     // Asked while answering someone: they're owed what this makes possible.
     runner::note_onward(&caller.id, &target.id);
-    // The ask goes on the helper's own list so it can't drop, and the sender
-    // hears when another agent already has the same thing open.
-    let elsewhere = super::tasks::similar_elsewhere(body, &target.id);
-    let (_, repeat) = super::tasks::from_ask(&target.id, caller, body);
     // A plan the user allowed goes with the work (`plan_grant`).
     let carried = !outside && super::plan_grant::carry(&caller.id, &target.id, store::now_ms());
-    runner::enqueue_request(
+    // The teammate works at no higher a level than this agent (`policy::chosen_level`).
+    let cap = super::policy::chosen_level(caller);
+    let call = store::new_id();
+    let mut waiting = switchboard::open(&call, &caller.id, &target.id);
+    runner::enqueue_call(
         app,
         &target.id,
+        &call,
         body.to_string(),
         peer(caller),
         hop,
         outside,
+        cap,
     );
+    // While it waits, its turn slot is the teammate's to use.
+    let lent = runner::lend_slot();
+    let outcome = waiting.wait(switchboard::window()).await;
+    drop(lent);
     let plan = if carried {
-        " The user's OK for your plan goes with it: what it lists runs without a card for them too."
+        " The user's OK for your plan went with it."
     } else {
         ""
     };
-    let dup = match (&elsewhere, repeat) {
-        (Some((who, what, ago)), _) => format!(
-            " Heads-up: {who} already has something like this open (\"{what}\", {ago} ago). If it's the same job, tell {who} instead of doing it twice."
-        ),
-        (None, true) => format!(" {} already had this open; it stays one task and was nudged, not doubled.", target.name),
-        _ => String::new(),
-    };
-    if target.paused {
-        return text(held_not_delivered(&target.name));
+    match outcome {
+        Outcome::Answered(reply) => text(format!(
+            "{name} answered:\n\n{reply}\n\n[That is {name}'s reply. Use it to finish what the user asked; tell the user what it means for them. Don't message {name} to say thanks.]{plan}",
+            name = target.name
+        )),
+        Outcome::StillOnIt | Outcome::UserWrote => {
+            super::runner::handoffs::open(&call, &peer(caller), &peer(&target), body);
+            let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
+            let why = if outcome == Outcome::UserWrote {
+                "The user just wrote to you, so you stopped waiting. "
+            } else {
+                ""
+            };
+            text(format!(
+                "{why}{name} is still on it; its answer will come to you as a new message; the user can see it in {name}'s chat. Tell the user that in one line, then carry on with anything else or end your reply. Don't say it's done.{plan}",
+                name = target.name
+            ))
+        }
     }
-    text(format!(
-        "Delivered to {}. Their answer comes back to you as a new message when they're done; don't wait for it.{plan}{dup}",
-        target.name
-    ))
 }
 
-/// What `message_agent` answers when the target is paused: the message is
-/// held (`runner::paused`), so "Delivered" would be untrue and the sender
-/// would tell the user work is under way that hasn't started.
-fn held_not_delivered(name: &str) -> String {
+/// What `message_agent` answers when the target is paused: nothing is sent,
+/// and the asker relays it so the user can Resume it.
+fn paused_refusal(name: &str) -> String {
     format!(
-        "NOT delivered: {name} is paused, so this is held and nothing happens until the user resumes {name}. Tell the user that now, in this reply. If the work can't wait, do it yourself or give it to someone who isn't paused."
+        "Not sent: {name} is paused, so nothing would happen until the user resumes it. Tell the user that now, in this reply (they can Resume {name} from its chat). If the work can't wait, do it yourself."
     )
 }
 
 #[cfg(test)]
-mod held_not_delivered_tests {
+mod paused_refusal_tests {
     #[test]
-    fn a_paused_target_is_never_called_delivered() {
-        let said = super::held_not_delivered("Xavi");
-        assert!(said.starts_with("NOT delivered"));
+    fn a_paused_target_is_refused_and_said_to_the_user() {
+        let said = super::paused_refusal("Xavi");
+        assert!(said.starts_with("Not sent"));
         assert!(said.contains("Xavi is paused"));
         assert!(said.contains("Tell the user"));
+        assert!(said.contains("Resume Xavi"));
     }
 }
 

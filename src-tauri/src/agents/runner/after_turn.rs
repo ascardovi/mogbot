@@ -273,6 +273,7 @@ pub(super) fn take_owed(agent_id: &str) -> Vec<AgentRef> {
 /// reports back and the agent never has to spend a tool call on it.
 pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error: Option<String>) {
     let owed = take_owed(agent_id);
+    let calls = take_calls(agent_id);
     if owed.is_empty() {
         return;
     }
@@ -287,6 +288,9 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
         .filter(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
         .map(|m| m.text)
         .collect();
+    let stopped = error
+        .as_deref()
+        .is_some_and(|e| e.starts_with("it was stopped"));
     let text = match (error, said.is_empty()) {
         (Some(e), _) => format!("{} couldn't finish: {e}", me.name),
         (None, true) => format!("{} finished without saying anything.", me.name),
@@ -296,17 +300,57 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
 ",
         ),
     };
+    // The result card it shared, by title, so the asker can name it.
+    let cards: Vec<String> = store::messages(agent_id, 40)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m.ts >= since)
+        .filter_map(|m| m.result.map(|r| r.title))
+        .collect();
+    let reply = match cards.as_slice() {
+        [] => text.clone(),
+        titles => format!(
+            "{text}\n\n[Result card in {}'s chat: {}]",
+            me.name,
+            titles.join("; ")
+        ),
+    };
     let sender = AgentRef {
         id: me.id.clone(),
         name: me.name.clone(),
     };
-    for to in owed {
-        match &error_for_tasks {
-            Some(_) => crate::agents::tasks::failed(agent_id, &to.id, &text),
-            None => crate::agents::tasks::answered(agent_id, &to.id),
+    let outcome = match (&error_for_tasks, stopped) {
+        (None, _) => "answered",
+        (Some(_), true) => "stopped",
+        (Some(_), false) => "failed",
+    };
+    // A call still waited on gets the reply as its tool result, in the
+    // asker's own turn (`switchboard`). Every other call was written down
+    // when its asker stopped waiting: settled here, and the asker's turn is
+    // started with the answer, marked as work for the user.
+    let mut answered: Vec<String> = Vec::new();
+    for (call, asker) in &calls {
+        if super::switchboard::answer(call, &reply) {
+            answered.push(asker.clone());
+        } else {
+            super::handoffs::settle(asker, call, outcome);
         }
-        give_answer(app, &to, &sender, text.clone(), hop, outside);
     }
+    for to in owed {
+        if answered.contains(&to.id) {
+            continue;
+        }
+        give_answer(app, &to, &sender, reply.clone(), hop, outside);
+    }
+}
+
+/// The `message_agent` calls the turn in progress answered (see `Runtime::calls`).
+pub(super) fn take_calls(agent_id: &str) -> Vec<(String, String)> {
+    let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
+    runtimes
+        .get_mut(agent_id)
+        .map(|r| std::mem::take(&mut r.calls))
+        .unwrap_or_default()
 }
 
 /// For a bound agent whose project is a git repository: where it works (its

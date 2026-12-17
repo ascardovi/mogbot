@@ -511,6 +511,8 @@ pub(super) fn resume_inbounds(took: &[Inbound], resume: u8, note: String) -> Vec
         .collect();
     if out.is_empty() {
         out.push(Inbound {
+            call: None,
+            cap: None,
             id: store::new_id(),
             text: String::new(),
             from: From::App,

@@ -2,6 +2,8 @@ use super::*;
 
 fn msg(from: From, routine: bool, outside: bool) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: "m1".into(),
         text: "hello".into(),
         from,

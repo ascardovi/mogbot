@@ -3,14 +3,9 @@
 use super::*;
 
 /// `onward`: for an answer, who the request was asked on behalf of, by the
-/// helper's id (see [`ONWARD`]); the turn's outcome goes to them.
-/// `for_user`: helpers whose answer is to a request made for the user (see
-/// [`FOR_USER`]); the turn tells the user the outcome.
-pub(super) fn compose(
-    batch: &[Inbound],
-    onward: &HashMap<String, Vec<AgentRef>>,
-    for_user: &HashSet<String>,
-) -> String {
+/// helper's id (see [`ONWARD`]); the turn's outcome goes to them. Any other
+/// answer is told to the user (`switchboard`).
+pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>) -> String {
     batch
         .iter()
         // A pick-up's note is said once, in the app's words, to whoever
@@ -29,10 +24,9 @@ pub(super) fn compose(
                         .unwrap_or_default(),
                     false => Vec::new(),
                 };
-                let reply = match (m.reply, for_user.contains(&sender.id)) {
-                    (false, _) => prompts::Incoming::Request,
-                    (true, true) => prompts::Incoming::AnswerForUser,
-                    (true, false) => prompts::Incoming::Answer,
+                let reply = match m.reply {
+                    false => prompts::Incoming::Request,
+                    true => prompts::Incoming::AnswerForUser,
                 };
                 prompts::from_agent(&sender.name, &m.text, reply, &back_to)
             }

@@ -23,6 +23,8 @@ fn typed(said: &str) -> Inbound {
 /// What the app queues "from the user" that the user never typed.
 fn notice(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,

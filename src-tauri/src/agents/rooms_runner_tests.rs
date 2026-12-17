@@ -13,6 +13,8 @@ fn scratch(f: impl FnOnce()) {
 
 fn direct(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: store::new_id(),
         text: text.into(),
         from: From::User,
@@ -29,6 +31,8 @@ fn direct(text: &str) -> Inbound {
 
 fn in_room(room: &str, text: &str, hop: u8, from_name: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         room: Some(RoomRef {
             room_id: room.into(),
             hop,

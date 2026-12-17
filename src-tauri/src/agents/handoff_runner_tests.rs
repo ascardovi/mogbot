@@ -100,6 +100,8 @@ fn chief() -> store::Agent {
 
 fn user(text: &str) -> Inbound {
     Inbound {
+        call: None,
+        cap: None,
         id: String::new(),
         text: text.into(),
         from: From::User,
@@ -227,37 +229,23 @@ fn only_a_check_in_alone_may_finish_with_nothing_new() {
     });
 }
 
-/// An answer to this agent's own message, owing nobody, may end with no
-/// post; one carrying an outcome up the chain, or batched with the user's
-/// words, a request or a routine, may not.
+/// A teammate's answer that comes as a turn came after the asker stopped
+/// waiting (`switchboard`): it is always told to the user, never
+/// "[nothing new]"; one asked on another agent's behalf goes up the chain.
 #[test]
-fn only_answers_owing_nobody_may_finish_with_nothing_new() {
+fn every_late_answer_is_told_never_nothing_new() {
     scratch(|| {
         let chief = agent("Chief");
         let ops = agent("Ops");
         let helper = agent("Helper");
 
-        // Ops sent the Chief a report; two acknowledgements come back.
+        // Two answers come back to Ops: both told to the user.
         queue(&ops.id, says("Noted, nothing to patch.", &chief, true));
         queue(&ops.id, says("Helper confirmed it too.", &chief, true));
         let batch = take_batch(&ops.id).unwrap();
-        assert!(batch.prompt.contains("[nothing new]"));
-        assert!(quiet_answer(&ops.id));
-        assert!(!quiet_check_in(&ops.id), "not a check-in");
-        finish(&ops.id);
-
-        // With the user's own words: they get an answer.
-        queue(&ops.id, says("Noted.", &chief, true));
-        queue(&ops.id, user("anything else?"));
-        take_batch(&ops.id).unwrap();
-        assert!(!quiet_answer(&ops.id));
-        finish(&ops.id);
-
-        // A request from another agent is owed a reply.
-        queue(&ops.id, says("Check the Node versions.", &chief, false));
-        take_batch(&ops.id).unwrap();
-        assert!(!quiet_answer(&ops.id));
-        take_owed(&ops.id);
+        assert!(!batch.prompt.contains("[nothing new]"));
+        assert!(batch.prompt.contains("tell the user now"));
+        assert!(user_waits_on(&ops.id), "the user hears it");
         finish(&ops.id);
 
         // An answer to a request made for the Chief carries its outcome up.
@@ -269,65 +257,8 @@ fn only_answers_owing_nobody_may_finish_with_nothing_new() {
         queue(&ops.id, says("All on 22.x.", &helper, true));
         let batch = take_batch(&ops.id).unwrap();
         assert!(!batch.prompt.contains("[nothing new]"));
-        assert!(!quiet_answer(&ops.id));
+        assert!(batch.prompt.contains("goes back to Chief automatically"));
         RUNTIMES.lock().unwrap().remove(&ops.id);
-    });
-}
-
-/// The Chief hands the user's asks out; each answer is work the user is
-/// waiting on, told to them, never "[nothing new]". So is the answer to a
-/// follow-up the Chief sends while reading one of those answers. A request
-/// the user never asked for may still end quietly on an acknowledgement.
-#[test]
-fn answers_to_work_asked_for_the_user_are_always_told() {
-    scratch(|| {
-        let chief = agent("Chief");
-        let mara = agent("Mara");
-        let theo = agent("Theo");
-
-        // The user asks; the Chief hands two pieces out.
-        queue(&chief.id, user("Build the page and write the brief."));
-        take_batch(&chief.id).unwrap();
-        note_onward(&chief.id, &mara.id);
-        note_onward(&chief.id, &theo.id);
-        finish(&chief.id);
-
-        // Mara's answer: told to the user, piece by piece.
-        queue(
-            &chief.id,
-            says("Page written at site/index.html.", &mara, true),
-        );
-        let batch = take_batch(&chief.id).unwrap();
-        assert!(!batch.prompt.contains("[nothing new]"));
-        assert!(batch
-            .prompt
-            .contains("which are in and which are still out"));
-        assert!(!quiet_answer(&chief.id));
-        // A follow-up sent while reading it is still the user's work.
-        note_onward(&chief.id, &mara.id);
-        finish(&chief.id);
-        queue(&chief.id, says("Fixed the price.", &mara, true));
-        take_batch(&chief.id).unwrap();
-        assert!(!quiet_answer(&chief.id));
-        finish(&chief.id);
-
-        // Theo's answer, too.
-        queue(&chief.id, says("Brief done.", &theo, true));
-        take_batch(&chief.id).unwrap();
-        assert!(!quiet_answer(&chief.id));
-        finish(&chief.id);
-
-        // Mara sent Theo a report the user never asked for (nothing noted
-        // for the user): Theo's "Noted, thanks." may still end quietly.
-        queue(&mara.id, says("Noted, thanks.", &theo, true));
-        let batch = take_batch(&mara.id).unwrap();
-        assert!(batch.prompt.contains("[nothing new]"));
-        assert!(
-            quiet_answer(&mara.id),
-            "an acknowledgement of nothing the user asked"
-        );
-        RUNTIMES.lock().unwrap().remove(&chief.id);
-        RUNTIMES.lock().unwrap().remove(&mara.id);
     });
 }
 
@@ -362,5 +293,62 @@ fn a_three_level_chain_reports_all_the_way_up() {
         for x in [&chief, &a, &b, &c] {
             RUNTIMES.lock().unwrap().remove(&x.id);
         }
+    });
+}
+
+/// A `message_agent` call: the turn answering it knows the call (so its end
+/// reaches the waiting tool call) and runs at no higher a level than the
+/// agent that asked (`switchboard`, `policy::chosen_level`).
+#[test]
+fn a_call_is_answered_by_its_turn_at_the_lower_level() {
+    use crate::agents::independence::Level;
+    scratch(|| {
+        let asker = agent("Careful");
+        let helper = agent("Bold");
+        crate::agents::independence::set_level(Level::FullSend, 1).unwrap();
+        assert_eq!(
+            crate::agents::policy::chosen_level(&helper),
+            Level::FullSend
+        );
+
+        let mut ask = says("Post the update.", &asker, false);
+        ask.call = Some("call-x".into());
+        ask.cap = Some(Level::Often);
+        queue(&helper.id, ask);
+        let batch = take_batch(&helper.id).unwrap();
+        assert!(batch.prompt.contains("is waiting for your reply"));
+        assert_eq!(
+            RUNTIMES.lock().unwrap()[&helper.id].calls,
+            vec![("call-x".to_string(), asker.id.clone())]
+        );
+        assert_eq!(
+            crate::agents::policy::chosen_level(&helper),
+            Level::Often,
+            "a handed-off job runs at the lower level"
+        );
+        assert_eq!(
+            crate::agents::policy::own_level(&helper),
+            Level::FullSend,
+            "its own setting is unchanged"
+        );
+        // Its end hands the reply to the waiting call.
+        let mut waiting = switchboard::open("call-x", &asker.id, &helper.id);
+        let calls = take_calls(&helper.id);
+        assert!(switchboard::answer(&calls[0].0, "Posted."));
+        let got = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(waiting.wait(Duration::from_secs(1)));
+        assert_eq!(got, switchboard::Outcome::Answered("Posted.".into()));
+        finish(&helper.id);
+        // The next job, from the user, runs at its own level again.
+        queue(&helper.id, user("hi"));
+        take_batch(&helper.id).unwrap();
+        assert_eq!(
+            crate::agents::policy::chosen_level(&helper),
+            Level::FullSend
+        );
+        RUNTIMES.lock().unwrap().remove(&helper.id);
     });
 }
