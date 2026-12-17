@@ -821,6 +821,8 @@ pub fn is_admin(agent: &Agent) -> bool {
 /// works carefully, whatever its own level. What every decision reads.
 pub fn chosen_level(agent: &Agent) -> Level {
     let own = own_level(agent);
+    // Started with the outward hold: no higher than Bold this run (`hold`).
+    let own = super::hold::cap(own);
     match super::runner::level_cap(&agent.id) {
         Some(cap) => super::runner::switchboard::lower(own, cap),
         None => own,

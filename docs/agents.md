@@ -1185,6 +1185,19 @@ For people who live in a terminal and want to see what ran:
 None of these is a phone or Remote Access surface; only the desk's commands
 read them.
 
+- **Hold outward actions for one run** (`agents/hold.rs`, advanced): start
+  the app with `MOGBOT_HOLD_OUTWARD=1` in its environment (the brand's slug
+  in capitals, then `_HOLD_OUTWARD`) and, for as long as that process runs,
+  every agent's effective level is capped at Bold (`policy::chosen_level`,
+  so every engine, routines and hand-offs too): pushing, `gh` writes,
+  publishing, production deploys, sending mail or messages, payments and
+  network writes off this Mac each ask on an ordinary card, and neither a
+  plan grant nor a remembered "always allow" covers them. Local edits and
+  commits still run. Nothing on disk changes (no agent's stored level, no
+  setting); a relaunch without the variable is exactly as before. The
+  Chief's chat gets one line at start: "Pushing, publishing and sending are
+  waiting for your OK until the app is restarted."
+
 ## Tools agents get (`src-tauri/src/agents/mcp.rs`)
 
 Served by the existing loopback agent bridge at `/mcp/agent`. The path names

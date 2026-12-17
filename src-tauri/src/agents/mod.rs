@@ -118,6 +118,7 @@ pub mod go_hard;
 pub mod guide;
 pub mod handoff;
 pub mod harvest;
+pub mod hold;
 pub mod identity;
 pub mod import;
 pub mod import_choice;

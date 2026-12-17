@@ -3955,7 +3955,8 @@ pub(super) enum Decision {
 /// never on Go hard's floor). With a one-time grant from a late Allow, the
 /// only way past a card: no setting (the independence level included) opens another.
 fn always_allowed(caller: &store::Agent, tool: &str, input: &Value) -> bool {
-    super::remember::covers(caller, tool, input)
+    // The outward hold: Bold's ask list waits for a card this run (`hold`).
+    !super::hold::holds(caller, tool, input) && super::remember::covers(caller, tool, input)
 }
 
 /// Decide a tool call the engine wants the user's OK for: a one-time grant
@@ -4443,6 +4444,10 @@ fn under_plan(
 ) -> bool {
     let now = store::now_ms();
     if outside || !super::plan_grant::holds(&caller.id, now) {
+        return false;
+    }
+    // The outward hold: no plan covers Bold's ask list this run (`hold`).
+    if super::hold::holds(caller, tool, input) {
         return false;
     }
     let Some(ctx) = super::autoallow::Ctx::for_agent(caller) else {
@@ -5521,3 +5526,7 @@ mod tests {
         assert_eq!(offered, super::super::templates::ids());
     }
 }
+
+#[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;

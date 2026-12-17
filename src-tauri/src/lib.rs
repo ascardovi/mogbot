@@ -318,6 +318,8 @@ pub fn run() {
                 }
                 // Agents' secrets, known to redaction before any turn runs.
                 let _ = tauri::async_runtime::spawn_blocking(agents::secrets::load_known).await;
+                // Started with the outward hold: one line in the Chief's chat (`hold`).
+                agents::hold::announce(&badge_app);
                 // Connections' tokens too (`agents/connections.rs`).
                 let _ = tauri::async_runtime::spawn_blocking(agents::connections::load_known).await;
                 // The Slack token too (`agents/slack.rs`).
