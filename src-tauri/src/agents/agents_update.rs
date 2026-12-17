@@ -147,7 +147,7 @@ pub fn backup(root: &Path, agents: &[store::Agent]) -> Result<PathBuf, String> {
         .join("backups");
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dest = base.join(format!("before-agents-update-{stamp}"));
-    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    store::ensure_private_dir(&base).map_err(|e| e.to_string())?;
     std::fs::create_dir(&dest).map_err(|e| e.to_string())?;
     let mut manifest = vec![format!(
         "A copy of the agents' state before the update ({stamp}). Restore by quitting the app and copying these files back over {}.",
