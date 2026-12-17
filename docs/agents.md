@@ -886,6 +886,28 @@ find this agent's conversation" (`mark::never_spawned`; after a crash it is
 still left for Continue). Observed: ten "couldn't find" lines and six
 cap-hit "Continue"s in a week, each waiting on a typed "Continue".
 
+**The engine's own errors are not answers.** Claude Code writes an API
+error into the conversation as an assistant message of its own (model
+`<synthetic>`, "API Error: …"), sometimes mid-turn and then carries on (2.1.351
+drops an image the API refused and asks again). That is never an agent bubble
+(`stream::engine_error`, `Step::EngineError`): it is a failed step in "What it
+did" in the app's words (`failure::engine_error_step`). When it was all the
+turn said, the turn failed: if the engine finished, no tool was called and the
+error is one a second try gets past (an image it took out, overloaded, a 5xx,
+the network; never the usage limit, a sign-in, a 429 or a conversation too
+long: `failure::retry_once`), the same message is sent once more in the same
+conversation with one line saying so (`engine_retry_due`; the retry runs with
+`retry_fresh` false, so never twice). Otherwise, or when the retry fails too,
+the error line says it in the app's words and to send it again. Observed 17
+Dec 2026: seven raw "API Error: an image … could not be processed" bubbles in
+one turn that otherwise finished. Their cause was ours: the masked copy of the
+transcript (`transcript::mask`) had written `*` over a key-shaped run inside an
+image's base64, and that copy was put back for a new working folder. Base64
+media (`"data"`, `"base64"`, `;base64,`) is never masked now, and on a tie the
+engine's own copy is put back, not the masked one. Codex and OpenCode report
+their errors as `turn.failed` / JSON-RPC errors (`Step::Failed`), never as
+reply text, so they had no such hole.
+
 **Nothing goes silent.** A worker that panics mid-turn resets the agent
 (idle, slot freed, an error line saying the turn didn't finish) instead of
 leaving it "working" forever. The panic is caught (`catch_unwind`) and

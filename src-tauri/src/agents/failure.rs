@@ -256,6 +256,13 @@ fn plain_other(engine: Engine, detail: &str) -> String {
     ]) {
         return format!("This conversation is too long for {who} to carry on. Start fresh (the agent keeps its memory), then send this again.");
     }
+    if has(&[IMAGE_DROPPED]) {
+        return format!("{who} couldn't use an image in this conversation and stopped before finishing. Send your message again.");
+    }
+    if lower.trim_start().starts_with("api error") {
+        tracing::warn!("[Agents] {who} ended on an API error: {}", detail.trim());
+        return format!("{who} got an error back from {by} and stopped before finishing. Send your message again; if it happens again, start a fresh conversation.");
+    }
     if is_raw(detail) {
         tracing::warn!(
             "[Agents] {who} failed with output we can't name: {}",
@@ -264,6 +271,46 @@ fn plain_other(engine: Engine, detail: &str) -> String {
         return format!("{who} stopped with an error it didn't explain. Retry; if it happens again, start a fresh conversation.");
     }
     detail.trim().to_string()
+}
+
+/// Claude Code's words when the API refused an image in the conversation
+/// and it took the image out ("API Error: an image in the conversation
+/// could not be processed and was removed. …", 2.1.351).
+const IMAGE_DROPPED: &str = "could not be processed and was removed";
+
+/// The engine's own API error (`stream::engine_error`) as a step of "What
+/// it did": what happened, in the app's words, never the raw text.
+pub fn engine_error_step(engine: Engine, detail: &str) -> String {
+    let who = engine.label();
+    if detail.to_lowercase().contains(IMAGE_DROPPED) {
+        format!("{who} couldn't use an image in the conversation and left it out")
+    } else {
+        format!("{who} got an error back from {}", provider(engine))
+    }
+}
+
+/// Whether a turn that ended on `detail` having done and said nothing is
+/// worth running once more by itself, straight away: the engine says it
+/// already dealt with the cause (an image it took out), or the provider or
+/// the network had a blip. Never the usage limit, a sign-in, a per-minute
+/// rate limit or a conversation too long, which a second try can't fix (and
+/// which have their own lines). The caller runs it once, never more.
+pub fn retry_once(detail: &str) -> bool {
+    let lower = detail.to_lowercase();
+    if is_usage_limit(&lower)
+        || is_signed_out(&lower)
+        || is_rate_limited(&lower)
+        || [
+            "prompt is too long",
+            "context_length_exceeded",
+            "maximum context length",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
+    {
+        return false;
+    }
+    lower.contains(IMAGE_DROPPED) || is_temporary(detail, &Failure::OTHER)
 }
 
 /// Output meant for a developer, not a sentence: several lines, an exit
@@ -607,6 +654,46 @@ mod tests {
         let who = engine.label();
         let text = cli_failure(who, raw).unwrap_or_else(|| raw.to_string());
         describe(engine, &text, &Utc, None, NOW)
+    }
+
+    /// Which turn-ending errors run once more by themselves, and the words
+    /// when the second try fails too.
+    #[test]
+    fn only_errors_a_second_try_can_get_past_are_retried() {
+        let image = "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.";
+        for yes in [
+            image,
+            "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}",
+            "API Error: 500 Internal server error",
+            "API Error: Connection error.",
+        ] {
+            assert!(retry_once(yes), "{yes}");
+        }
+        for no in [
+            "You've hit your session limit · resets 4:40pm",
+            "API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Session expired. Please log in again.\"}}",
+            "API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}",
+            "API Error: 400 invalid_request_error: prompt is too long",
+            "API Error: 400 something else entirely",
+            "It ran out of steps before finishing. Send a message to let it continue.",
+        ] {
+            assert!(!retry_once(no), "{no}");
+        }
+        // Said in the app's words, never the raw line.
+        let (text, failure) = turn_failure(Engine::Claude, image);
+        assert_eq!(text, "Claude Code couldn't use an image in this conversation and stopped before finishing. Send your message again.");
+        assert_eq!(failure, Failure::OTHER);
+        let (text, _) = turn_failure(Engine::Claude, "API Error: 400 something else entirely");
+        assert!(!text.contains("API Error"), "{text}");
+        assert!(text.contains("Send your message again"), "{text}");
+        assert_eq!(
+            engine_error_step(Engine::Claude, image),
+            "Claude Code couldn't use an image in the conversation and left it out"
+        );
+        assert_eq!(
+            engine_error_step(Engine::Claude, "API Error: 500"),
+            "Claude Code got an error back from Anthropic"
+        );
     }
 
     /// The wordings `commands::ai` used to classify for Agents, and the

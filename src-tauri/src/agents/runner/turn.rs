@@ -832,6 +832,11 @@ pub(super) async fn run_turn(
     let mut result_error: Option<String> = None;
     // What the engine said along the way, for a turn that ends without a result.
     let mut last_detail: Option<String> = None;
+    // The engine's own API error, kept out of the chat (`Step::EngineError`),
+    // and whether the turn called any tool: together they say whether a turn
+    // that ended on one did nothing at all.
+    let mut engine_error: Option<String> = None;
+    let mut acted = false;
     let mut session_confirmed = false;
     // The session this turn is in, once known: a context reading is kept only
     // while the agent is still on it (not after a fresh start).
@@ -1072,6 +1077,7 @@ pub(super) async fn run_turn(
                             }
                         }
                         Step::Action(action) => {
+                            acted = true;
                             note_acted(agent_id);
                             show_read |= super::blocks::is_call(&action);
                             settle_narration(app, agent_id, narration.work(), &mut said_anything).await;
@@ -1160,6 +1166,13 @@ pub(super) async fn run_turn(
                         Step::Model(model) => super::work::on_model(agent_id, &model),
                         Step::Failed(text) => result_error = Some(text),
                         Step::Detail(text) => last_detail = Some(text),
+                        Step::EngineError(text) => {
+                            tracing::warn!("[Agents] {agent_id}'s engine reported an API error: {text}");
+                            if !quiet {
+                                super::work::on_failed_step(agent_id, &super::failure::engine_error_step(engine, &text), store::now_ms());
+                            }
+                            engine_error = Some(text);
+                        }
                         Step::Done => {
                             saw_result = true;
                             turn_end.on_done();
@@ -1473,7 +1486,24 @@ pub(super) async fn run_turn(
         return Box::pin(run_turn(app, agent_id, &prompt, routine, false, account)).await;
     }
 
+    // The engine's API error was all the turn said: it failed, in the
+    // app's words (`failure`), never as the agent's answer.
+    let result_error = match (result_error, engine_error) {
+        (None, Some(e)) if !said_anything => Some(e),
+        (r, _) => r,
+    };
     if let Some(err) = result_error {
+        // Ended on an error before doing or saying anything, and one a
+        // second try can get past: run once more by itself, in the same
+        // conversation (`retry_fresh` is false on the retry: never twice).
+        if engine_retry_due(retry_fresh, quiet, saw_result, acted, said_anything, &err) {
+            tracing::warn!("[Agents] {agent_id}'s turn ended on an error before doing anything; running it once more: {err}");
+            let _ = record_in_turn(
+                app,
+                new_message(agent_id, MessageKind::Note, engine_retry_note(engine)),
+            );
+            return Box::pin(run_turn(app, agent_id, asked, routine, false, account)).await;
+        }
         let err = super::failure::cli_failure(engine.label(), &err).unwrap_or(err);
         return Err(CommandError::expected(err));
     }
@@ -1515,6 +1545,28 @@ pub(super) async fn run_turn(
         );
     }
     Ok(Ended::Finished)
+}
+
+/// Whether a turn that ended on `err` runs once more by itself
+/// ([`super::failure::retry_once`]): only a turn the engine finished (its
+/// `result` came), that called no tool and said nothing, on its first try.
+pub(super) fn engine_retry_due(
+    first_try: bool,
+    quiet: bool,
+    saw_result: bool,
+    acted: bool,
+    said_anything: bool,
+    err: &str,
+) -> bool {
+    first_try && !quiet && saw_result && !acted && !said_anything && super::failure::retry_once(err)
+}
+
+/// The line a turn run again by itself leaves in the chat.
+pub(super) fn engine_retry_note(engine: Engine) -> String {
+    format!(
+        "{} hit an error before doing anything, so your message was sent to it again.",
+        engine.label()
+    )
 }
 
 /// Whether a turn's reading describes the agent's conversation as it is
@@ -1589,6 +1641,36 @@ fn signal_name(sig: i32) -> &'static str {
 #[cfg(test)]
 mod exit_tests {
     use super::*;
+
+    /// A turn that ended on the engine's error having done nothing runs once
+    /// more, and only once: the retry runs with `first_try` false.
+    #[test]
+    fn a_turn_that_only_hit_an_engine_error_runs_again_once() {
+        let image =
+            "API Error: an image in the conversation could not be processed and was removed.";
+        assert!(engine_retry_due(true, false, true, false, false, image));
+        // The retry itself, a second time: never.
+        assert!(!engine_retry_due(false, false, true, false, false, image));
+        // It did something, said something, is the app's own turn, or the
+        // engine never finished: not run again.
+        assert!(!engine_retry_due(true, false, true, true, false, image));
+        assert!(!engine_retry_due(true, false, true, false, true, image));
+        assert!(!engine_retry_due(true, true, true, false, false, image));
+        assert!(!engine_retry_due(true, false, false, false, false, image));
+        // Not an error a second try gets past.
+        assert!(!engine_retry_due(
+            true,
+            false,
+            true,
+            false,
+            false,
+            "You've hit your session limit · resets 4:40pm"
+        ));
+        assert_eq!(
+            engine_retry_note(Engine::Claude),
+            "Claude Code hit an error before doing anything, so your message was sent to it again."
+        );
+    }
 
     #[cfg(unix)]
     #[test]

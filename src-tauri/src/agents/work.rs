@@ -2216,6 +2216,21 @@ pub fn on_step(agent_id: &str, kind: StepKind, label: &str, now: i64) {
     });
 }
 
+/// Something that went wrong in the turn that wasn't a tool call (the
+/// engine's own API error, `stream::Step::EngineError`): a failed step.
+pub fn on_failed_step(agent_id: &str, label: &str, now: i64) {
+    let label = clean(label);
+    with_live(agent_id, |live| {
+        live.push(WorkStep {
+            at: now,
+            kind: StepKind::Note,
+            label,
+            outcome: Some(StepOutcome::Failed),
+            ..WorkStep::blank()
+        });
+    });
+}
+
 /// What the turn runs on: the engine and the account the runner started
 /// it with (the last try's, when a limit moved it to another account).
 pub fn on_ran_on(agent_id: &str, engine: &str, account: &str) {

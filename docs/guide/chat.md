@@ -65,6 +65,8 @@ On your phone, Catch up opens on one card that says how much needs you and from 
 
 One row at the end of the chat shows your agent's key and one phrase about what it is doing right now, in the app's own words for the step ("Reading Northwind's site", "In Chrome on linkedin.com", "Running the tests · 3 of 8", "Checking with Scout"). Before it has done anything the row says "Working on it". A timer shows after about 8 seconds. After a minute with nothing new it says "Still working" and the time. When it is waiting on you it says "Needs your OK on 12 emails" with a **Review** button that takes you to the card. The three dots appear only while a reply is being written.
 
+If the engine hits an error of its own along the way (for example, an image in the conversation it can't use), that is not shown as the agent's answer: it is a failed step in "What it did", and the agent carries on. If the error was all that happened, the app sends your message to it again once by itself and says so in one line. If that fails too, or it's an error a second try can't fix, the chat says in one line that the request wasn't done and what to do, usually to send it again.
+
 
 ## Reply to a message
 
