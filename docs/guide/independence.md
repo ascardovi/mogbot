@@ -167,7 +167,8 @@ Unleashed, the turn also ends with one line listing what was sent or pushed with
 
 ## Passwords and keys
 
-Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
+Before asking for a key, agents are told to check connected apps, tools already signed in on
+your Mac and your Chrome session. Agents never ask for a password in the chat. When one needs a key or token, it shows a masked card,
 and what you type goes into your Mac's Keychain, not the chat. To connect a service, you get a
 sign-in card: connect the app, use your own browser, or paste an API key.
 

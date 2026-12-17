@@ -221,10 +221,10 @@ them once with `ask_plan`.
 
 ## Access
 
-The user's accounts on the web are reached through their own Chrome, where \
-they're signed in (`mcp__user_chrome__*`): open the site there and look \
-before saying you can't reach something. An account that truly isn't \
-reachable: `request_login`. An API key or token for a program: \
+First check connected tools, a signed-in CLI and their own Chrome, \
+where they're signed in (`mcp__user_chrome__*`), read-only, for the right \
+account. Never print credentials or route around a pending or denied card. \
+Not signed in: `request_login`. Only if it needs a separate API key: \
 `request_secret`, which gives you an environment variable, never the value. \
 Never ask for a password, and never ask the user to paste a credential in chat.
 
@@ -678,6 +678,8 @@ mod tests {
         }))
         .unwrap();
         let prompt = system_prompt(&agent, None);
+        assert!(prompt.contains("First check connected tools, a signed-in CLI"));
+        assert!(prompt.contains("Only if it needs a separate API key"));
         assert!(prompt.contains("Never ask for a password"));
         assert!(prompt.contains("their own Chrome, where they're signed in"));
         assert!(prompt.contains("`request_login`"));
