@@ -84,7 +84,7 @@ Small wins: duplicate an agent; reply to a single message.
 - **Agents learn skills** — after a task the app saw take real effort, an
   agent can save how it did it (`save_skill`): per agent Automatically / Ask
   me / Off, a Save / Not now card, scrubbed, listed as "Skills" on desk and
-  phone, carried in recipes ([agents.md](agents.md), "Skills").
+  phone ([agents.md](agents.md), "Skills").
 - **"When an email or text arrives…"** — Mail and Messages on this Mac as free
   "When…" sources, read-only, needing Full Disk Access, each message passed in
   as outside text ([agents.md](agents.md), "When… routines").
@@ -126,7 +126,7 @@ Small wins: duplicate an agent; reply to a single message.
 - **Agent keys** — every agent a keycap with a colourway, an icon and a
   keyboard key, desk and phone.
 - **Several conversations per agent**, one memory; **rooms** of 2–6 agents;
-  **recipes** to share an agent; **import from an export file** (Grok Bot,
+  **import from an export file** (Grok Bot,
   OpenBot, OpenClaw, Hermes) or a pasted reply; **this Mac's apps**
   (Calendar, Reminders, Contacts, Notes, Messages) with one Allow per app;
   optional agent groups in the sidebar.

@@ -45,7 +45,6 @@ import { agentsUsageViewScenarios } from './agentsUsageView';
 import { agentsLoginsScenarios } from './agentsLogins';
 import { agentsMacAppsScenarios } from './agentsMacApps';
 import { agentsPolicyScenarios } from './agentsPolicy';
-import { agentsRecipeScenarios } from './agentsRecipe';
 import { agentsSkillsScenarios } from './agentsSkills';
 import { settingsWindowScenarios } from './settingsWindow';
 import { accountScenarios } from './account';
@@ -132,7 +131,6 @@ export const scenarios: Scenario[] = [
   ...agentsLoginsScenarios,
   ...agentsMacAppsScenarios,
   ...agentsPolicyScenarios,
-  ...agentsRecipeScenarios,
   ...agentsSkillsScenarios,
   ...settingsWindowScenarios,
   ...accountScenarios,

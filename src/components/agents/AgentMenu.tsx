@@ -3,7 +3,7 @@
  * header's right edge. Three groups in the spec's order — what it has going
  * (Tasks, Usage, Routines, Conversations, Files), what it is (Instructions
  * and memory, Apps and logins, Model, Independence), and taking it over or
- * deleting it, Delete last. Pin, Mute, Hide and Share as a recipe are on the
+ * deleting it, Delete last. Pin, Mute and Hide are on the
  * sidebar row's right-click; What it was told is at the foot of Instructions
  * and memory; going back is Rewind on each message. Rows open the existing
  * popovers and pages; the menu adds only Tasks.

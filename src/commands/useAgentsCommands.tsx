@@ -40,7 +40,6 @@ import {
   TEAM_ID,
 } from '../lib/agents';
 import { DESCRIBE_START, ROLE_TEMPLATES } from '../lib/agentTemplates';
-import { SHARE_RECIPE_EVENT } from '../lib/agentRecipe';
 import { openLogs } from '../lib/agentDesk';
 import { composerDraft, setComposerDraft } from '../lib/composerDraft';
 import {
@@ -78,7 +77,6 @@ type AgentsIntent =
   | { kind: 'ideas' }
   | { kind: 'logins' }
   | { kind: 'browser' }
-  | { kind: 'recipe'; agentId: string }
   | { kind: 'routines'; ask?: 'pause' | 'resume' }
   | { kind: 'open'; agentId: string };
 let pendingIntent: AgentsIntent | null = null;
@@ -108,8 +106,6 @@ export function useAgentsIntents(handlers: {
   onLogins?: () => void;
   /** "Let agents use your browser": the guided card. */
   onBrowser?: () => void;
-  /** Share an agent as a recipe (the Chief's `share_recipe`). */
-  onShareRecipe?: (agentId: string) => void;
   /** Routines, every agent's; `ask`: open on "Pause all" / "Resume all". */
   onRoutines?: (ask?: 'pause' | 'resume') => void;
 }) {
@@ -122,7 +118,6 @@ export function useAgentsIntents(handlers: {
     onIdeas,
     onLogins,
     onBrowser,
-    onShareRecipe,
     onRoutines,
   } = handlers;
   useEffect(() => {
@@ -134,7 +129,6 @@ export function useAgentsIntents(handlers: {
       else if (intent.kind === 'ideas') onIdeas();
       else if (intent.kind === 'logins') onLogins?.();
       else if (intent.kind === 'browser') onBrowser?.();
-      else if (intent.kind === 'recipe') onShareRecipe?.(intent.agentId);
       else if (intent.kind === 'routines') onRoutines?.(intent.ask);
       else onOpenAgent(intent.agentId);
     };
@@ -156,7 +150,6 @@ export function useAgentsIntents(handlers: {
     onIdeas,
     onLogins,
     onBrowser,
-    onShareRecipe,
     onRoutines,
   ]);
 }
@@ -247,14 +240,6 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
       }),
     [setView]
   );
-  // The Chief's `share_recipe`: that agent's recipe, on the desk.
-  useEffect(() => {
-    const unlisten = listen<string>(SHARE_RECIPE_EVENT, (e) => {
-      requestAgentsIntent({ kind: 'recipe', agentId: e.payload });
-      setView('agents');
-    });
-    return () => void unlisten.then((off) => off());
-  }, [setView]);
   // The Chief's `bring_agents_over` with no file: Import, at an export or a paste.
   useEffect(() => {
     const unlisten = listen<string>(AGENT_EVENTS.openImport, () => {

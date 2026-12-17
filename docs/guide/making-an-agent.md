@@ -178,18 +178,3 @@ Outreach. Folders are optional; until you make one, your agents stay in one list
 Folders are kept on your computer, so your phone and the Chief see the same ones. ⌘K → **Show
 agents in one list** hides them in that window, and **Group agents by project** groups by
 project instead.
-
-## Share an agent as a recipe
-
-A recipe is an agent's definition without anything it knows: its role, briefing, routines (as
-words), the apps it uses by name, its look, and a suggested independence level.
-
-- Choose **Share as a recipe…** from the agent's menu, or ask the Chief.
-- The sheet shows exactly what's in the file, and counts what was removed (emails, phone numbers,
-  file paths, anything that looks like a key).
-- **Never in a recipe:** memory, conversations, logins, keys, or which accounts it uses.
-- **Save file…** or **Copy as text**.
-
-To use a recipe, drop the file on the Agents window, or paste it into the Chief's chat. You review
-it on one card before anything is made. Its routines arrive paused, and its suggested independence
-is only applied if it's stricter than your team's.

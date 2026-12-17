@@ -624,6 +624,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
     match name {
         "list_agents" | "team_lookup" | "who_can_reach" => Some("This tool was retired. Ask a teammate directly with message_agent: it waits for the answer, and names who exists if a name doesn't match."),
         "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
+        "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
         _ => None,
     }

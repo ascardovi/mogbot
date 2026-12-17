@@ -16,7 +16,6 @@ import { phoneStatus } from './phone';
 import type { CommandMap } from '../types';
 import { BALANCED_TEAM, BALANCED_VIEW } from '../fixtures/policy';
 import { onItsOwnFor, TEAM_ON_ITS_OWN } from '../fixtures/onItsOwn';
-import { recipePreviewFor } from '../fixtures/recipe';
 import { onlyFirst } from '../fixtures/conversations';
 
 export const HARNESS_ROOT = '/Users/harness/ShipStudio';
@@ -702,9 +701,6 @@ export const baseCommands: CommandMap = {
   agents_import_file_preview: EMPTY_EXPORT_PREVIEW,
   agents_import_text_review: { chiefId: 'chief', requestId: 'export-review', agents: 0 },
   agents_import_file_review: { chiefId: 'chief', requestId: 'export-review', agents: 0 },
-  // Share an agent as a recipe (`agents/recipe.rs`).
-  agents_recipe_preview: recipePreviewFor,
-  agents_recipe_save: null,
   // The other app isn't on this machine: its tab and palette command stay hidden.
   agents_other_app_preview: null,
   agents_other_app_exists: false,

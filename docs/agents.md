@@ -3970,7 +3970,7 @@ list) with "It read outside content in this conversation: check nothing in it
 came from there." (`skills_learn::gate`, tested).
 
 **Never in one.** Every field goes through the Keychain redaction
-(`secrets::redact`) and the recipe scrub (`recipe::scrub`: credentials,
+(`secrets::redact`) and the scrub (`scrub::scrub`: credentials,
 home-folder paths, email addresses, phone numbers), each "[removed: …]" and
 counted on the card. Names are capped at 60 characters, when at 300, steps at
 6,000; a fence (`---`) in the steps can't end the file's header; 40 skills
@@ -3999,19 +3999,13 @@ control, saved at once) and "Skills", each skill with Edit
 Automatically is more room, so it applies on the user's own message alone
 and is a card otherwise.
 
-**In recipes.** A recipe carries `skills: [{name, when, steps}]`, scrubbed
-like the rest and absent when there are none (version stays 1; older builds
-ignore it). On import each is cleaned again (`skills_learn::draft`), shown on
-the review card under "Skills" with its steps, and written
-into the new agent's home on Import ("It came with skills: …").
-
 **Residual.** The agent can still write a file into that folder with its
 own file tools, as it can any file in its home; `save_skill` is the path
 the app checks and shows. The effort thresholds are a judgement, not a
 measurement of difficulty.
 
 Tests: `cargo test --lib agents::skills_learn` (the gate, effort, redaction,
-each engine's placement, the card, recipes and imports),
+each engine's placement, the card and imports),
 `pnpm vitest run src/components/agents/AgentSkills.test.tsx`,
 `mobile/__tests__/skillCard.test.tsx`, `scripts/agents-fake-e2e.sh skills`
 (a quick turn refused; a hard one's card, Save writing the file without the
@@ -4410,78 +4404,16 @@ the card with why, and is never guessed at.
 What doesn't come across: the other platform's own connectors (its Gmail,
 Calendar…). Here, agents use what this Mac and Claude Code are connected to.
 
-### Share an agent as a recipe (`src-tauri/src/agents/recipe.rs`)
+### Recipes (removed, 17 Dec 2026)
 
-A recipe is an agent's shareable definition: what it is, never what it
-knows. **Share as a recipe…** in an agent's … menu (not the Chief's), ⌘K
-"Share <agent> as a recipe", or asking the Chief ("share Finance as a
-recipe": its `share_recipe` tool only opens the sheet on the Mac; the Chief
-never sees or sends the recipe) opens a sheet (`AgentRecipeModal`) showing
-exactly what the file holds, a line counting what was removed ("4 personal
-details removed (1 email address, 1 phone number, 2 file paths)"), and what
-is never in one. **Save file…** writes `<Name>.<slug>-recipe.json` where the
-user picks, only if it is still byte for byte what the sheet showed
-(`agents_recipe_save` re-reads it and refuses a change); **Copy as text**
-copies a line saying what it is plus the recipe in a ```json block.
-
-**Format, version 1** (`format` is `"agent-recipe"`, not the app's name, so
-a fork's recipes read the same):
-
-```json
-{
-  "format": "agent-recipe",
-  "version": 1,
-  "name": "Finance",
-  "role": "Keeps the books",
-  "instructions": "The ## Instructions section of its CLAUDE.md, scrubbed",
-  "routines": [{ "when": "every weekday at 09:00", "what": "Check for new invoices" }],
-  "watches": [{ "when": "a new file appears in [removed: a file path]", "what": "File it" }],
-  "apps": ["Gmail", "Linear"],
-  "look": { "colorway": "teal", "icon": "inbox", "key": "F" },
-  "independence": "often",
-  "skills": [{ "name": "Reconcile payouts", "when": "When asked to reconcile", "steps": "1. …" }]
-}
-```
-
-`routines` are its repeating time routines in the schedule's own words;
-`watches` its "When…" routines; `apps` the titles of connections granted to
-it; `independence` the level it runs at (`often`, `judgement`, `go_hard`,
-`full_send`). A newer `version` is refused ("made by a newer version").
-
-**Never in it:** memory, conversations, logins, keys, connection tokens and
-which accounts it uses, its project, one-time reminders, the app's own
-follow-ups, later steps of a stepped routine (a step's "your OK first" can't
-survive as text). In every text that is in it, `recipe::scrub` replaces
-anything shaped like a credential (`harvest::mask_secrets`), file paths under
-a home folder (`/Users/…`, `/home/…`, `~/…`, `C:\Users\…`, at the start of a
-path, never inside a web address), email addresses and phone numbers (with a
-`+`, or 3-3-4 digits; dates and times aren't) with "[removed: …]", each
-counted.
-
-**Importing** is the export path above: `import_formats` recognises a recipe
-by its `format` (a file, a folder holding one, or a pasted reply), plain code
-copies only the recipe's own fields into one agent (a recipe carrying
-`memory`, `is_main`, `logins`, `agents` or a secret has them ignored:
-`a_hostile_recipe_stays_data`), and the same review card goes up in the
-Chief's chat, source "a recipe". Routines arrive paused; a taken name comes
-in as "<Name> (from a recipe)". On Import, a new agent takes the recipe's
-colourway and icon when this build draws them, and its key unless another
-agent has it, in which case it keeps the free key it was given (a line says
-so). The suggested independence is shown on the card and applied **only when
-it is stricter than the team's** (`recipe::level_to_apply`); a looser one is
-a line saying it stays at the team's level. Replace keeps the existing
-agent's look and level.
-
-Three ways in, all sealed: drop a recipe file (`*-recipe.json`) anywhere on
-the Agents window (`useRecipeDrop`; a chat's own drop skips recipe files, and
-Import's drop area reads them itself), paste one into the Chief's chat (the
-composer sends recipe text to `agents_import_text_review` instead of a turn,
-so no model reads it), or Import agents → drop, choose or paste. The Chief's
-`bring_agents_over` with a recipe's path works too.
-
-**Not built:** sharing from the phone, a link (recipes are files or text),
-and the phone's chat routing a pasted recipe to import (it is sent as a
-message there).
+Sharing an agent as a recipe file was removed (the owner's cut). The share
+sheet, ⌘K entries, drop and paste routing and the Chief's `share_recipe`
+tool are gone; an old session calling `share_recipe` is answered in one line
+(`mcp::retired`). A `*-recipe.json` dropped or pasted now is read like any
+other file (no longer recognised as an agent). Recipe files already saved are
+left where they are. What survived: the scrub (`scrub::scrub`, used for saved
+skills) and an import's suggested look and level (`review::apply_look`, applied
+only when stricter than the team's, `review::level_to_apply`).
 
 ### Setting up your team (`src-tauri/src/agents/team_setup.rs`)
 

@@ -19,7 +19,6 @@ import {
   RoutineIcon,
   PaperclipIcon,
   PinIcon,
-  UploadIcon,
   PlusIcon,
   ShieldCheckIcon,
   TerminalIcon,
@@ -30,7 +29,6 @@ import { ContextMenuItem, ContextMenuSeparator } from '../primitives/ContextMenu
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { canTakeOver, contextPercent, type Agent } from '../../lib/agents';
 import { ON_ITS_OWN_MENU } from '../../lib/agentOnItsOwn';
-import { RECIPE_MENU } from '../../lib/agentRecipe';
 
 export interface AgentActions {
   onTogglePin: (agent: Agent) => void;
@@ -49,8 +47,6 @@ export interface AgentActions {
   onHandBack?: (agent: Agent) => void;
   /** "What can it do on its own?": its level and every standing rule. */
   onOnItsOwn?: (agent: Agent) => void;
-  /** Share it as a recipe: its definition, never what it knows. */
-  onShareRecipe?: (agent: Agent) => void;
   /** "What it was told": the briefing its newest turn was given, read-only. Desk only. */
   onWhatItWasTold?: (agent: Agent) => void;
 }
@@ -80,7 +76,6 @@ export function AgentActionItems({
   onTakeOver,
   onHandBack,
   onOnItsOwn,
-  onShareRecipe,
   onWhatItWasTold,
   onSchedule,
   onFiles,
@@ -126,9 +121,6 @@ export function AgentActionItems({
             run: () => onWhatItWasTold(agent),
           },
         ]
-      : []),
-    ...(onShareRecipe && !agent.isMain
-      ? [{ label: RECIPE_MENU, icon: <UploadIcon size={12} />, run: () => onShareRecipe(agent) }]
       : []),
     {
       label: agent.pinned ? 'Unpin' : 'Pin',

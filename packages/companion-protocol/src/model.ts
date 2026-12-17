@@ -1479,9 +1479,9 @@ export interface ImportProposal {
   clash?: ImportClash;
   foreignPaths?: string[];
   foreignTools?: { name: string; here?: string }[];
-  /** A recipe's key look and the independence it suggests (applied only when stricter). */
+  /** A key look and the independence it came with (applied only when stricter). */
   look?: { colorway?: string; icon?: string; key?: string; independence?: AgentIndependence };
-  /** Skills it comes with (a recipe's), cleaned on the Mac; saved into its home on Import. */
+  /** Skills it comes with, cleaned on the Mac; saved into its home on Import. */
   skills?: { slug: string; name: string; when: string; steps: string }[];
 }
 

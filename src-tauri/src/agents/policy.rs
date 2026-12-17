@@ -830,7 +830,7 @@ pub fn chosen_level(agent: &Agent) -> Level {
 }
 
 /// The level the user chose for it: its own, or the team's, whatever the
-/// job in progress (what its settings and recipe show).
+/// job in progress (what its settings show).
 pub fn own_level(agent: &Agent) -> Level {
     load()
         .agents
