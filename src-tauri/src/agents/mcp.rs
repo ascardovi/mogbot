@@ -3987,7 +3987,8 @@ async fn agents_browser_card(
         .unwrap_or_else(|| super::browser_gate::agents_key(&caller.id));
     let page = super::browser_gate::page_of(&key);
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
-    let (_, detail) = describe_request(tool, input);
+    let detail = super::browser_gate::card_detail(tool, input, &page)
+        .unwrap_or_else(|| describe_request(tool, input).1);
     let summary = with_exact_text(
         Some(said).filter(|s| !s.trim().is_empty()),
         exact_text_block(caller, tool, input),
@@ -4045,7 +4046,8 @@ pub(crate) async fn decide_for_session(
     }
     let page = super::browser_gate::page_of(&super::browser_gate::user_chrome_key(&session.id));
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
-    let (_, detail) = describe_request(tool, input);
+    let detail = super::browser_gate::card_detail(tool, input, &page)
+        .unwrap_or_else(|| describe_request(tool, input).1);
     let title = session_card_title(&session.name, &title);
     let summary = Some(said).filter(|s| !s.trim().is_empty());
     match ask(app, &chief, title, summary, detail, Some((tool, input))).await {
@@ -4254,6 +4256,12 @@ async fn decide_inner(
     let (title, summary) = if tool.starts_with(super::browser_gate::SERVER) {
         let page = super::browser_gate::page_of(&caller.id);
         let (title, said) = super::browser_gate::describe(tool, input, &page);
+        if let Some(plain) = super::browser_gate::card_detail(tool, input, &page) {
+            detail = match why {
+                Some(why) => format!("{plain}\n\n{why}"),
+                None => plain,
+            };
+        }
         let mut summary = said;
         if let Some((_, where_)) = super::browser::card(&caller.id, tool, input) {
             summary = [summary, where_]
@@ -4342,9 +4350,10 @@ async fn link_card(
     }
 }
 
-/// Whether a plan the user allowed (`plan_grant`) covers this call: never in
-/// a turn answering outside text. Each covered action leaves a line in "What
-/// it did" and in the chat.
+/// Whether a plan the user allowed (`plan_grant`) covers this call, outside
+/// text read or not, hold or not (their Allow on the listed actions is the
+/// authorization). Each covered action leaves a line in "What it did" and
+/// in the chat.
 fn under_plan(
     app: &AppHandle,
     caller: &store::Agent,
@@ -4353,11 +4362,11 @@ fn under_plan(
     outside: bool,
 ) -> bool {
     let now = store::now_ms();
-    if outside || !super::plan_grant::holds(&caller.id, now) {
-        return false;
-    }
-    // The outward hold: no plan covers Bold's ask list this run (`hold`).
-    if super::hold::holds(caller, tool, input) {
+    // The user's own Allow on the listed actions is the authorization:
+    // neither outside text read since nor the outward hold voids it (the
+    // hold stops what nobody approved). The floor still asks (`plan_step`,
+    // `plan_grant::cover`), and a command is held to exactly what was listed.
+    if !super::plan_grant::holds(&caller.id, now) {
         return false;
     }
     let Some(ctx) = super::autoallow::Ctx::for_agent(caller) else {
@@ -4375,7 +4384,7 @@ fn under_plan(
         holder: &caller.id,
         ctx: &ctx,
         level: super::policy::chosen_level(caller),
-        exposed: super::exposure::read_outside(&caller.id),
+        exposed: outside || super::exposure::read_outside(&caller.id),
         browser,
         now,
         exact,
@@ -4386,9 +4395,14 @@ fn under_plan(
         // Any step of a send whose exact words the plan lists, on its site:
         // the clock, Confirm, an unlabelled button (one OK per post).
         None => match &turn.browser {
-            Some((_, host))
+            Some((_, place))
                 if !turn.typed.is_empty()
-                    && super::plan_grant::covers_typed(&caller.id, host, &turn.typed, now) =>
+                    && super::plan_grant::covers_typed(
+                        &caller.id,
+                        place.split('/').next().unwrap_or_default(),
+                        &turn.typed,
+                        now,
+                    ) =>
             {
                 vec!["a step of a post you approved".to_string()]
             }

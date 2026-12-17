@@ -1,7 +1,7 @@
 //! The outward hold (child of mcp.rs, `hold`): started with it, an
 //! Unleashed agent's pushes, `gh` writes, sends and production deploys ask
-//! even past a remembered rule or a plan; local work still runs; without it
-//! nothing changes.
+//! even past a remembered rule; local work still runs; without it nothing
+//! changes. A plan the user allowed still covers what it lists (`under_plan`).
 use super::*;
 use crate::agents::independence::{self, Level};
 use crate::agents::permissions::{Rule, RuleKind, Scope};
@@ -105,7 +105,7 @@ fn with_the_hold_an_unleashed_agents_outward_actions_ask() {
         );
         assert!(!always_allowed(&agent, tool, &input), "{tool} {input}");
     }
-    // The plan listing the push doesn't cover it either.
+    // On the ask list all the same: only the plan's own Allow covers it.
     let push = json!({ "command": "git push origin main" });
     assert!(plan_grant::holds(&agent.id, store::now_ms()));
     assert!(hold::holds(&agent, "Bash", &push));

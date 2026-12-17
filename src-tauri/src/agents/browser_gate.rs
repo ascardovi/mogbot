@@ -1772,8 +1772,46 @@ pub fn plan_step(agent: &Agent, tool: &str, input: &Value) -> Option<(&'static s
     }
     let label = target_of(&page, &input).unwrap_or_default();
     let verb = super::full_send::browser_verb(&label);
-    let host = url_for(&page, &input).and_then(|u| host_of(&u))?;
-    Some((verb, host))
+    // Deleting for good is never under a plan, whatever it lists.
+    if verb == "deleted" {
+        return None;
+    }
+    let url = url_for(&page, &input)?;
+    host_of(&url)?;
+    Some((verb, page_place(&url)?))
+}
+
+/// A page as `host/path`: no scheme, query or fragment (`plan_grant` matches
+/// it against a plan's targets; `covers_typed` reads the host before `/`).
+pub fn page_place(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    let host = u
+        .host_str()?
+        .trim_start_matches("www.")
+        .to_ascii_lowercase();
+    Some(format!("{host}{}", u.path().trim_end_matches('/')))
+}
+
+/// What a browser card shows behind its plain line, instead of the raw call
+/// (`Ref: ref_65` told the user nothing): the control by its visible text,
+/// and the page by host and path.
+pub fn card_detail(tool: &str, input: &Value, page: &Page) -> Option<String> {
+    let input = match tool
+        .strip_prefix(USER_CHROME_SERVER)
+        .or_else(|| tool.strip_prefix(AGENTS_SERVER))
+    {
+        Some(name) => agents_equivalent(name, input).1,
+        None if tool.starts_with(SERVER) => input.clone(),
+        None => return None,
+    };
+    let mut lines = Vec::new();
+    if let Some(label) = target_of(page, &input) {
+        lines.push(format!("Control: {}", clip(&label, 160)));
+    }
+    if let Some(place) = url_for(page, &input).as_deref().and_then(page_place) {
+        lines.push(format!("Page: {}", clip(&place, 200)));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /* --------------------------------------------- the agents' browser */

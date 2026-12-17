@@ -138,7 +138,7 @@ pub fn schema() -> Value {
                     "type": "object",
                     "properties": {
                         "kind": { "type": "string", "enum": kinds },
-                        "target": { "type": "string", "description": "Where, as its bare name: the repo (owner/repo), the project's name (fisher-farms-site), the channel, the site or address. Not a sentence." },
+                        "target": { "type": "string", "description": "Where, as its bare name: the repo (owner/repo), the project's name (fisher-farms-site), the channel, the site or address. Not a sentence. Done by clicking in the user's Chrome: the site and path where it's done (github.com/orgs/acme, acme.sanity.io), so those clicks are covered." },
                         "summary": { "type": "string", "description": "What it does, in a few words the user reads on the card, said to them (\"your site\", never their name)." },
                         "text": { "type": "string", "description": "For a send, post, comment, email, issue or pull request: everything it will send (title and body), word for word. Required to cover it when the user OKs exact text; the call must send exactly these words. For an email (target is the address), start the text with `Subject: …` and, if any, `CC: …` lines, then a blank line and the body: the card shows it as a draft the user can edit, discard, send or open in Gmail." }
                     },
@@ -894,11 +894,7 @@ fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Opt
     let call = if tool.starts_with(super::browser_gate::SERVER)
         || super::browser_gate::is_own_browser(tool)
     {
-        let (verb, host) = turn.browser.clone()?;
-        Call {
-            kind: browser_kind(verb)?,
-            places: vec![host],
-        }
+        return cover_browser(grants, made, turn);
     } else if tool.starts_with("mcp__") {
         connector_call(tool, input)?
     } else {
@@ -917,6 +913,120 @@ fn cover_in(grants: &mut [Grant], tool: &str, input: &Value, turn: &Turn) -> Opt
         texts.as_ref(),
     )?;
     Some(commit(grants, &[slot], made, turn.now))
+}
+
+/// A step in a browser (`turn.browser`: what it does, and the page as
+/// `host/path`). A post or send the plan lists covers it by kind and site, as
+/// before. Otherwise any step on a page that belongs to a listed action's
+/// target (`page_in_target`) is part of doing that action: the user allowed
+/// "Approve Eldar's token requests (native-io-team)" and then the click on
+/// Approve at github.com/organizations/native-io-team/… asked again (17 Dec
+/// 2026). The floor never gets here (`browser_gate::plan_step`: money,
+/// passwords, deleting, scripts, uploads), and words typed to be sent still
+/// need the action that lists them when the user OKs exact text.
+fn cover_browser(grants: &mut [Grant], made: (String, Value), turn: &Turn) -> Option<Vec<String>> {
+    let (verb, place) = turn.browser.clone()?;
+    let host = place.split('/').next().unwrap_or("").to_string();
+    if let Some(kind) = browser_kind(verb) {
+        let call = Call {
+            kind,
+            places: vec![host],
+        };
+        let texts = turn
+            .exact
+            .then(|| super::outward::texts(&made.0, &made.1, Some(turn.ctx), &turn.typed));
+        if let Some(slot) = find(
+            grants,
+            turn.holder,
+            &call,
+            &made,
+            &[],
+            turn.now,
+            texts.as_ref(),
+        ) {
+            return Some(commit(grants, &[slot], made, turn.now));
+        }
+    }
+    if turn.exact && !turn.typed.is_empty() {
+        return None;
+    }
+    let live = |g: &Grant| g.expires_at > turn.now && g.holders.iter().any(|h| h == turn.holder);
+    let mut hit: Option<(usize, usize)> = None;
+    for (gi, g) in grants.iter().enumerate().filter(|(_, g)| live(g)) {
+        // Unused first, so each listed action reads as done once; then any
+        // (an action takes several clicks: Approve, then Confirm).
+        let pick = g
+            .slots
+            .iter()
+            .position(|s| !s.used && page_in_target(&s.action.target, &place))
+            .or_else(|| {
+                g.slots
+                    .iter()
+                    .position(|s| page_in_target(&s.action.target, &place))
+            });
+        if let Some(si) = pick {
+            hit = Some((gi, si));
+            if !g.slots[si].used {
+                break;
+            }
+        }
+    }
+    hit.map(|slot| commit(grants, &[slot], made, turn.now))
+}
+
+/// Code hosts where a bare `owner` or `owner/repo` target names a place.
+const CODE_HOSTS: &[&str] = &["github.com", "gitlab.com", "bitbucket.org"];
+
+/// Whether a page (`host/path`, no scheme or query) is inside a plan
+/// action's target. A site target (`memberstack.com/experts`,
+/// `acme.sanity.io`) holds its host, its subdomains and the pages under its
+/// path; a bare `owner` or `owner/repo` holds those pages on a code host,
+/// organisation settings included (`github.com/organizations/<owner>/…`,
+/// `github.com/orgs/<owner>/…`). Another site, or another owner or repo,
+/// never matches.
+pub(super) fn page_in_target(target: &str, page: &str) -> bool {
+    let clean = |s: &str| {
+        let mut t = s
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'' || c == '`')
+            .to_ascii_lowercase();
+        for scheme in ["https://", "http://"] {
+            if let Some(rest) = t.strip_prefix(scheme) {
+                t = rest.to_string();
+            }
+        }
+        let t = t.strip_prefix("www.").unwrap_or(&t).to_string();
+        let t = t.split(['?', '#']).next().unwrap_or("").to_string();
+        t.trim_end_matches('/').to_string()
+    };
+    let (target, page) = (clean(target), clean(page));
+    if target.is_empty() || target.contains(char::is_whitespace) {
+        return false;
+    }
+    let segs = |s: &str| -> Vec<String> {
+        s.split('/')
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (host, path) = page.split_once('/').unwrap_or((page.as_str(), ""));
+    let mut path = segs(path);
+    let (t_host, t_path) = target.split_once('/').unwrap_or((target.as_str(), ""));
+    if t_host.contains('.') {
+        let host_ok = host == t_host || host.ends_with(&format!(".{t_host}"));
+        return host_ok && path.starts_with(&segs(t_path));
+    }
+    if !CODE_HOSTS.contains(&host) {
+        return false;
+    }
+    if matches!(
+        path.first().map(String::as_str),
+        Some("organizations" | "orgs")
+    ) {
+        path.remove(0);
+    }
+    let want = segs(&target);
+    !want.is_empty() && want.len() <= 2 && path.starts_with(&want)
 }
 
 fn browser_kind(verb: &str) -> Option<Kind> {
@@ -1519,3 +1629,7 @@ pub(super) fn call_for_tests(tool: &str, input: &Value, ctx: &Ctx) -> Vec<Option
 #[cfg(test)]
 #[path = "plan_grant_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plan_grant_browser_tests.rs"]
+mod browser_tests;

@@ -2334,11 +2334,28 @@ naming keys, tokens, passwords), payments (Stripe, payment APIs, connector
 tools that pay, charge or refund), anything that deletes (`rm -r` outside the
 work folders, `gh … delete`, `vercel rm`, a connector `delete_…`), force
 pushes, branch deletes, mirrors and tag pushes, launch agents and shell
-profiles, a turn answering outside text, and anything on the line the plan
+profiles, and anything on the line the plan
 doesn't name: at "Careful" and "Steady" (and after
-outside content) a covered command must be only listed steps and `cd`; at Go
+outside content, or in a turn answering it) a covered command must be only
+listed steps and `cd`; at Go
 hard and Unleashed the rest of the line is judged by that level as usual
-(`go_hard::with_covered`). An action may carry `text`, the exact words it
+(`go_hard::with_covered`). The user's own Allow on the listed actions is the
+authorization: outside content read since, a turn answering outside text and
+the outward hold (`MOGBOT_HOLD_OUTWARD`, `hold.rs`) don't void it; they stop
+what nobody approved. **In the user's Chrome**, every step on a page that
+belongs to a listed action's target runs under the plan (`plan_grant::
+page_in_target`): a site target (`memberstack.com/experts`, `acme.sanity.io`)
+holds its host, subdomains and the pages under its path; a bare `owner` or
+`owner/repo` holds those pages on GitHub, GitLab or Bitbucket, organisation
+settings included (`github.com/organizations/<owner>/…`). Observed 17 Dec
+2026: the owner allowed "Approve Eldar's 3 token requests (native-io-team)"
+and seconds later got a card to click Approve on
+github.com/organizations/native-io-team/…: the plan matched browser steps by
+the page's host alone and by post/send verbs only. Another site, another
+owner or repo, paying, passwords and deleting (`browser_gate::plan_step`)
+still ask; an action done in the browser should name its site and path as
+its target (the tool's schema says so). A browser card's Details show the
+control and the page (`browser_gate::card_detail`), never a bare `ref_65`. An action may carry `text`, the exact words it
 sends, shown on the card; with the exact-text switch on, a send is covered
 only by an action whose `text` is what it sends (see "What each agent can do").
 

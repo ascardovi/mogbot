@@ -173,9 +173,10 @@ these without updating that doc.
   packages fetched by name. Each
   auto-answer leaves a line in "What it did" ("How much agents do on their own"). One Allow on
   an `ask_plan` card (or the user's typed yes to a plan just listed) covers exactly the listed
-  actions, by kind and target, for an hour, for that agent and those it delegates to; never
-  the floor (money, credentials, `sudo`, deletes, force pushes, system persistence) or outside
-  text (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go
+  actions, by kind and target (in the user's Chrome, every step on the target's pages), for an
+  hour, for that agent and those it delegates to, outside text read or not and past the outward
+  hold; never the floor (money, credentials, `sudo`, deletes, force pushes, system persistence)
+  (`agents/plan_grant.rs`; docs/agents.md, "One yes for the whole plan"). Secrets go
   into the Keychain through a masked card, never the chat ("Secrets"). "You can always do those" in chat becomes a rule only through `remember_permission` (`agents/remember.rs`): a live turn whose latest input the user typed in that chat, the scope of a card it showed, and never Bold's floor (`go_hard::floor`) ("Said in chat")
 - **"Bold" hardening.** No request goes through on its own with a secret in its address, query
   or headers (`agents/egress.rs`). After a turn reads outside content (web pages and search
