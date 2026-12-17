@@ -95,6 +95,21 @@ describe('ApprovalCard', () => {
 });
 
 describe('NoteLine', () => {
+  it('draws expired requests as one line, listed on Show', () => {
+    const message = {
+      id: 'x1',
+      agentId: 'acme',
+      ts: 1,
+      kind: 'note',
+      text: '3 requests expired unanswered. Ask again if you still want any.\n- Push\n- Send\n- Post',
+    } as AgentMessage;
+    render(<NoteLine message={message} />);
+    expect(screen.getByText(/3 requests expired unanswered/)).toBeTruthy();
+    expect(screen.queryByText('Send')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByText('Send')).toBeTruthy();
+  });
+
   it('quotes a take-over terminal’s last lines quietly, as the screen showed them', () => {
     const message = {
       id: 'n2',

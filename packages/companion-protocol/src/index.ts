@@ -58,6 +58,7 @@ export * from './catchUpWords';
 export * from './quiet';
 export * from './usageGlance';
 export * from './sameAccount';
+export * from './expiredNotes';
 export * from './brief';
 export * from './tasks';
 export * from './conversations';

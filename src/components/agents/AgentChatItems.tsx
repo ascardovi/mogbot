@@ -67,6 +67,7 @@ import {
   type GoBackState,
 } from './AgentGoBack';
 import { GO_BACK_LABELS, goBackBlocked } from '../../../packages/companion-protocol/src/rewind';
+import { expiredHead, expiredItems } from '../../../packages/companion-protocol/src/expiredNotes';
 import { AgentPeerStatus } from './AgentPeerStatus';
 import { SecretCard } from './AgentSecretCard';
 import { LoginCard } from './AgentLoginCard';
@@ -852,6 +853,33 @@ function TakeoverEndedLine({
   );
 }
 
+/**
+ * "12 requests expired unanswered · Show": one sweep's expired cards (or a
+ * run of older one-per-card lines, `foldExpiredNotes`), listed on Show.
+ */
+function ExpiredLine({
+  message,
+  arrived,
+  items,
+}: { message: AgentMessage; items: string[] } & Arrival) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="agent-note" data-arrived={arrived || undefined} data-message-ids={message.id}>
+      {expiredHead(items.length)}{' '}
+      <TextButton tabIndex={0} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide' : 'Show'}
+      </TextButton>
+      {open && (
+        <ul className="agent-note__list">
+          {items.map((item, i) => (
+            <li key={i}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export const NoteLine = memo(function NoteLine({
   message,
   arrived,
@@ -877,6 +905,9 @@ export const NoteLine = memo(function NoteLine({
       </div>
     );
   }
+  const expired = expiredItems(message.text);
+  if (expired && expired.length > 1)
+    return <ExpiredLine message={message} arrived={arrived} items={expired} />;
   // A take-over's terminal that closed by itself: quiet, as any note, with
   // what it last showed. The agent didn't fail, so nothing offers a Retry.
   const tail = screenTail(message);

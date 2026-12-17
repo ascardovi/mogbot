@@ -2462,7 +2462,13 @@ the agent moved on" (`Moment::Stopped`): the user ended that work and a late
 Allow must not restart it. A card nobody answers in a day
 (`CARD_STAYS_SECS`) closes the same way, with one line, "Expired unanswered:
 <what>. Ask again if you still want it.", that the agent's next turn is also
-told (`runner::tell_expired`). Sign-ins and secure input don't block
+told (`runner::tell_expired`). Several in one sweep are ONE line per
+conversation, "N requests expired unanswered" with Show listing them, and the
+next turn is told once, naming the first five "and N more"
+(`expiry::expired_notes`); on the owner's Mac the first launch had written 64
+lines into one chat. A run of older one-per-card lines folds the same way on
+display, desk and phone (`foldExpiredNotes` in companion-protocol); the log is
+never rewritten. Sign-ins and secure input don't block
 a turn: they close after 10 min (`CARD_EXPIRY_SECS`) as "Maybe later", become
 a one-line receipt (desk and phone), count in no badge, and the same ask is
 refused without a card for the rest of that task, until the user next writes

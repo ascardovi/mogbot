@@ -50,6 +50,61 @@ pub fn expired_line(what: &str) -> String {
     format!("Expired unanswered: {what}. Ask again if you still want it.")
 }
 
+/// How many expired asks the agent's next turn is told by name.
+pub const TOLD_AT_MOST: usize = 5;
+
+/// What one sweep's expired cards leave: ONE line per conversation (several
+/// cards are "N requests expired unanswered" with the list under it, which
+/// the chat folds: `expiredItems` in companion-protocol), and ONE note for
+/// the agent's next turn, naming at most [`TOLD_AT_MOST`].
+pub fn expired_notes(
+    cards: &[(Option<String>, String)],
+) -> (Vec<(Option<String>, String)>, String) {
+    let mut by_chat: Vec<(Option<String>, Vec<&str>)> = Vec::new();
+    for (chat, what) in cards {
+        match by_chat.iter_mut().find(|(c, _)| c == chat) {
+            Some((_, list)) => list.push(what),
+            None => by_chat.push((chat.clone(), vec![what])),
+        }
+    }
+    let lines = by_chat
+        .into_iter()
+        .map(|(chat, list)| match list.as_slice() {
+            [one] => (chat, expired_line(one)),
+            _ => {
+                let rows: Vec<String> = list.iter().map(|w| format!("- {w}")).collect();
+                let head = format!(
+                    "{} requests expired unanswered. Ask again if you still want any.",
+                    list.len()
+                );
+                (chat, format!("{head}\n{}", rows.join("\n")))
+            }
+        })
+        .collect();
+    let told = match cards {
+        [(_, one)] => expired_line(one),
+        _ => {
+            let named: Vec<&str> = cards
+                .iter()
+                .take(TOLD_AT_MOST)
+                .map(|(_, w)| w.as_str())
+                .collect();
+            let more = cards.len().saturating_sub(TOLD_AT_MOST);
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            format!(
+                "{} requests expired unanswered: {}{more}. Ask again if you still want any.",
+                cards.len(),
+                named.join(" · ")
+            )
+        }
+    };
+    (lines, told)
+}
+
 /// How often the sweep looks.
 pub const SWEEP_EVERY_SECS: u64 = 60;
 
@@ -369,16 +424,18 @@ pub fn sweep_agent(app: &AppHandle, agent_id: &str, moment: Moment) {
         store::refresh_pending(&m.agent_id);
         let _ = app.emit(super::runner::EVENT_MESSAGE, m);
     }
-    // A card nobody answered in [`CARD_STAYS_SECS`]: the agent hears so.
+    // Cards nobody answered in [`CARD_STAYS_SECS`]: one line per
+    // conversation, and the agent hears so once.
     if matches!(moment, Moment::Tick | Moment::Launch) {
         let now = store::now_ms();
-        for m in &changed {
-            let Some(a) = m.approval.as_ref() else {
-                continue;
-            };
-            if now - m.ts >= (CARD_STAYS_SECS as i64) * 1000 && stale_tells(a) {
-                super::runner::tell_expired(app, &m.agent_id, m.conversation.clone(), a);
-            }
+        let stale: Vec<(Option<String>, &Approval)> = changed
+            .iter()
+            .filter(|m| m.agent_id == agent_id && now - m.ts >= (CARD_STAYS_SECS as i64) * 1000)
+            .filter_map(|m| m.approval.as_ref().map(|a| (m.conversation.clone(), a)))
+            .filter(|(_, a)| stale_tells(a))
+            .collect();
+        if !stale.is_empty() {
+            super::runner::tell_expired(app, agent_id, &stale);
         }
     }
     let _ = app.emit(super::runner::EVENT_REGISTRY, ());

@@ -40,6 +40,7 @@ import {
   type KeyState,
 } from '../../packages/companion-protocol/src/agentKeys';
 import { MODEL_DEFAULT, MODEL_PURPOSE } from '../../packages/companion-protocol/src/cardWords';
+import { foldExpiredNotes } from '../../packages/companion-protocol/src/expiredNotes';
 
 export type { Watch, WatchEvent, WatchSource } from '../../packages/companion-protocol/src/model';
 
@@ -2780,6 +2781,8 @@ const DIVIDER_GAP_MS = 3 * 60 * 60 * 1000;
 
 export function buildChatItems(messages: AgentMessage[]): ChatItem[] {
   const items: ChatItem[] = [];
+  // A run of "Expired unanswered" lines reads as one fold (`expiredNotes`).
+  messages = foldExpiredNotes(messages);
   let lastTs = 0;
   // The local day `lastTs` falls in, as [start, end): "same day" is a range
   // check, and a Date is made only when a message crosses midnight, not two

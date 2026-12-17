@@ -399,19 +399,20 @@ pub fn enqueue_app_in(app: &AppHandle, agent_id: &str, text: String, conversatio
     );
 }
 
-/// A card nobody answered in `expiry::CARD_STAYS_SECS` expired: one line in
-/// the chat, and the agent's next turn is told.
-pub fn tell_expired(
-    app: &AppHandle,
-    agent_id: &str,
-    conversation: Option<String>,
-    a: &store::Approval,
-) {
-    let said = expiry::expired_line(&words_of(a));
-    let mut line = new_message(agent_id, MessageKind::Note, said.clone());
-    line.conversation = conversation;
-    let _ = record(app, line);
-    add_nudge(agent_id, &format!("[{said}]\n\n"));
+/// Cards nobody answered in `expiry::CARD_STAYS_SECS` expired in one sweep:
+/// one line per conversation, and the agent's next turn is told once.
+pub fn tell_expired(app: &AppHandle, agent_id: &str, cards: &[(Option<String>, &store::Approval)]) {
+    let cards: Vec<(Option<String>, String)> = cards
+        .iter()
+        .map(|(c, a)| (c.clone(), words_of(a)))
+        .collect();
+    let (lines, told) = expiry::expired_notes(&cards);
+    for (conversation, said) in lines {
+        let mut line = new_message(agent_id, MessageKind::Note, said);
+        line.conversation = conversation;
+        let _ = record(app, line);
+    }
+    add_nudge(agent_id, &format!("[{told}]\n\n"));
 }
 
 #[cfg(test)]

@@ -18,6 +18,13 @@
   overflow-wrap: anywhere;
 }
 
+/* "12 requests expired unanswered · Show": what they were, one per line. */
+.agent-note__list {
+  margin: var(--spacing-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* The quiet option sits apart from Deny / Allow, on the left. */
 .agent-approval__always {
   min-width: 0;

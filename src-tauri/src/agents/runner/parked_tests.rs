@@ -239,3 +239,35 @@ fn an_unanswered_card_expires_after_a_day_with_a_line() {
         assert!(expiry::stale_tells(gone[0].approval.as_ref().unwrap()));
     });
 }
+
+/// 64 cards expiring at once leave one line per conversation, and the next
+/// turn is told once, naming at most five.
+#[test]
+fn many_expired_cards_leave_one_line_per_conversation() {
+    let mut cards: Vec<(Option<String>, String)> =
+        (1..=63).map(|i| (None, format!("Push {i}"))).collect();
+    cards.push((Some("second".into()), "Send the email".into()));
+    let (lines, told) = expiry::expired_notes(&cards);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].0, None);
+    assert!(lines[0].1.starts_with(
+        "63 requests expired unanswered. Ask again if you still want any.\n- Push 1\n- Push 2\n"
+    ));
+    assert_eq!(lines[0].1.lines().count(), 64);
+    assert_eq!(
+        lines[1],
+        (
+            Some("second".into()),
+            "Expired unanswered: Send the email. Ask again if you still want it.".into()
+        )
+    );
+    assert_eq!(
+        told,
+        "64 requests expired unanswered: Push 1 · Push 2 · Push 3 · Push 4 · Push 5 and 59 more. Ask again if you still want any."
+    );
+    let (_, one) = expiry::expired_notes(&cards[..1]);
+    assert_eq!(
+        one,
+        "Expired unanswered: Push 1. Ask again if you still want it."
+    );
+}

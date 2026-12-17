@@ -6978,7 +6978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 827
+      "consumerCount": 828
     },
     {
       "name": "--spacing-sm",

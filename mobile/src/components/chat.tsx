@@ -22,6 +22,8 @@ import {
   isEmptyAgentLine,
   wordsSayNothing,
   STEP_IN_RETIRED_LINE,
+  expiredHead,
+  expiredItems,
   type Agent,
   type AgentMessage,
   type ResultRef,
@@ -408,11 +410,15 @@ const MessageRowBody = memo(function MessageRowBody({
     }
     case 'session':
       return message.session ? <SessionCard message={message} onError={onError} /> : null;
-    case 'note':
+    case 'note': {
       // "Remembered: Lead Gen can always …": Undo while the rule is in force.
       if (message.remembered) return <RememberedLine message={message} onError={onError} />;
+      // "12 requests expired unanswered": the list on a tap (`expiredNotes`).
+      const expired = expiredItems(message.text);
+      if (expired && expired.length > 1) return <ExpiredLine items={expired} />;
       // "Started fresh · memory kept", a take-over that closed: something that happened.
       return <Line text={message.text} />;
+    }
     case 'sent_to_agent':
     case 'from_agent':
       if (message.peer) return <PeerRow message={message} />;
@@ -1141,4 +1147,19 @@ function RememberedLine({
         }
       : undefined;
   return <Line text={message.text} action={action} />;
+}
+
+/** "12 requests expired unanswered", the list under it on a tap. */
+function ExpiredLine({ items }: { items: string[] }) {
+  const colors = useColors();
+  return (
+    <Line
+      text={expiredHead(items.length)}
+      detail={
+        <T variant="caption" color={colors.textMuted}>
+          {items.join('\n')}
+        </T>
+      }
+    />
+  );
 }
