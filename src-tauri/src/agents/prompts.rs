@@ -617,6 +617,21 @@ pub fn mentions(names: &[String], is_main: bool) -> String {
     }
 }
 
+/// What a turn past the hop cap (`runner::MAX_HOPS`) is told first: it was
+/// started by an answer travelling home, and nothing new can be handed out
+/// from it. `last`: it owes no agent, so its reply is the chain's last word
+/// and goes to the user.
+pub fn chain_spent(last: bool) -> String {
+    let close = if last {
+        "Tell the user now what you have: what is done and where it is, and what is still open and who has it, so they can say to carry on."
+    } else {
+        "Finish with what you have and say the outcome, including what is still open."
+    };
+    format!(
+        "[This chain of agents asking each other has reached its limit. Don't hand anything else out or ask another agent for anything: it would be refused. {close}]\n\n"
+    )
+}
+
 /// What a message from another agent is, to the agent reading it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Incoming {

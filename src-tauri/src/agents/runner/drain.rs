@@ -175,13 +175,17 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     let mut onward: HashMap<String, Vec<AgentRef>> = HashMap::new();
     // Answers to requests made for the user: told to the user (see [`FOR_USER`]).
     let mut for_user: HashSet<String> = HashSet::new();
+    // Past the hop cap nothing new can be handed out, so an answer that owes
+    // nobody further up is the chain's last word: the user hears it.
+    let spent = runtime.room.is_none() && chain_spent(runtime.hop);
     for m in &batch {
         let From::Agent { sender, .. } = &m.from else {
             continue;
         };
         let to = if m.reply {
             let up = onward_for(agent_id, &sender.id);
-            if up.is_empty() && m.room.is_none() && asked_for_user(agent_id, &sender.id) {
+            if up.is_empty() && m.room.is_none() && (spent || asked_for_user(agent_id, &sender.id))
+            {
                 for_user.insert(sender.id.clone());
             }
             onward.insert(sender.id.clone(), up.clone());
@@ -212,6 +216,11 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     // the turn was asked is kept quoted, under who asked it.
     let prompt = match runtime.room {
         Some(_) => super::rooms::asks(&asked),
+        None if spent => format!(
+            "{}{}",
+            prompts::chain_spent(runtime.owed.is_empty()),
+            compose(&batch, &onward, &for_user)
+        ),
         None => compose(&batch, &onward, &for_user),
     };
     runtime.prompt = Some(prompt.clone());

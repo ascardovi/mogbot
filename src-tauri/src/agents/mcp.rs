@@ -1742,7 +1742,14 @@ fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value 
             target.name
         ));
     }
-    let Some(hop) = runner::next_hop(&caller.id) else {
+    // The hop cap stops new work being handed out, never an answer going
+    // home to the agent that asked (`runner::answer_way`).
+    let hop = if runner::owes(&caller.id, &target.id) {
+        runner::answer_hop(&caller.id)
+    } else {
+        runner::next_hop(&caller.id)
+    };
+    let Some(hop) = hop else {
         return error("Not sent: this chain of agent-to-agent messages is too long. Tell the user where things stand instead.");
     };
     // "The user approved" with nothing of theirs behind it, or a send after

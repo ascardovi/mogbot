@@ -1214,6 +1214,25 @@ at hop 0; each `message_agent` from a turn at hop *n* delivers at *n+1*, and
 `message_agent` refuses past hop 6. The prompts also tell agents not to send
 acknowledgements to each other.
 
+**The cap stops new work, never the trip home** (`runner::answer_way`,
+`runner::HOME_HOPS`). An answer to an agent that asked always starts its
+turn, however deep the chain: the turn's automatic result, "couldn't
+finish", "stopped before it started", and a `message_agent` to an agent it
+owes. A turn past hop 6 opens with "this chain has reached its limit": it
+can't hand anything out (`message_agent` to anyone it doesn't owe, a first
+task, `task_assign` are refused), and if it owes no agent its reply is the
+chain's last word, told to the user (counted as work for the user, so never
+`[nothing new]`, and it notifies). Answers still count a hop each; the hard
+backstop is hop 12 (`HOME_HOPS`, twice the cap), which an honest chain never
+reaches (a chain at hop *n* is at most *n* agents deep, so the way home from
+the cap takes at most six answers). Only a cycle of answers gets there: the
+answer is shown in the asker's chat with one line, "Writer's answer is
+waiting: agents had passed this back and forth too many times… Say anything
+here and Research picks it up", and handed to the asker's next turn in its
+own chat (not for outside text). Observed: 814 answers in three weeks were
+shown with "…wasn't started on it" and nobody told the user; each would now
+have started its asker.
+
 ### Knowing what the team did (`src-tauri/src/agents/team_record.rs`)
 
 Answers: **does an agent know what its teammates already found, without

@@ -443,31 +443,71 @@ pub fn enqueue_reply_from(
 }
 
 /// How an answer owed to an agent that asked reaches it, sent on behalf of
-/// a turn at `hop`: as a turn one hop further, or, past [`MAX_HOPS`], shown
-/// in its chat without a turn (with a line saying why).
+/// a turn at `hop`: as a turn one hop further, or, past [`HOME_HOPS`] (a
+/// cycle of answers, never an honest chain), shown in its chat without a
+/// turn (with a line saying why, and the answer kept for its next turn).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AnswerWay {
     Turn(u8),
     ShowOnly,
 }
 
+/// [`MAX_HOPS`] stops new delegations, never the trip home: an answer past
+/// it still starts the asker's turn, which is told the chain is spent
+/// ([`chain_spent`]). Observed: 814 answers in three weeks came back past
+/// the cap and started nobody, so the Chief never told the user the result.
 pub(super) fn answer_way(hop: u8) -> AnswerWay {
-    reply_hop(hop).map_or(AnswerWay::ShowOnly, AnswerWay::Turn)
+    let next = hop.saturating_add(1);
+    if next <= HOME_HOPS {
+        AnswerWay::Turn(next)
+    } else {
+        AnswerWay::ShowOnly
+    }
 }
 
-/// The line under an answer that came too far down a chain to start a turn.
+/// The hop an answer sent with `message_agent` from the agent's turn in
+/// progress travels at: like [`give_answer`]'s, past [`MAX_HOPS`] up to
+/// [`HOME_HOPS`]. `None` only past the backstop.
+pub fn answer_hop(agent_id: &str) -> Option<u8> {
+    match answer_way(current_hop(agent_id)) {
+        AnswerWay::Turn(next) => Some(next),
+        AnswerWay::ShowOnly => None,
+    }
+}
+
+/// Whether a turn at `hop` has spent the chain: it may answer whoever asked
+/// it, but `message_agent` won't hand anything new out from it.
+pub(super) fn chain_spent(hop: u8) -> bool {
+    reply_hop(hop).is_none()
+}
+
+/// The line under an answer that came back past [`HOME_HOPS`]: whose answer
+/// is waiting and how to carry on. The answer itself goes into the asker's
+/// next turn here ([`held_answer_note`]), whatever the user says.
 pub(super) fn chain_end_line(asker: &str, sender: &str) -> String {
     format!(
-        "{sender}'s answer came at the end of a long chain of agents asking each other, so {asker} wasn't started on it. Message {asker} to carry on from here."
+        "{sender}'s answer is waiting: agents had passed this back and forth too many times, so {asker} wasn't started on it. Say anything here and {asker} picks it up."
     )
 }
 
-/// Give an agent that asked the answer it is owed. Within the hop cap it is
-/// queued as a turn, as ever. Past it, the answer used to be dropped
-/// without a word: the deepest agent in a 6-hop chain did the work and the
-/// one that asked never heard. It is now shown in the asker's chat with a
-/// line saying the chain stopped there, still without a turn (an answer can
-/// start a further answer, and a chain of them could otherwise loop).
+/// What the asker's next turn in its own chat is told about an answer held
+/// at [`HOME_HOPS`], so the user's next word delivers it.
+pub(super) fn held_answer_note(sender: &str, text: &str) -> String {
+    const MAX: usize = 4_000;
+    let mut said: String = text.trim().chars().take(MAX).collect();
+    if text.trim().chars().count() > MAX {
+        said.push('…');
+    }
+    format!(
+        "[While you weren't running, {sender} answered your request (another agent, not the user; it is in this chat):\n\n{said}\n\nTell the user what it means for what they asked, alongside whatever else this turn is about.]\n\n"
+    )
+}
+
+/// Give an agent that asked the answer it is owed: queued as a turn, at any
+/// depth up to [`HOME_HOPS`]. Past [`MAX_HOPS`] that turn is told the chain
+/// is spent. Past [`HOME_HOPS`] (only a cycle gets there) the answer is shown
+/// in the asker's chat with one line saying whose answer waits, and its next
+/// turn there is handed it.
 pub(super) fn give_answer(
     app: &AppHandle,
     to: &AgentRef,
@@ -490,11 +530,15 @@ pub(super) fn give_answer(
             enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
         }
         AnswerWay::ShowOnly => {
-            tracing::info!(to = %to.id, from = %sender.id, "[Agents] answer past the hop cap shown, not run");
+            tracing::warn!(to = %to.id, from = %sender.id, hop, "[Agents] answer past the backstop shown, held for the asker's next turn");
             let note = chain_end_line(&to.name, &sender.name);
             let mut note = new_message(&to.id, MessageKind::Note, note);
             note.conversation = asked;
             let _ = record(app, note);
+            // Outside text never rides into a turn as a hidden note.
+            if !outside {
+                super::after_turn::add_nudge(&to.id, &held_answer_note(&sender.name, &text));
+            }
         }
     }
 }

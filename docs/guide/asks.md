@@ -18,6 +18,14 @@ An assigned line stays open until the assignee marks it done or hands it back. H
 comes with a reason ("Globex isn't a client of ours"), and the reason goes to whoever assigned it as
 a message. It never just disappears. Lines you add yourself have no one to hand back to.
 
+## A long chain of hand-offs
+
+When agents have passed work along six times since your last message, they stop handing out more,
+but every answer still finds its way back: the agent that asked is started on it, and the one working
+for you tells you what is done and what is still open, so you can say to carry on. Only if agents
+pass something back and forth far longer than that does a line in the chat say whose answer is
+waiting; say anything there and the agent picks it up.
+
 ## Your own list
 
 You can add to an agent's list yourself. On the desk, open its tasks panel and press **Add a task** at
