@@ -4470,16 +4470,28 @@ also carries **the questions still open**: the agent's lines ending in "?"
 since the user last wrote, at most three (`schedule::open_questions`), so a
 sweep keeps them in view instead of covering them.
 
-**An answer with nothing new posts nothing** (`runner::quiet_answer`). A
+**An acknowledgement posts nothing** (`runner::quiet_answer`). A
 turn answering only other agents' answers to this agent's own messages, and
 owing nobody an outcome (not a request, the user's words, a routine, a room
 or outside text, and not an answer to a request made on someone else's
-behalf), may reply `[nothing new]` too: it leaves one quiet line ("Read the
-answer · nothing new for you") and no post. The answer itself is already in
-the chat as a line from that agent. Observed: a weekly report sent to the
+behalf), may reply `[nothing new]` when the answer is a pure acknowledgement
+("got it", "on it") or reports no outcome at all: it leaves one quiet line
+("Read the answer · nothing new for you") and no post. The answer itself is
+already in the chat as a line from that agent. An answer that reports work
+finished, failed, blocked or needing the user is told to the user in a short
+reply. Observed: a weekly report sent to the
 Chief came back as two acknowledgements, and each became a post in the
 reporter's chat retelling news about a third agent the user had already read
 in two other chats; one of those posts then set off a "can't" follow-up.
+
+**Work asked for the user is always told** (`runner::FOR_USER`): a
+request sent in a turn answering the user's own message (or a follow-up sent
+while reading an answer to one) marks that pair, and the answer to it is
+never offered `[nothing new]` and can't end quiet; the turn says what is
+done and where, what isn't and why, and, when several pieces went out,
+which are in and which are still out. Observed: the Chief handed three asks
+out, said it would tell the user when all three were in place, then read
+each answer as "nothing new" and never did.
 
 **When a run fails** (`agents/runs.rs`). A firing leaves a ticket with the
 exact prompt it queued; the turn that carried that prompt settles it by how it

@@ -207,7 +207,7 @@ fn agent_messages_are_framed_as_not_from_the_user() {
             conversation: None,
         },
     ];
-    let prompt = compose(&batch, &HashMap::new());
+    let prompt = compose(&batch, &HashMap::new(), &HashSet::new());
     assert!(prompt.starts_with("Do X"));
     assert!(prompt.contains("[Message from Finance, another agent — not the user]"));
 }

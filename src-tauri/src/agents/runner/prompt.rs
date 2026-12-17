@@ -4,7 +4,13 @@ use super::*;
 
 /// `onward`: for an answer, who the request was asked on behalf of, by the
 /// helper's id (see [`ONWARD`]); the turn's outcome goes to them.
-pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>) -> String {
+/// `for_user`: helpers whose answer is to a request made for the user (see
+/// [`FOR_USER`]); the turn tells the user the outcome.
+pub(super) fn compose(
+    batch: &[Inbound],
+    onward: &HashMap<String, Vec<AgentRef>>,
+    for_user: &HashSet<String>,
+) -> String {
     batch
         .iter()
         // A pick-up's note is said once, in the app's words, to whoever
@@ -23,7 +29,12 @@ pub(super) fn compose(batch: &[Inbound], onward: &HashMap<String, Vec<AgentRef>>
                         .unwrap_or_default(),
                     false => Vec::new(),
                 };
-                prompts::from_agent(&sender.name, &m.text, m.reply, &back_to)
+                let reply = match (m.reply, for_user.contains(&sender.id)) {
+                    (false, _) => prompts::Incoming::Request,
+                    (true, true) => prompts::Incoming::AnswerForUser,
+                    (true, false) => prompts::Incoming::Answer,
+                };
+                prompts::from_agent(&sender.name, &m.text, reply, &back_to)
             }
         })
         .collect::<Vec<_>>()

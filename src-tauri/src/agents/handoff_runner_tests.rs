@@ -274,6 +274,63 @@ fn only_answers_owing_nobody_may_finish_with_nothing_new() {
     });
 }
 
+/// The Chief hands the user's asks out; each answer is work the user is
+/// waiting on, told to them, never "[nothing new]". So is the answer to a
+/// follow-up the Chief sends while reading one of those answers. A request
+/// the user never asked for may still end quietly on an acknowledgement.
+#[test]
+fn answers_to_work_asked_for_the_user_are_always_told() {
+    scratch(|| {
+        let chief = agent("Chief");
+        let mara = agent("Mara");
+        let theo = agent("Theo");
+
+        // The user asks; the Chief hands two pieces out.
+        queue(&chief.id, user("Build the page and write the brief."));
+        take_batch(&chief.id).unwrap();
+        note_onward(&chief.id, &mara.id);
+        note_onward(&chief.id, &theo.id);
+        finish(&chief.id);
+
+        // Mara's answer: told to the user, piece by piece.
+        queue(
+            &chief.id,
+            says("Page written at site/index.html.", &mara, true),
+        );
+        let batch = take_batch(&chief.id).unwrap();
+        assert!(!batch.prompt.contains("[nothing new]"));
+        assert!(batch
+            .prompt
+            .contains("which are in and which are still out"));
+        assert!(!quiet_answer(&chief.id));
+        // A follow-up sent while reading it is still the user's work.
+        note_onward(&chief.id, &mara.id);
+        finish(&chief.id);
+        queue(&chief.id, says("Fixed the price.", &mara, true));
+        take_batch(&chief.id).unwrap();
+        assert!(!quiet_answer(&chief.id));
+        finish(&chief.id);
+
+        // Theo's answer, too.
+        queue(&chief.id, says("Brief done.", &theo, true));
+        take_batch(&chief.id).unwrap();
+        assert!(!quiet_answer(&chief.id));
+        finish(&chief.id);
+
+        // Mara sent Theo a report the user never asked for (nothing noted
+        // for the user): Theo's "Noted, thanks." may still end quietly.
+        queue(&mara.id, says("Noted, thanks.", &theo, true));
+        let batch = take_batch(&mara.id).unwrap();
+        assert!(batch.prompt.contains("[nothing new]"));
+        assert!(
+            quiet_answer(&mara.id),
+            "an acknowledgement of nothing the user asked"
+        );
+        RUNTIMES.lock().unwrap().remove(&chief.id);
+        RUNTIMES.lock().unwrap().remove(&mara.id);
+    });
+}
+
 /// Three deep: each level is noted as it asks, so the outcome climbs.
 #[test]
 fn a_three_level_chain_reports_all_the_way_up() {

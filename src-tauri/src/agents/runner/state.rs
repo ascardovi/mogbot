@@ -206,6 +206,10 @@ pub(super) struct Runtime {
     /// other agents' answers to this agent: it may end with no post
     /// ([`quiet_answer`]).
     pub(super) answers_only: bool,
+    /// Among what the turn in progress answers (or the one it replaced) is
+    /// an answer to a request this agent made for the user ([`FOR_USER`]):
+    /// its outcome is told to the user, never [`quiet_answer`].
+    pub(super) for_user: bool,
     /// The way into the turn in progress for the user's next messages, while
     /// its engine takes them mid-turn (`steer`).
     pub(super) steer: Option<super::steer::Slot>,

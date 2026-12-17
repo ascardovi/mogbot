@@ -40,6 +40,7 @@ pub(super) fn quiet_answer(agent_id: &str) -> bool {
                 && !r.noted
                 && !r.outside
                 && r.owed.is_empty()
+                && !r.for_user
                 && r.room.is_none()
         })
 }
@@ -220,19 +221,48 @@ pub(super) static ONWARD: LazyLock<Mutex<OnwardMap>> = LazyLock::new(Default::de
 /// `asker`'s turn is sending `helper` a request: whoever that turn owes an
 /// answer is owed the one `helper`'s reply makes possible too.
 pub fn note_onward(asker: &str, helper: &str) {
-    let owed = RUNTIMES
+    let (owed, for_user) = RUNTIMES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(asker)
-        .map(|r| r.owed.clone())
+        .map(|r| (r.owed.clone(), r.user_asked || r.for_user))
         .unwrap_or_default();
     let key = (asker.to_string(), helper.to_string());
+    {
+        let mut asked = FOR_USER.lock().unwrap_or_else(|e| e.into_inner());
+        if owed.is_empty() && for_user {
+            asked.insert(key.clone());
+        } else {
+            asked.remove(&key);
+        }
+    }
     let mut onward = ONWARD.lock().unwrap_or_else(|e| e.into_inner());
     if owed.is_empty() {
         onward.remove(&key);
     } else {
         onward.insert(key, owed);
     }
+}
+
+/// The (asker, helper) pairs whose latest request was made for the user:
+/// asked in a turn answering the user's own message, or answering an answer
+/// to such a request, and owing no other agent. The helper's answer is work
+/// the user is waiting on, so the turn reading it reports to the user and may
+/// not end with [`super::schedule::NOTHING_NEW`]. Observed: the Chief handed
+/// three asks out, said it would tell the user when all three were in place,
+/// then read each answer as "nothing new" and never did. Written when the
+/// request is sent, replaced by the next one between the same two; in memory
+/// only, like [`ONWARD`].
+pub(super) static FOR_USER: LazyLock<Mutex<HashSet<(String, String)>>> =
+    LazyLock::new(Default::default);
+
+/// Whether `asker`'s latest request to `helper` was made for the user (see
+/// [`FOR_USER`]).
+pub(super) fn asked_for_user(asker: &str, helper: &str) -> bool {
+    FOR_USER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&(asker.to_string(), helper.to_string()))
 }
 
 /// Who `asker` asked `helper` on behalf of (see [`ONWARD`]).

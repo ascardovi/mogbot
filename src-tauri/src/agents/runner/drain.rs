@@ -173,12 +173,17 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     // An answer to a request this agent made on someone else's behalf owes
     // them the outcome (see [`ONWARD`]), so it goes back up the chain.
     let mut onward: HashMap<String, Vec<AgentRef>> = HashMap::new();
+    // Answers to requests made for the user: told to the user (see [`FOR_USER`]).
+    let mut for_user: HashSet<String> = HashSet::new();
     for m in &batch {
         let From::Agent { sender, .. } = &m.from else {
             continue;
         };
         let to = if m.reply {
             let up = onward_for(agent_id, &sender.id);
+            if up.is_empty() && m.room.is_none() && asked_for_user(agent_id, &sender.id) {
+                for_user.insert(sender.id.clone());
+            }
             onward.insert(sender.id.clone(), up.clone());
             up
         } else {
@@ -190,6 +195,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
             }
         }
     }
+    runtime.for_user = !for_user.is_empty() || (runtime.interrupted.is_some() && runtime.for_user);
     // So do its scheduled runs: settled when this turn ends.
     runtime
         .tickets
@@ -206,7 +212,7 @@ pub(super) fn take_batch(agent_id: &str) -> Option<Batch> {
     // the turn was asked is kept quoted, under who asked it.
     let prompt = match runtime.room {
         Some(_) => super::rooms::asks(&asked),
-        None => compose(&batch, &onward),
+        None => compose(&batch, &onward, &for_user),
     };
     runtime.prompt = Some(prompt.clone());
     // What an interrupted turn left is told only to a turn in the same place;
@@ -314,6 +320,7 @@ pub(super) fn finish_if_idle(agent_id: &str) -> Option<Idle> {
     runtime.outside = false;
     runtime.typed = None;
     runtime.user_asked = false;
+    runtime.for_user = false;
     runtime.noted = false;
     runtime.agent_in = false;
     runtime.user_text.clear();

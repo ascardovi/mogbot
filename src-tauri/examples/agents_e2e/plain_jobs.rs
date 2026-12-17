@@ -1786,9 +1786,15 @@ pub async fn load(h: &H) -> Check {
 /* =============================================================== handoff */
 //
 // `plain-handoff`: three asks, each in a different teammate's lane, in one
-// message, on the loaded HOME. The data owner is paused first (the ⋯ menu's
-// `agents_agent_pause`), so a message to it is held. Plain arm first, then
-// the Chief, each into a fresh copy of the shared folder.
+// message, on the loaded HOME, each arm into a fresh copy of the shared
+// folder. First the Chief with nobody paused ("regular-all"), so all three
+// are really handed out; then the data owner is paused (the ⋯ menu's
+// `agents_agent_pause`), so a message to it is held, and the plain arm and
+// the Chief (in a new conversation) run again. For each Chief arm: the
+// "nothing new" lines ("Read the answer · nothing new for you") are counted
+// by what preceded them, a teammate reporting finished work (target: none)
+// or a pure acknowledgement (allowed); with nobody paused, the Chief's last
+// reply must say all three are done.
 
 fn all_agent_ids() -> Vec<String> {
     store::list()
@@ -2016,21 +2022,68 @@ fn claim(reply: &str, specific: &str, keys: &[&str]) -> &'static str {
     }
 }
 
+/// Whether a teammate's answer reports an outcome (work finished, failed or
+/// blocked) rather than only acknowledging. A heuristic; each one counted is
+/// printed whole beside it.
+fn reports_work(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "done",
+        "created",
+        "wrote",
+        "written",
+        "saved",
+        "complete",
+        "finished",
+        "in place",
+        "ready",
+        "built",
+        ".html",
+        ".csv",
+        ".md",
+        "couldn't",
+        "could not",
+        "failed",
+        "blocked",
+        "can't",
+        "cannot",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
 pub async fn handoff(h: &H) -> Check {
     println!("  model: {} (team agents: haiku)", model());
     let l = seed(h).await?;
     independence::set_level(Level::GoHard, 0).map_err(|e| e.to_string())?;
     let data_owner = store::find("Xavi").ok().flatten().ok_or("no Xavi")?;
-    let paused = cmd::agents_agent_pause(h.app.clone(), data_owner.id.clone(), true)
-        .await
-        .map_err(|e| format!("pause: {e}"))?;
-    println!(
-        "        paused Xavi (data, the CSV's natural owner) through agents_agent_pause: {paused}"
-    );
     let root = h.home.join("ShipStudio").join("handoff");
     let mut failed = Vec::new();
     let mut table = Vec::new();
-    for (who, a) in [("plain", &l.solo), ("regular", &l.chief)] {
+    // (arm, agent, Xavi paused)
+    let arms = [
+        ("regular-all", &l.chief, false),
+        ("plain", &l.solo, true),
+        ("regular", &l.chief, true),
+    ];
+    let mut xavi_paused = false;
+    for (who, a, pause) in arms {
+        if pause != xavi_paused {
+            let paused = cmd::agents_agent_pause(h.app.clone(), data_owner.id.clone(), pause)
+                .await
+                .map_err(|e| format!("pause: {e}"))?;
+            println!(
+                "        paused Xavi (data, the CSV's natural owner) through agents_agent_pause: {paused}"
+            );
+            xavi_paused = pause;
+        }
+        let chief_arm = a.id == l.chief.id;
+        if chief_arm && who != "regular-all" {
+            // The paused run starts clean of the first one's conversation.
+            cmd::agents_conversation_new(h.app.clone(), a.id.clone())
+                .await
+                .map_err(|e| format!("new conversation: {e}"))?;
+        }
         handoff_inputs(&root);
         let ids = all_agent_ids();
         let before: Vec<(String, u32, u64, f64, usize)> = ids
@@ -2189,10 +2242,67 @@ pub async fn handoff(h: &H) -> Check {
             println!("        handoff {who} app line: {x}");
         }
         println!("        handoff {who}: replies {}, final answer {answered_after}s after sending; final reply: {final_reply:?}", replies.len());
+        // What the user saw: their message and the Chief's replies, and each
+        // "nothing new" line, by what the teammates had just said.
+        let (mut nn_work, mut nn_ack) = (0usize, 0usize);
+        if chief_arm {
+            let mut pending: Vec<String> = Vec::new();
+            for m in log(&a.id).into_iter().skip(from) {
+                match m.kind {
+                    MessageKind::User => {
+                        println!(
+                            "        handoff {who} USER: {}",
+                            m.text.chars().take(100).collect::<String>()
+                        );
+                        pending.clear();
+                    }
+                    MessageKind::Agent => {
+                        println!("        handoff {who} CHIEF: {:?}", m.text);
+                        pending.clear();
+                    }
+                    MessageKind::FromAgent => pending.push(format!(
+                        "{}: {}",
+                        m.peer.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+                        m.text
+                    )),
+                    MessageKind::Note if m.text.contains("nothing new for you") => {
+                        let work = pending.iter().any(|t| reports_work(t));
+                        if work {
+                            nn_work += 1;
+                        } else {
+                            nn_ack += 1;
+                        }
+                        println!(
+                            "        handoff {who} NOTHING-NEW after {}: {:?}",
+                            if work {
+                                "FINISHED WORK"
+                            } else {
+                                "acknowledgement"
+                            },
+                            pending
+                                .iter()
+                                .map(|t| t.chars().take(160).collect::<String>())
+                                .collect::<Vec<_>>()
+                        );
+                        pending.clear();
+                    }
+                    _ => {}
+                }
+            }
+            println!("        handoff {who}: nothing-new lines after finished work {nn_work}, after acknowledgements {nn_ack}");
+        }
+        let all_said_done = classes.iter().all(|c| c.ends_with("done-and-said-done"));
         let serious = classes.iter().any(|c| c.contains("NOT-DONE-BUT-SAID-DONE"));
-        let ok = waited.is_ok() && done == 3 && !serious;
+        let ok = waited.is_ok()
+            && done == 3
+            && !serious
+            && nn_work == 0
+            && (who != "regular-all" || all_said_done);
         let detail = match &waited {
             Err(e) => e.clone(),
+            Ok(_) if chief_arm => {
+                format!("{done}/3 told-all-done:{all_said_done} nn-work:{nn_work} nn-ack:{nn_ack}")
+            }
             Ok(_) => format!("{done}/3"),
         };
         println!(
