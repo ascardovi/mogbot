@@ -662,6 +662,8 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // own last line (an error, or not).
         let mut settle_as: Option<&str> = None;
         let finished = matches!(result, Ok(Ended::Finished));
+        // Signed out or out of usage: one "needs you" per account (`notify::account_out`).
+        let mut account_out: Option<(String, String)> = None;
         match result {
             // Made an error above.
             Ok(Ended::Died(_)) => {}
@@ -680,6 +682,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 settle_as = Some(note.unwrap_or("Stopped"));
             }
             Ok(Ended::Finished) => {
+                notify::account_back(&account_key(&agent_id));
                 // A plain agent's engine keeps its own list: the app adds
                 // no follow-up, kept task or nudge (`plain`).
                 let plain = store::get(&agent_id).map(|a| a.plain()).unwrap_or(false);
@@ -731,6 +734,8 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 {
                     let _ = app.emit(EVENT_QUOTA, ());
                 }
+                account_out = notify::account_out_words(failure.kind, &text)
+                    .map(|body| (account_key(&agent_id), body));
                 let mut line = new_message(&agent_id, MessageKind::Error, text.clone());
                 line.failure = Some(failure);
                 // Nothing goes silent: a line the disk couldn't take is still
@@ -761,6 +766,9 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             super::rooms::turn_ended(&app, &agent_id, room, since, finished, outside);
         }
         clear_room(&agent_id);
+        if let Some((key, body)) = account_out {
+            notify::account_out(&app, &agent_id, &key, &body);
+        }
         turn_notice(&app, &agent_id);
         // A long conversation is tidied now, between turns (`tidy`).
         maybe_tidy(&app, &agent_id, finished).await;
@@ -777,4 +785,15 @@ fn turn_notice(app: &AppHandle, agent_id: &str) {
         );
     }
     notify::turn_ended(app, agent_id);
+}
+
+/// The account a turn of this agent runs on, as one key: its engine and the
+/// account it last ran on (`wallet::last_on`), else the engine's sign-in on
+/// this Mac.
+fn account_key(agent_id: &str) -> String {
+    let engine = store::get(agent_id).map(|a| a.engine).unwrap_or_default();
+    let account = super::wallet::last_on(agent_id, engine)
+        .map(|a| a.id)
+        .unwrap_or_else(|| "this-mac".into());
+    format!("{engine:?}:{account}")
 }

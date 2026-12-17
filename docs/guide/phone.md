@@ -81,6 +81,9 @@ While the phone app is connected to your computer, it gets the same alerts: appr
 needs you right away, plus replies. The badge on the app icon matches the Mac's Dock badge, and an
 alert goes away once you've handled it on either device.
 
+If an account gets signed out or runs out of usage while your agents work unattended, you get one
+notification saying so (not one per failed run), even during quiet hours.
+
 Approvals always come through, even during quiet hours. Other alerts are held during quiet hours
 and summed up in one when they end.
 

@@ -273,6 +273,59 @@ pub fn turn_ended(app: &AppHandle, agent_id: &str) {
     post(app, &alert, PushKind::Finished);
 }
 
+/// Accounts signed out or out of usage now, by `runner::account_key`: an
+/// episode, from the first failed turn to the next that finishes on it.
+static OUT: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(Default::default);
+
+/// What the one "needs you" for an account says, for the failures that are
+/// the account's and not the task's: signed out, or out of usage.
+pub fn account_out_words(kind: super::failure::FailureKind, line: &str) -> Option<String> {
+    use super::failure::FailureKind;
+    match kind {
+        FailureKind::SignedOut => Some(format!(
+            "{} Work on it is stopped until you sign in again.",
+            line.trim()
+        )),
+        FailureKind::UsageLimit => Some(line.trim().to_string()),
+        _ => None,
+    }
+}
+
+/// Whether this failure starts an episode for `key` (and so is said).
+pub fn first_out(open: &mut std::collections::HashSet<String>, key: &str) -> bool {
+    open.insert(key.to_string())
+}
+
+/// A turn failed because its account is signed out or out of usage. Nothing
+/// it held is posted as "finished"; the first such turn on the account says
+/// so once, as needing the user (desk and phone, past quiet hours and the
+/// burst cap), and the rest stay in their chats until a turn on it finishes
+/// again. Observed 10 Dec: a routine failed "Claude Code is signed out" 30
+/// times overnight, each posted as an ordinary finished push, and the user
+/// found out in the morning.
+pub fn account_out(app: &AppHandle, agent_id: &str, key: &str, body: &str) {
+    drop_held(agent_id);
+    if !first_out(&mut OUT.lock().unwrap_or_else(|e| e.into_inner()), key) {
+        tracing::info!(agent = agent_id, account = key, "[Agents] account still out; already said once");
+        return;
+    }
+    tracing::info!(agent = agent_id, account = key, "[Agents] account out: telling the user once");
+    let alert = Alert {
+        agent_id: agent_id.to_string(),
+        title: store::get(agent_id).map(|a| a.name).unwrap_or_default(),
+        body: body.to_string(),
+        sound: true,
+        message_id: None,
+        kind: AlertKind::Error,
+    };
+    post(app, &alert, PushKind::NeedsYou);
+}
+
+/// A turn on this account finished: its next failure is news again.
+pub fn account_back(key: &str) {
+    OUT.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+}
+
 /// Something about this Mac the user must hear even with no chat open (the
 /// disk nearly full, `disk`): one notification, in `agent_id`'s name.
 pub fn alert_user(app: &AppHandle, agent_id: &str, body: &str) {
@@ -776,5 +829,27 @@ mod tests {
         assert!((0..BURST_MAX).all(|_| l.allow(t0)));
         assert!(!l.allow(t0 + Duration::from_secs(1)));
         assert!(l.allow(t0 + BURST_WINDOW));
+    }
+
+    #[test]
+    fn an_account_out_is_said_once_per_episode_and_only_for_account_failures() {
+        use crate::agents::failure::FailureKind;
+        let mut open = std::collections::HashSet::new();
+        assert!(first_out(&mut open, "Claude:work"));
+        for _ in 0..29 {
+            assert!(!first_out(&mut open, "Claude:work"), "the rest of the night: once");
+        }
+        assert!(first_out(&mut open, "Claude:home"), "another account is its own");
+        open.remove("Claude:work");
+        assert!(first_out(&mut open, "Claude:work"), "back, then out again: said again");
+
+        let said = account_out_words(FailureKind::SignedOut, "Claude Code is signed out.").unwrap();
+        assert!(said.starts_with("Claude Code is signed out."));
+        assert!(said.contains("sign in again"));
+        assert_eq!(
+            account_out_words(FailureKind::UsageLimit, "Out of usage until 3 PM.").as_deref(),
+            Some("Out of usage until 3 PM.")
+        );
+        assert!(account_out_words(FailureKind::Other, "boom").is_none());
     }
 }
