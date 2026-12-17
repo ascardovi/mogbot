@@ -98,7 +98,7 @@ export function roomSuggestions(members: Agent[], query: string | null): AgentRe
  * posted for every member. Never "sees only what's said here".
  */
 export const ROOM_INTRO =
-  'Ask once and everything is posted for everyone here; they pass work to each other with @. Each agent remembers its own chats with you, and takes what’s said here back with it.';
+  'Ask once and everything is posted for everyone here; they ask each other and hand over with @. Each agent brings its memory and remembers what was said here.';
 
 /** "Finance", "Finance and Ops", "Finance, Ops and Design": as the desk joins names (`listNames`). */
 export function listNames(names: string[]): string {

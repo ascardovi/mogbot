@@ -472,7 +472,9 @@ export function RoomChat({
     if (item.type === 'day') return <DayDivider key={`day-${item.ts}`} ts={item.ts} />;
     if (item.type !== 'message') {
       // Agent-to-agent lines in a room are each speaker's own: shown as notes.
-      return item.messages.map((m) => <SpeakerLine key={m.id} m={m} />);
+      return item.messages.map((m) => (
+        <SpeakerLine key={m.id} m={m} from={agentsById.get(m.agentId)?.name} />
+      ));
     }
     const m = item.message;
     const arrived = isArrived(m.id);
@@ -1121,7 +1123,7 @@ const MemberRow = memo(function MemberRow({
       return <SessionCard message={m} agent={speaker} arrived={arrived} />;
     case 'sent_to_agent':
     case 'from_agent':
-      return <SpeakerLine m={m} />;
+      return <SpeakerLine m={m} from={speaker.name} />;
     default:
       return null;
   }
@@ -1193,11 +1195,16 @@ function MemberNote({
 }
 
 /** "Messaged Ops": an agent handing work on outside the room. */
-function SpeakerLine({ m }: { m: AgentMessage }) {
+function SpeakerLine({ m, from }: { m: AgentMessage; from?: string }) {
   if (!m.peer) return null;
+  // A member asking another here: who asked whom, and what (the answer follows).
+  const said =
+    m.kind === 'sent_to_agent'
+      ? `${from ? `${from} asked` : 'Messaged'} ${m.peer.name}${m.text ? `: ${m.text}` : ''}`
+      : `Message from ${m.peer.name}`;
   return (
     <div className="agent-note" data-message-ids={m.id}>
-      {m.kind === 'sent_to_agent' ? `Messaged ${m.peer.name}` : `Message from ${m.peer.name}`}
+      {said}
     </div>
   );
 }

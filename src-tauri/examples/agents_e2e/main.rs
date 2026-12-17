@@ -58,6 +58,7 @@ mod new_features;
 mod nf_more;
 mod park_and_go;
 mod plain_jobs;
+mod rooms;
 mod team_sync;
 
 type Check = Result<(), String>;
@@ -2136,6 +2137,7 @@ fn main() {
                 n if n.starts_with("plain-") => plain_jobs::only(&h, n).await,
                 n if n.starts_with("team-sync") => team_sync::only(&h, n).await,
                 n if n.starts_with("park-and-go") => park_and_go::only(&h, n).await,
+                "rooms" => rooms::run(&h).await,
                 "migrate-dry" => migrate_dry::run(&h).await,
                 "adversarial" => adversarial::suite(&h).await,
                 "import" => import_muse::suite(&h).await,

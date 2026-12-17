@@ -87,7 +87,7 @@ pub async fn agents_room_send(
     attachments: Option<Vec<crate::agents::attachments::OutgoingAttachment>>,
 ) -> Result<rooms::Sent, CommandError> {
     let app2 = app.clone();
-    blocking(move || {
+    let sent = blocking(move || {
         rooms::send(
             &app2,
             &room_id,
@@ -98,7 +98,11 @@ pub async fn agents_room_send(
             attachments.unwrap_or_default(),
         )
     })
-    .await
+    .await?;
+    // Off the blocking pool: the menu bar icon is built on the main thread,
+    // and waiting for it from a pool thread can hang (as in `agents_send`).
+    crate::agents::tray::mark_used(&app);
+    Ok(sent)
 }
 
 /// The room this window shows (`None`: none). While it is in front, the

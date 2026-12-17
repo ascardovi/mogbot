@@ -1077,7 +1077,6 @@ pub fn send(
         );
     }
     let _ = app.emit(EVENT_ROOMS, ());
-    super::tray::mark_used(app);
     Ok(Sent { message, asked })
 }
 
