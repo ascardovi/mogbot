@@ -214,7 +214,11 @@ import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
 import { announcementShows, ChiefAnnouncement } from './ChiefAnnouncement';
-import { ANNOUNCEMENT, useAnnouncementPending } from '../../lib/announcements';
+import {
+  ANNOUNCEMENT,
+  announcementAnsweredThisLaunch,
+  useAnnouncementPending,
+} from '../../lib/announcements';
 import { ChromeNotice } from './ChromeNotice';
 import { reachedForChrome } from '../../lib/userChrome';
 import { WaitingForYouBar } from './WaitingForYouBar';
@@ -2412,14 +2416,16 @@ export const AgentChat = memo(function AgentChat({
                         {/* Mogbot for Chrome: missing or not connected, and only once the
               newest turn reached for the user's Chrome; never after a plain reply. */}
                         {engineReady && !busy && reachedForChrome(shown) && <ChromeNotice />}
-                        {/* Our one-time note after an update; ahead of the phone offer. */}
-                        {announcing && <ChiefAnnouncement />}
+                        {/* Our one-time note after an update; ahead of the phone offer, which
+              then waits for the next launch. */}
+                        {announcing && <ChiefAnnouncement chiefId={agent.id} />}
                         {/* The phone, offered once the first thing asked for is back. */}
                         {agent.isMain &&
                           engineReady &&
                           onSetUpPhone &&
                           !busy &&
                           !announcementPending &&
+                          !announcementAnsweredThisLaunch() &&
                           importChoice !== 'undecided' &&
                           importChoice !== 'bringing' &&
                           reachedFirstResult(shown) && <ChiefPhoneOffer onSetUp={onSetUpPhone} />}

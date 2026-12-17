@@ -11,12 +11,21 @@ import { ModalProvider, useModal } from '../../contexts/ModalContext';
 import type { AgentMessage } from '../../lib/agents';
 
 const startPlainAgent = vi.hoisted(() => vi.fn());
-vi.mock('../../commands/useAgentsCommands', () => ({ startPlainAgent }));
+const requestAgentsIntent = vi.hoisted(() => vi.fn());
+vi.mock('../../commands/useAgentsCommands', () => ({ startPlainAgent, requestAgentsIntent }));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../contexts/ToastContext', () => ({ useOptionalToast: () => ({ showToast }) }));
 
 import { announcementShows, ChiefAnnouncement, typedByUser } from './ChiefAnnouncement';
-import { ANNOUNCEMENT, announcementKey, showAnnouncementAgain } from '../../lib/announcements';
+import {
+  ANNOUNCEMENT,
+  announcementAnsweredThisLaunch,
+  announcementKey,
+  feedbackRoute,
+  showAnnouncementAgain,
+  type FeedbackRoute,
+} from '../../lib/announcements';
+import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
 
 const KEY = announcementKey(ANNOUNCEMENT.id);
 
@@ -24,10 +33,12 @@ function BugReportOpen() {
   return useModal('bugReport').isOpen ? <div data-testid="bug-report-open" /> : null;
 }
 
-const renderCard = (feedback = true) =>
+const CHIEF = 'chief';
+
+const renderCard = (feedback: FeedbackRoute = 'form') =>
   render(
     <ModalProvider>
-      <ChiefAnnouncement feedback={feedback} />
+      <ChiefAnnouncement chiefId={CHIEF} feedback={feedback} />
       <BugReportOpen />
     </ModalProvider>
   );
@@ -64,10 +75,34 @@ describe('the announcement data', () => {
   });
 });
 
+describe('feedbackRoute', () => {
+  it('the form with an issue repo, else the Chief with a report endpoint, else nothing', () => {
+    expect(feedbackRoute({ issueRepo: 'o/r', errorReports: 'https://x' })).toBe('form');
+    expect(feedbackRoute({ issueRepo: 'o/r', errorReports: null })).toBe('form');
+    expect(feedbackRoute({ issueRepo: null, errorReports: 'https://x' })).toBe('chief');
+    expect(feedbackRoute({ issueRepo: null, errorReports: null })).toBe(null);
+  });
+
+  it('the starter line speaks the words report_problem is described with', () => {
+    // Not "the team": to the Chief, its team is the agents it runs.
+    const starter = ANNOUNCEMENT.feedbackStarter;
+    expect(starter).not.toMatch(/team/i);
+    expect(starter.endsWith(': ')).toBe(true);
+    const tools = readFileSync(resolve('src-tauri/src/agents/settings_tools.rs'), 'utf8');
+    const def = tools.slice(tools.indexOf('name: "report_problem"'));
+    const description = def.slice(0, def.indexOf('schema:'));
+    expect(description).toContain('to the people who make it');
+    expect(description).toContain('report this');
+    expect(starter).toMatch(/^Report this problem to the people who make the app/);
+  });
+});
+
 describe('ChiefAnnouncement', () => {
   beforeEach(() => {
     localStorage.clear();
     startPlainAgent.mockReset().mockResolvedValue(undefined);
+    requestAgentsIntent.mockReset();
+    setComposerDraft(CHIEF, '');
     showToast.mockReset();
   });
 
@@ -102,8 +137,8 @@ describe('ChiefAnnouncement', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it('Send feedback opens the bug report form and counts as answered', () => {
-    renderCard();
+  it('Send feedback opens the bug report form (a build with an issue repo) and counts as answered', () => {
+    renderCard('form');
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
     expect(screen.getByTestId('bug-report-open')).toBeInTheDocument();
     expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
@@ -118,10 +153,29 @@ describe('ChiefAnnouncement', () => {
     expect(screen.queryByTestId('bug-report-open')).not.toBeInTheDocument();
     expect(startPlainAgent).not.toHaveBeenCalled();
     expect(localStorage.getItem(KEY)).toBe('later');
+    // The phone offer doesn't follow straight on.
+    expect(announcementAnsweredThisLaunch()).toBe(true);
+  });
+
+  it('with no issue repo but a report endpoint, Send feedback stages the Chief’s line, never sends it', () => {
+    renderCard('chief');
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(composerDraft(CHIEF)).toBe(ANNOUNCEMENT.feedbackStarter);
+    expect(requestAgentsIntent).toHaveBeenCalledWith({ kind: 'open', agentId: CHIEF });
+    expect(screen.queryByTestId('bug-report-open')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chief-announcement')).not.toBeInTheDocument();
+    expect(localStorage.getItem(KEY)).toBe('feedback');
+  });
+
+  it('keeps what the user had already typed, the line after it', () => {
+    setComposerDraft(CHIEF, 'half a thought');
+    renderCard('chief');
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(composerDraft(CHIEF)).toBe(`half a thought\n${ANNOUNCEMENT.feedbackStarter}`);
   });
 
   it('has no feedback button when this build has nowhere to send it', () => {
-    renderCard(false);
+    renderCard(null);
     expect(screen.queryByRole('button', { name: 'Send feedback' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try a plain agent' })).toBeInTheDocument();
   });
@@ -173,9 +227,13 @@ describe('where it shows', () => {
 
   it('goes ahead of the phone offer: AgentChat holds the offer while it is pending', () => {
     const chat = readFileSync(resolve('src/components/agents/AgentChat.tsx'), 'utf8');
-    const from = chat.slice(chat.indexOf('{announcing && <ChiefAnnouncement />}'));
+    const from = chat.slice(chat.indexOf('{announcing && <ChiefAnnouncement'));
     expect(from.indexOf('!announcementPending')).toBeGreaterThan(-1);
     expect(from.indexOf('!announcementPending')).toBeLessThan(from.indexOf('<ChiefPhoneOffer'));
+    expect(from.indexOf('!announcementAnsweredThisLaunch()')).toBeGreaterThan(-1);
+    expect(from.indexOf('!announcementAnsweredThisLaunch()')).toBeLessThan(
+      from.indexOf('<ChiefPhoneOffer')
+    );
   });
 });
 

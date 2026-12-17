@@ -408,11 +408,27 @@ export const agentsFirstWinScenarios: Scenario[] = [
     id: 'agents-announcement',
     title: 'Agents — after an update: our one-time note in the Chief’s chat',
     looksRightWhen:
-      'Under the Chief’s last reply, one calm card: an info icon, “Agents were going quiet. That’s fixed”, three short lines in the card’s body text (what went wrong, what changed, tell us), then “Not now” and a neutral “Try a plain agent” (plus “Send feedback” only in a build that names an issue repo; this one doesn’t). No accent on any button, nothing cut off, and no phone card under it: one question at a time.',
+      'Under the Chief’s last reply, one calm card: an info icon, “Agents were going quiet. That’s fixed”, three short lines in the card’s body text (what went wrong, what changed, tell us), then “Not now”, “Send feedback” and a neutral “Try a plain agent” (Send feedback shows when the build names an issue repo or an error-report endpoint; this one has the endpoint). No accent on any button, nothing cut off, and no phone card under it: one question at a time.',
     command: 'agents.open',
     announcement: true,
     phoneOffer: true,
     requires: '[data-testid="chief-announcement"]',
+    commands: {
+      agents_overview: { ...BASE_OVERVIEW, importChoice: 'declined' },
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? SITE_HANDED_BACK : [],
+    },
+  },
+  {
+    id: 'agents-announcement-feedback',
+    title: 'Agents — the announcement’s Send feedback: a line staged for the Chief',
+    looksRightWhen:
+      'The card is gone. The Chief’s message box holds “Report this problem to the people who make the app: ” with the caret after it, focused and not sent: no new message in the chat, no turn running. Nothing opened over the chat, and no phone card took the announcement’s place (it waits for the next launch).',
+    command: 'agents.open',
+    announcement: true,
+    phoneOffer: true,
+    steps: [{ click: '[data-announcement-feedback]' }],
+    requires: '.agent-composer__input',
     commands: {
       agents_overview: { ...BASE_OVERVIEW, importChoice: 'declined' },
       agents_messages: (args: Record<string, unknown>) =>

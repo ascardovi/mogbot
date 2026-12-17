@@ -9,10 +9,13 @@
  * running, and ahead of the phone offer (one question at a time).
  *
  * Any of the three answers puts it away: "Try a plain agent" makes one and
- * opens its chat (⌘K "New plain agent", the same function), "Send feedback"
- * opens the bug report form (hidden when this build has nowhere to send it,
- * `ISSUE_REPORTS_ENABLED`; cancelling the form doesn't bring the card back),
- * "Not now" just puts it away. ⌘K "What changed with agents" shows it again.
+ * opens its chat (⌘K "New plain agent", the same function). "Send feedback"
+ * opens the bug report form when brand.json names an issue repo; else, when
+ * it names an error-report endpoint, it stages a starter line in the Chief's
+ * message box (never sent) that leads the Chief to `report_problem`, whose
+ * card shows the exact text before it goes; with neither, no button.
+ * Cancelling the form or the line doesn't bring the card back. "Not now"
+ * just puts it away. ⌘K "What changed with agents" shows it again.
  *
  * Desk only: the phone draws its chat from the Mac's messages, and this
  * card isn't one.
@@ -26,15 +29,18 @@ import { Button } from '../primitives/Button';
 import { AgentCard } from './AgentCard';
 import { useOpenModal } from '../../contexts/ModalContext';
 import { useOptionalToast } from '../../contexts/ToastContext';
-import { startPlainAgent } from '../../commands/useAgentsCommands';
 import { asCommandError, formatCommandError } from '../../lib/errors';
-import { ISSUE_REPORTS_ENABLED } from '../../lib/issueReports';
+import { BRAND_LINKS } from '../../lib/brand';
+import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
+import { requestAgentsIntent, startPlainAgent } from '../../commands/useAgentsCommands';
 import {
   ANNOUNCEMENT,
   answerAnnouncement,
+  feedbackRoute,
   useAnnouncementPending,
   type Announcement,
   type AnnouncementAction,
+  type FeedbackRoute,
 } from '../../lib/announcements';
 import type { AgentMessage } from '../../lib/agents';
 
@@ -43,6 +49,28 @@ import type { AgentMessage } from '../../lib/agents';
  * (`agents::guide`: "I'm starting fresh", or the assistant they bring agents
  * from). Those are clicks, not something typed.
  */
+/**
+ * Put `text` in the Chief's message box after anything already typed there,
+ * open its chat and leave the caret at the end. Never sent: the user reads
+ * it, finishes the sentence and presses Enter.
+ */
+export function stageForChief(chiefId: string, text: string): void {
+  const before = composerDraft(chiefId).trimEnd();
+  setComposerDraft(chiefId, before ? `${before}\n${text}` : text);
+  requestAgentsIntent({ kind: 'open', agentId: chiefId });
+  // Agents mode focuses the composer a frame after an open; the caret goes
+  // to the end of the staged line once it has.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLTextAreaElement>('.agent-composer__input');
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    })
+  );
+}
+
 const SCRIPTED_PICKS = new Set([
   'I\u2019m starting fresh',
   'Grok',
@@ -83,12 +111,15 @@ export function announcementShows(c: {
 }
 
 export function ChiefAnnouncement({
+  chiefId,
   announcement = ANNOUNCEMENT,
-  feedback = ISSUE_REPORTS_ENABLED,
+  feedback = feedbackRoute(BRAND_LINKS),
 }: {
+  /** The Chief, whose message box "Send feedback" stages its line in. */
+  chiefId: string;
   announcement?: Announcement;
-  /** Whether this build can take a report; false hides the button, never a dead one. */
-  feedback?: boolean;
+  /** How feedback reaches us in this build; null hides the button, never a dead one. */
+  feedback?: FeedbackRoute;
 }) {
   const pending = useAnnouncementPending(announcement.id);
   const openModal = useOpenModal();
@@ -106,7 +137,9 @@ export function ChiefAnnouncement({
       return;
     }
     answerAnnouncement(announcement.id, how);
-    if (how === 'feedback') openModal('bugReport');
+    if (how !== 'feedback') return;
+    if (feedback === 'form') openModal('bugReport');
+    else if (feedback === 'chief') stageForChief(chiefId, announcement.feedbackStarter);
   };
 
   const { buttons } = announcement;
@@ -132,6 +165,7 @@ export function ChiefAnnouncement({
               size="compact"
               disabled={busy}
               onClick={() => answer('feedback')}
+              data-announcement-feedback
             >
               {buttons.feedback}
             </Button>

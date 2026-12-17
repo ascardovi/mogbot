@@ -49,7 +49,9 @@ engine and model, and its chat opens. Its chat header says **Plain** beside its 
 After the update that brought plain agents, the Chief's chat shows a short note once (if you had
 already written to the Chief): agents could go quiet after handing work to a teammate, that's
 fixed, and here is a plain agent to try. **Try a plain agent** makes one, **Send feedback** opens
-the bug report form (only in builds that can send one), **Not now** puts it away. To see it
+the bug report form, or, in builds without one, puts "Report this problem to the people who make
+the app: " in the Chief's message box for you to finish and send (the Chief then shows you the
+exact report on a card before it goes). **Not now** puts it away. To see it
 again, press ⌘K and choose **What changed with agents**.
 
 What it doesn't do:

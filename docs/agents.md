@@ -3882,7 +3882,12 @@ answer puts it away (this window's storage); ⌘K "What changed with agents"
 (`agents.whatChanged`) shows it again. The first (`2026-12-plain`) owns up to
 agents going quiet after a hand-off and offers a plain agent (the same
 `startPlainAgent` as ⌘K "New plain agent"); its Send feedback opens the bug
-report form and is hidden when `links.issueRepo` is null. Desk only: it is
+report form when `links.issueRepo` is set; else, with `links.errorReports`
+set, it stages "Report this problem to the people who make the app: " in the
+Chief's composer (never sent; worded to match `report_problem`'s description,
+and never "the team", which to the Chief means its agents); with neither, no
+button. Once it is answered the phone offer waits for the next launch, so one
+card doesn't follow another. Desk only: it is
 not a message, so the phone never sees it.
 
 **Import agents** lists **From another assistant** first, and opens there;

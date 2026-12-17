@@ -22,6 +22,12 @@ export interface Announcement {
   lines: readonly string[];
   /** Button labels: the main answer, feedback, and putting it away. */
   buttons: Readonly<Record<AnnouncementAction, string>>;
+  /**
+   * Put in the Chief's message box (never sent) by "Send feedback" when this
+   * build has no issue form but can send reports: it leads the Chief to its
+   * `report_problem` tool, whose card shows the exact text before it goes.
+   */
+  feedbackStarter: string;
   /** The ⌘K command that shows it again. */
   commandTitle: string;
 }
@@ -40,14 +46,38 @@ export const ANNOUNCEMENT: Announcement = {
     feedback: 'Send feedback',
     later: 'Not now',
   },
+  feedbackStarter: 'Report this problem to the people who make the app: ',
   commandTitle: 'What changed with agents',
 };
+
+/**
+ * How "Send feedback" reaches us in this build: the bug report form when
+ * brand.json names an issue repo, else the Chief's `report_problem` (to
+ * `links.errorReports`), else not at all (no button, never a dead one).
+ */
+export type FeedbackRoute = 'form' | 'chief' | null;
+
+export function feedbackRoute(links: {
+  issueRepo: string | null;
+  errorReports: string | null;
+}): FeedbackRoute {
+  if (links.issueRepo) return 'form';
+  if (links.errorReports) return 'chief';
+  return null;
+}
 
 /** Storage key prefix; the harness writes the full key out (`resetStorage.ts`). */
 export const ANNOUNCEMENT_KEY_PREFIX = 'shipstudio.announcement.';
 export const announcementKey = (id: string) => `${ANNOUNCEMENT_KEY_PREFIX}${id}`;
 
 const listeners = new Set<() => void>();
+/** Answered in this window's life: the phone offer waits for the next launch. */
+let answeredThisLaunch = false;
+
+/** Whether an announcement was answered since launch (one card after another reads as a pitch). */
+export function announcementAnsweredThisLaunch(): boolean {
+  return answeredThisLaunch;
+}
 const changed = () => listeners.forEach((l) => l());
 
 function read(id: string): string | null {
@@ -69,6 +99,7 @@ export function answerAnnouncement(id: string, how: AnnouncementAction): void {
   } catch {
     // Storage blocked: it may show once more; ⌘K has it either way.
   }
+  answeredThisLaunch = true;
   changed();
 }
 
