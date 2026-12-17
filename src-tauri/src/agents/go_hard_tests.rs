@@ -223,16 +223,20 @@ fn files_and_connectors_at_go_hard() {
         assert!(asks(tool, &json!({}), &c, false), "{tool}");
         assert!(asks(tool, &json!({}), &c, true), "{tool} (outside)");
     }
-    // Records in the user's own tools just get updated at Go hard...
+    // Writes to a network service ask at Go hard too (16 Dec 2026: a
+    // deny-list of send verbs let `askClient` and `queueForPerson` reach
+    // people with no card)...
     for tool in [
         "mcp__notion__updatePage",
         "mcp__fictional-os__upsertSocialPosts",
         "mcp__fictional-os__upsertFollowerCounts",
         "mcp__linear__create_issue",
     ] {
-        assert!(!asks(tool, &json!({}), &c, false), "{tool}");
-        // ...but not in a turn answering outside text.
+        assert!(asks(tool, &json!({}), &c, false), "{tool}");
         assert!(asks(tool, &json!({}), &c, true), "{tool} (outside)");
+        // ...but stay off the floor, so a rule remembered from chat ("you
+        // can always update my tasks") still covers them.
+        assert!(!floor(tool, &json!({}), &c), "{tool} (floor)");
     }
     for tool in [
         "mcp__gmail__search_threads",
@@ -247,18 +251,24 @@ fn files_and_connectors_at_go_hard() {
 }
 
 /// "post" in a tool's name used to read as a send wherever it stood, so a
-/// tool that captures or lists posts asked at Go hard. A send word counts
+/// tool that captures or lists posts was on the floor. A send word counts
 /// only as the verb: first, or after a lead-in like `create_` or `do_`.
+/// (At Go hard every connector write asks now; the verb rule still decides
+/// what a rule remembered from chat may cover.)
 #[test]
 fn send_words_count_only_as_the_verb_of_a_tools_name() {
-    let c = ctx();
     for tool in [
         "mcp__fictional-os__capturePost",
         "mcp__fictional-os__upsertSocialPosts",
-        "mcp__fictional-os__listPosts",
-        "mcp__fictional-os__get_post",
         "mcp__fictional-os__summarizeComments",
         "mcp__fictional-os__savePostDraft",
+    ] {
+        assert!(!connector_sends(tool, false), "{tool}");
+    }
+    let c = ctx();
+    for tool in [
+        "mcp__fictional-os__listPosts",
+        "mcp__fictional-os__get_post",
     ] {
         assert!(!asks(tool, &json!({}), &c, false), "{tool}");
     }
@@ -530,12 +540,78 @@ fn code_hosts_and_databases_ask_for_writes_and_run_reads() {
         "mcp__github__search_code",
         "mcp__supabase__list_tables",
         "mcp__supabase__get_logs",
-        "mcp__supabase__generate_typescript_types",
-        // Records in the user's own tools still just run.
-        "mcp__linear__create_issue",
-        "mcp__notion__updatePage",
     ] {
         assert!(!asks(tool, &json!({}), &c, false), "should run: {tool}");
+    }
+    // A name that doesn't say it reads asks, as any connector's does.
+    assert!(asks(
+        "mcp__supabase__generate_typescript_types",
+        &json!({}),
+        &c,
+        false
+    ));
+}
+
+/// Go hard on a connector is an allow-list: what its name says reads runs,
+/// anything else asks, so tools that reach people under verbs no deny-list
+/// had (ask, tell, queue, notify, remind, message) put up a card. The app's
+/// own tools on this Mac keep the deny-list; Unleashed is unchanged.
+#[test]
+fn a_connector_call_that_is_not_a_read_asks_at_go_hard() {
+    let c = ctx();
+    for tool in [
+        "mcp__native-os__askClient",
+        "mcp__native-os__askClientFor",
+        "mcp__native-os__tellClientPlanChanged",
+        "mcp__native-os__queueForPerson",
+        "mcp__native-os__answerClientQuestion",
+        "mcp__native-os__updateDeal",
+        "mcp__native-os__addNote",
+        "mcp__native-os__createTask",
+        "mcp__fictional__notify_team",
+        "mcp__fictional__remindPerson",
+        "mcp__fictional__message_user",
+        "mcp__fictional__email_contact",
+        "mcp__fictional__text_number",
+        "mcp__fictional__dm_member",
+        "mcp__fictional__myDay",
+    ] {
+        assert!(asks(tool, &json!({}), &c, false), "should ask: {tool}");
+    }
+    for tool in [
+        "mcp__native-os__listDeals",
+        "mcp__native-os__getDeal",
+        "mcp__native-os__search",
+        "mcp__native-os__whoami",
+        "mcp__fictional__find_people",
+        "mcp__fictional__describeTable",
+        "mcp__slack__slack_list_channels",
+        "mcp__claude_ai_Gmail__search_threads",
+    ] {
+        assert!(!asks(tool, &json!({}), &c, false), "should run: {tool}");
+    }
+    // The app's own servers on this Mac keep the old rule.
+    let preview = format!("mcp__{}__preview_click", crate::brand::preview_mcp_name());
+    for tool in [
+        preview.as_str(),
+        "mcp__mac_calendar__create_event",
+        "mcp__mac_notes__create_note",
+        "mcp__browser__click",
+        "mcp__user_chrome__type",
+    ] {
+        assert!(!asks(tool, &json!({}), &c, false), "on this Mac: {tool}");
+    }
+    assert!(asks(
+        "mcp__mac_messages__send_message",
+        &json!({}),
+        &c,
+        false
+    ));
+    // Unleashed asks only its floor, as before.
+    let mut full = c.clone();
+    full.full_send = true;
+    for tool in ["mcp__native-os__askClient", "mcp__native-os__updateDeal"] {
+        assert!(!asks(tool, &json!({}), &full, false), "Unleashed: {tool}");
     }
 }
 

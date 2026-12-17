@@ -6779,7 +6779,7 @@ pub(super) fn tool_words(tool: &str) -> Vec<String> {
         .collect()
 }
 
-/// A connector tool that asks at Go hard ([`connector_asks`]), or whose name
+/// A connector tool on Go hard's send list ([`connector_sends`]), or whose name
 /// says it pays out, wipes, or touches credentials ([`floor`]).
 fn remembered_floor(tool: &str) -> bool {
     const FLOOR: &[&str] = &[
@@ -6840,15 +6840,70 @@ fn remembered_floor(tool: &str) -> bool {
         "login",
         "sudo",
     ];
-    connector_asks(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
+    connector_sends(tool, false) || tool_words(tool).iter().any(|w| FLOOR.contains(&w.as_str()))
 }
 
-/// At Go hard a connector asks only when its name says it sends or publishes as
-/// the user, spends, deletes, or deploys. Creating and updating records in the
-/// user's own tools (an upsert into their dashboard, a task, a page) just runs:
-/// asking for those is the "asks for everything" the owner rejected. A turn
-/// answering outside text still asks for any write.
+/// At Go hard a connector on a network service runs only when its name says
+/// it reads ([`connector_reads`]); anything else asks. A deny-list of sending
+/// verbs let `askClient`, `tellClientPlanChanged`, `queueForPerson` and
+/// `notify…` reach other people with no card, and no list of verbs is ever
+/// complete. The app's own servers on this Mac (its tools, its preview, the
+/// browsers `browser_gate` judges) keep the deny-list ([`connector_sends`]).
+/// What a remembered rule may cover is still [`remembered_floor`], so "you can
+/// always update my tasks" said in chat goes on working.
 fn connector_asks(tool: &str, outside: bool) -> bool {
+    if on_this_mac(tool) {
+        return connector_sends(tool, outside);
+    }
+    !connector_reads(tool) || connector_sends(tool, outside)
+}
+
+/// A connector tool whose name says it only reads: the read recogniser the
+/// connections' grants use (`connections::reads_only`), on the tool's name
+/// or on its verb past a first word that only repeats the server's name
+/// (`slack_list_channels`). Anything it can't tell is a write.
+fn connector_reads(tool: &str) -> bool {
+    let name = tool.rsplit("__").next().unwrap_or(tool);
+    if super::connections::reads_only(name) {
+        return true;
+    }
+    let words = tool_words(tool);
+    verb_position(tool, &words, &[])
+        .first()
+        .is_some_and(|verb| super::connections::reads_only(verb))
+}
+
+/// The app's own MCP servers, which reach nothing off this Mac by
+/// themselves: its agent tools (they put up their own cards), its preview,
+/// this Mac's apps (`mac_apps`, one Allow per app, a send on the deny-list),
+/// and the two browsers, whose every call `browser_gate` judges.
+fn on_this_mac(tool: &str) -> bool {
+    let Some(server) = tool
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split("__").next())
+    else {
+        return false;
+    };
+    const MAC_APPS: &[&str] = &[
+        "mac_calendar",
+        "mac_reminders",
+        "mac_contacts",
+        "mac_notes",
+        "mac_messages",
+    ];
+    server == super::prompts::SERVER_KEY
+        || server == crate::brand::preview_mcp_name()
+        || MAC_APPS.contains(&server)
+        || tool.starts_with(super::browser_gate::SERVER)
+        || tool.starts_with(super::browser_gate::AGENTS_SERVER)
+        || tool.starts_with(super::browser_gate::USER_CHROME_SERVER)
+}
+
+/// The deny-list Go hard used for every connector, and still the floor of
+/// what a remembered rule can't cover: a name that says it sends or
+/// publishes as the user, spends, deletes, or deploys, and code hosts' and
+/// databases' writes. A turn answering outside text asks for any write.
+fn connector_sends(tool: &str, outside: bool) -> bool {
     let words = tool_words(tool);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
     const SENDS_SPENDS_DELETES: &[&str] = &[
