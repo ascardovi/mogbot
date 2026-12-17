@@ -15,6 +15,7 @@ import {
   DownloadIcon,
   FileTextIcon,
   GlobeIcon,
+  InfoIcon,
   PlugIcon,
   PlusIcon,
   RoutineIcon,
@@ -34,6 +35,7 @@ import {
   type AgentsState,
 } from '../lib/agentsStore';
 import { createPlainAgent } from '../lib/plainAgent';
+import { ANNOUNCEMENT, showAnnouncementAgain } from '../lib/announcements';
 import type { AppView } from '../lib/types';
 import {
   AGENT_EVENTS,
@@ -95,6 +97,16 @@ export function requestAgentsIntent(intent: AgentsIntent) {
   } else {
     pendingIntent = intent;
   }
+}
+
+/**
+ * Make a plain agent and open its chat: ⌘K "New plain agent" and the Chief's
+ * announcement card do exactly this. Throws what the backend said; callers toast it.
+ */
+export async function startPlainAgent(): Promise<void> {
+  const created = await createPlainAgent(getAgentsSnapshot().agents);
+  void refreshAgents();
+  requestAgentsIntent({ kind: 'open', agentId: created.id });
 }
 
 /** Agents mode consumes intents with this. */
@@ -367,15 +379,30 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
         keywords: ['plain', 'simple', 'engine', 'claude code', 'codex', 'opencode', 'create'],
         run: async () => {
           try {
-            const created = await createPlainAgent(getAgentsSnapshot().agents);
-            void refreshAgents();
-            requestAgentsIntent({ kind: 'open', agentId: created.id });
+            await startPlainAgent();
             setView('agents');
           } catch (e) {
             showToast(errorText(e), 'error');
           }
         },
       },
+      // The one-time note in the Chief's chat (`ChiefAnnouncement`), again.
+      ...(chiefId
+        ? [
+            {
+              id: 'agents.whatChanged',
+              title: ANNOUNCEMENT.commandTitle,
+              icon: <InfoIcon size={14} />,
+              category: 'navigation' as const,
+              keywords: ['news', 'update', 'announcement', 'quiet', 'plain', 'fixed', 'changes'],
+              run: () => {
+                showAnnouncementAgain(ANNOUNCEMENT.id);
+                requestAgentsIntent({ kind: 'open', agentId: chiefId });
+                setView('agents');
+              },
+            },
+          ]
+        : []),
       {
         id: 'agents.ideas',
         title: 'Ideas for your team…',

@@ -3872,6 +3872,19 @@ waits for this question to be settled, never came. Afterwards there is no Import
 ⌘K "Import agents…", the Chief, Settings → Agents → Import, and the phone's
 ⋯ menu.
 
+**Announcements.** A one-time note from us can sit in the Chief's chat after
+an update (`ChiefAnnouncement`; its words are data in `lib/announcements.ts`,
+keyed by a dated id, so the next one is a new entry). It shows only in the
+Chief's chat once the user has typed there (first-run picks such as "I'm
+starting fresh" don't count), never mid-turn or with the import question
+open, and ahead of the phone offer, which waits while it is pending. Any
+answer puts it away (this window's storage); ⌘K "What changed with agents"
+(`agents.whatChanged`) shows it again. The first (`2026-12-plain`) owns up to
+agents going quiet after a hand-off and offers a plain agent (the same
+`startPlainAgent` as ⌘K "New plain agent"); its Send feedback opens the bug
+report form and is hidden when `links.issueRepo` is null. Desk only: it is
+not a message, so the phone never sees it.
+
 **Import agents** lists **From another assistant** first, and opens there;
 **From Ship Studio** is the second segment, opened when asked for (⌘K
 "Import agents from Ship Studio…"), since few people have agents there. ⌘K

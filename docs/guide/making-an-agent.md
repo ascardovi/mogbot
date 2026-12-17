@@ -46,6 +46,12 @@ briefing instead of the team's full one. To make one, press ⌘K and choose **Ne
 is made at once, called "Plain" ("Plain 2" and so on if that name is taken), on your default
 engine and model, and its chat opens. Its chat header says **Plain** beside its name.
 
+After the update that brought plain agents, the Chief's chat shows a short note once (if you had
+already written to the Chief): agents could go quiet after handing work to a teammate, that's
+fixed, and here is a plain agent to try. **Try a plain agent** makes one, **Send feedback** opens
+the bug report form (only in builds that can send one), **Not now** puts it away. To see it
+again, press ⌘K and choose **What changed with agents**.
+
 What it doesn't do:
 
 - It isn't on the Chief's team list, so the Chief doesn't hand it work.

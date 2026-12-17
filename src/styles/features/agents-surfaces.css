@@ -71,6 +71,12 @@
   color: var(--text-muted);
 }
 
+/* Our one-time note after an update (ChiefAnnouncement): body lines read
+   as prose, the card's own gap between them. */
+.agent-announcement__line {
+  margin: 0;
+}
+
 /* Right-aligned, the single affirmative last (the macOS order). A step
    further from the body (12px) than the title is (8px): the answer is its
    own group, not the body's last line. */

@@ -405,6 +405,21 @@ export const agentsFirstWinScenarios: Scenario[] = [
     },
   },
   {
+    id: 'agents-announcement',
+    title: 'Agents — after an update: our one-time note in the Chief’s chat',
+    looksRightWhen:
+      'Under the Chief’s last reply, one calm card: an info icon, “Agents were going quiet. That’s fixed”, three short lines in the card’s body text (what went wrong, what changed, tell us), then “Not now” and a neutral “Try a plain agent” (plus “Send feedback” only in a build that names an issue repo; this one doesn’t). No accent on any button, nothing cut off, and no phone card under it: one question at a time.',
+    command: 'agents.open',
+    announcement: true,
+    phoneOffer: true,
+    requires: '[data-testid="chief-announcement"]',
+    commands: {
+      agents_overview: { ...BASE_OVERVIEW, importChoice: 'declined' },
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'chief' ? SITE_HANDED_BACK : [],
+    },
+  },
+  {
     id: 'agents-chrome-notice',
     title: 'Agents — Mogbot for Chrome isn’t connected: the chat says so, with one button',
     looksRightWhen:

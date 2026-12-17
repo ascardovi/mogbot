@@ -213,6 +213,8 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
+import { announcementShows, ChiefAnnouncement } from './ChiefAnnouncement';
+import { ANNOUNCEMENT, useAnnouncementPending } from '../../lib/announcements';
 import { ChromeNotice } from './ChromeNotice';
 import { reachedForChrome } from '../../lib/userChrome';
 import { WaitingForYouBar } from './WaitingForYouBar';
@@ -1955,6 +1957,18 @@ export const AgentChat = memo(function AgentChat({
   // Mid-import the bar above the composer says what's happening: the
   // working line keeps its dots and doesn't repeat it.
   const importTalking = agent.isMain && isImportInterviewActivity(agent.status.activity);
+  // Our one-time note (`ChiefAnnouncement`): the Chief's chat, once the user
+  // has typed there, never with the import question open or a turn running.
+  const announcementPending = useAnnouncementPending(ANNOUNCEMENT.id);
+  const announcing = announcementShows({
+    isMain: agent.isMain,
+    engineReady,
+    pending: announcementPending,
+    busy,
+    importTalking,
+    importChoice,
+    messages: shown,
+  });
   const activity = importTalking ? null : plainActivity(agent.status.activity);
   const work = agent.status.work;
   const history = useMemo(
@@ -2398,11 +2412,14 @@ export const AgentChat = memo(function AgentChat({
                         {/* Mogbot for Chrome: missing or not connected, and only once the
               newest turn reached for the user's Chrome; never after a plain reply. */}
                         {engineReady && !busy && reachedForChrome(shown) && <ChromeNotice />}
+                        {/* Our one-time note after an update; ahead of the phone offer. */}
+                        {announcing && <ChiefAnnouncement />}
                         {/* The phone, offered once the first thing asked for is back. */}
                         {agent.isMain &&
                           engineReady &&
                           onSetUpPhone &&
                           !busy &&
+                          !announcementPending &&
                           importChoice !== 'undecided' &&
                           importChoice !== 'bringing' &&
                           reachedFirstResult(shown) && <ChiefPhoneOffer onSetUp={onSetUpPhone} />}
