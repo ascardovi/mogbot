@@ -90,6 +90,35 @@ describe('useFollowBottom', () => {
   // Observed: the Chief's chat opened part-way up on an old result card, as
   // its images and rows grew after first paint, with no frame or observer
   // to catch it (a window behind others).
+  it('keeps a just-opened chat on its newest line as content grows after the last timer', () => {
+    vi.useFakeTimers();
+    let resized: () => void = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          resized = cb;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const s = scroller();
+    const atBottom = { current: true };
+    renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, atBottom));
+    vi.advanceTimersByTime(OPEN_SETTLE_MS[OPEN_SETTLE_MS.length - 1] + 1000);
+    // A result card's images and the living page land well after opening.
+    s.grow(5000);
+    resized();
+    expect(s.away()).toBe(0);
+    // Until the reader scrolls up themselves.
+    atBottom.current = false;
+    s.setTop(1000);
+    s.grow(6000);
+    resized();
+    expect(s.el.scrollTop).toBe(1000);
+  });
+
   it('stays on the newest line through growth after opening, until the reader scrolls', () => {
     vi.useFakeTimers();
     const s = scroller();

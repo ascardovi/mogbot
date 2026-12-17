@@ -238,7 +238,6 @@ import {
 } from '../../lib/teamSetup';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
-import { useChatReadTo } from './useChatReadTo';
 import { useAccentScope } from '../../lib/accent';
 import { AccentScopeProvider } from '../../contexts/AccentScopeContext';
 import { guardRow, useGuardedRows } from './AgentsErrorBoundary';
@@ -1475,22 +1474,6 @@ export const AgentChat = memo(function AgentChat({
     return () => window.clearTimeout(step);
   }, [atBottom, mountedCount]);
 
-  // After a restart the chat opens where you had read to (once).
-  const indexOf = useCallback((id: string) => itemIndexOf(items, id), [items]);
-  const { onScrolled } = useChatReadTo({
-    chatKey: agent.id,
-    ready: messages !== undefined,
-    scrollRef,
-    messagesRef,
-    atBottomRef,
-    setAtBottom,
-    indexOf,
-    startIndex,
-    mountFrom: setMountFrom,
-    skip: !!jumpTo,
-    lastKey,
-  });
-
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || isGliding()) return;
@@ -1503,20 +1486,10 @@ export const AgentChat = memo(function AgentChat({
     }
     atBottomRef.current = bottom;
     setAtBottom(bottom);
-    onScrolled();
     if (el.scrollTop >= el.clientHeight * LOAD_AHEAD_SCREENS) return;
     if (startIndex > 0) revealEarlier();
     else if (hasOlder) loadEarlier();
-  }, [
-    isGliding,
-    readerScrolled,
-    follow,
-    hasOlder,
-    loadEarlier,
-    startIndex,
-    revealEarlier,
-    onScrolled,
-  ]);
+  }, [isGliding, readerScrolled, follow, hasOlder, loadEarlier, startIndex, revealEarlier]);
 
   // A search hit: bring its line to the middle and flash it. A line older
   // than what's loaded loads back to it first (once); one that's gone just stops.
