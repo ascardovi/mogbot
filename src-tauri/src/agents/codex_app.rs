@@ -163,6 +163,17 @@ pub fn args(url: &str, writable: &[String], protected: Option<&[PathBuf]>) -> Ve
     args
 }
 
+/// Codex's answer to one of our `turn/steer`s: the id of the user's message
+/// it carried, and whether Codex took it into the turn (`false`: refused, it
+/// came as the turn ended, and waits for the next turn).
+pub fn steer_answer(msg: &Value) -> Option<(&str, bool)> {
+    if msg.get("method").is_some() {
+        return None;
+    }
+    let id = msg.get("id")?.as_str()?.strip_prefix("steer-")?;
+    Some((id, msg.get("error").is_none()))
+}
+
 /// What the runner does with one message from the app-server.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)] // one value per event, never stored in bulk
@@ -334,13 +345,14 @@ impl Conversation {
 
     /// The user's message for the turn in progress (`runner::steer`): Codex
     /// reads it at its next step. `None` before the turn has started or once
-    /// it is over: it waits for the next turn instead.
-    pub fn steer(&self, text: &str) -> Option<Value> {
+    /// it is over: it waits for the next turn instead. Its request id is
+    /// `steer-<id>` (our message's id), so its answer names it ([`steer_answer`]).
+    pub fn steer(&self, id: &str, text: &str) -> Option<Value> {
         let (thread, turn) = (self.thread.as_ref()?, self.turn.as_ref()?);
         (!self.over && !self.compact).then(|| {
             json!({
                 "jsonrpc": "2.0",
-                "id": format!("steer-{}", super::store::new_id()),
+                "id": format!("steer-{id}"),
                 "method": "turn/steer",
                 "params": {
                     "threadId": thread,
@@ -1677,5 +1689,19 @@ mod tests {
         let codex = fake::codex(dir.path(), fake::Kind::BreaksOnce);
         assert!(!available(&codex).await, "nothing known yet, so no");
         assert!(available(&codex).await, "asked again rather than cached");
+    }
+
+    #[test]
+    fn a_steer_carries_our_message_id_and_its_answer_names_it() {
+        let ok = json!({ "jsonrpc": "2.0", "id": "steer-m2", "result": { "turnId": "u1" } });
+        let refused =
+            json!({ "jsonrpc": "2.0", "id": "steer-m3", "error": { "message": "no active turn" } });
+        assert_eq!(steer_answer(&ok), Some(("m2", true)));
+        assert_eq!(steer_answer(&refused), Some(("m3", false)));
+        assert_eq!(steer_answer(&json!({ "id": 3, "result": {} })), None);
+        assert_eq!(
+            steer_answer(&json!({ "method": "turn/started", "id": "steer-x" })),
+            None
+        );
     }
 }

@@ -137,6 +137,59 @@ fn claude_says_which_message_it_read() {
     assert!(first.get("uuid").is_none());
 }
 
+/// Codex says nothing when it reads a steer. A turn cut off (an interrupt
+/// "to read your new message", a Stop) after Codex took one may never have
+/// read it: it stays queued for the next turn instead of being lost (the
+/// codex-stop rig case, 17 Dec). Read only once Codex answered that it took
+/// it and the turn then ended on its own.
+#[test]
+fn a_codex_steer_cut_off_before_it_was_read_stays_queued() {
+    let agent = "steer-codex-cut";
+    let mut rx = turn(agent);
+    assert!(push_into(agent, typed("m2", "Forget the story", "c1")));
+    let _ = rx.try_recv();
+    assert!(taken(agent, "m2"));
+    accepted(agent, "m2");
+    // Interrupted: no `confirm`.
+    close(agent);
+    assert_eq!(queue_ids(agent), vec!["m2".to_string()]);
+    forget(agent);
+}
+
+#[test]
+fn a_codex_steer_taken_into_a_turn_that_finished_is_read() {
+    let agent = "steer-codex-done";
+    let mut rx = turn(agent);
+    assert!(push_into(agent, typed("m2", "and the README", "c1")));
+    assert!(push_into(agent, typed("m3", "no answer yet", "c1")));
+    assert!(push_into(agent, typed("m4", "too late", "c1")));
+    let _ = (rx.try_recv(), rx.try_recv(), rx.try_recv());
+    for id in ["m2", "m3", "m4"] {
+        assert!(taken(agent, id));
+    }
+    accepted(agent, "m2");
+    refused(agent, "m4");
+    confirm(agent);
+    close(agent);
+    // m2 was read; m3 Codex never said it took (answered twice beats never);
+    // m4 it refused.
+    assert_eq!(queue_ids(agent), vec!["m3".to_string(), "m4".to_string()]);
+    forget(agent);
+}
+
+#[test]
+fn a_pause_keeps_a_codex_steer_not_yet_read() {
+    let agent = "steer-codex-pause";
+    let mut rx = turn(agent);
+    assert!(push_into(agent, typed("m2", "wait", "c1")));
+    let _ = rx.try_recv();
+    assert!(taken(agent, "m2"));
+    let runtimes = RUNTIMES.lock().unwrap();
+    assert!(heard_ids(runtimes.get(agent).unwrap()).is_empty());
+    drop(runtimes);
+    forget(agent);
+}
+
 /// A pause while a turn answers the user: what the engine already read is
 /// not kept for Resume (it would run twice), what was handed but not read
 /// is, and a read that comes after the pause takes its message back out.

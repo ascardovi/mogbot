@@ -1017,6 +1017,13 @@ async fn run_attempt(
                     }
                     Driver::CodexApp | Driver::OpenCodeAcp => match conversation.as_mut() {
                         Some(conversation) => {
+                            // Codex's answer to a steer: taken into the turn, or
+                            // refused (too late for it) and so never read.
+                            match super::codex_app::steer_answer(&value) {
+                                Some((id, true)) => super::steer::accepted(agent_id, id),
+                                Some((id, false)) => super::steer::refused(agent_id, id),
+                                None => {}
+                            }
                             let mut steps = Vec::new();
                             for out in conversation.on_message(&value) {
                                 match out {
@@ -1279,11 +1286,12 @@ async fn run_attempt(
                             let _ = tx.send(Some(super::steer::claude_line(&handed.text, Some(&handed.id))));
                         }
                     }
-                    (_, Some(c)) => match c.steer(&handed.text) {
+                    (_, Some(c)) => match c.steer(&handed.id, &handed.text) {
                         Some(msg) => {
                             send(&writer, Some(msg));
-                            // Codex says nothing when it reads a steer: taken is read.
-                            super::steer::heard(agent_id, &handed.id);
+                            // Codex says nothing when it reads a steer: taken,
+                            // and read once the turn ends on its own (`steer::taken`).
+                            super::steer::taken(agent_id, &handed.id);
                         }
                         None => super::steer::not_taken(agent_id, &handed.id),
                     },
@@ -1401,6 +1409,10 @@ async fn run_attempt(
     }
 
     // The way in closes with the turn; what it never read waits for the next.
+    // A turn that ended on its own read what Codex took; one cut off may not have.
+    if stopped.is_none() {
+        super::steer::confirm(agent_id);
+    }
     super::steer::close(agent_id);
     if driver == Driver::ClaudePrint {
         send(&writer, None);

@@ -3887,6 +3887,17 @@ opens with `prompts::interrupted`: what it was working on, its last step, and
 that the work already done stands. A card the interrupted turn was waiting on
 stays live, with the usual late-Allow behaviour.
 
+Where the engine takes input mid-turn (Claude Code's stdin, Codex's
+`turn/steer`; `runner/steer.rs`) the message is handed to the turn too, and
+leaves the queue only once the engine read it. Claude Code says when
+(`command_lifecycle` `started`); Codex doesn't, so a steer counts as read only
+when Codex answered that it took it and the turn then ended on its own. A
+Codex turn cut off first (Interrupt and send now, Stop, Pause) leaves it
+queued for the next turn, and one Codex refused (it came as the turn ended)
+waits too: answered twice beats never answered. Before 17 Dec a steer counted
+as read the moment it was sent, so Interrupt and send now on Codex dropped
+the very message it interrupted for.
+
 Esc in an empty composer stops a working agent only when pressed twice within
 1.5s: the first shows "Esc again to stop <agent>" where the hint goes, so a
 reflexive Esc never drops a turn. ⌘K also lists "Stop <agent>" for every agent
