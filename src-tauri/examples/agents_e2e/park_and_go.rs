@@ -3,6 +3,7 @@
 //! ```text
 //! scripts/agents-e2e.sh park-and-go          # both cases, Claude Code (sonnet)
 //! scripts/agents-e2e.sh park-and-go-alone    # one agent: park, finish, late Allow
+//! scripts/agents-e2e.sh park-and-go-deny     # one agent: park, late No
 //! scripts/agents-e2e.sh park-and-go-handoff  # Ana hands to Ben; one go-live card in Ana's chat
 //! ```
 //!
@@ -77,6 +78,72 @@ async fn allow(h: &H, id: &str, request_id: String) -> Check {
         .await
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// One agent: the gated step parked; a minute later the user says no. A
+/// turn starts in that conversation, the step never runs, and it reports.
+async fn deny(h: &H) -> Check {
+    let a = make(
+        h,
+        "Denied",
+        "Does local work",
+        "Do what you're asked, in order.",
+    );
+    let home = store::agent_home(&a.id).map_err(|e| e.to_string())?;
+    let out = out_dir();
+    h.send(&a.id, &job(&home, &out, "deny")).await?;
+    h.idle(&[&a.id], Duration::from_secs(3), Duration::from_secs(300))
+        .await?;
+    let open = store::pending_approvals(&a.id).unwrap_or_default();
+    ensure(
+        open.len() == 1,
+        format!("{} open cards, not one", open.len()),
+    )?;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let before = log(&a.id).len();
+    let t0 = store::get(&a.id)
+        .map(|a| a.usage.all_time.turns)
+        .unwrap_or(0);
+    cmd::agents_answer_approval(
+        h.app.clone(),
+        a.id.clone(),
+        open[0].request_id.clone(),
+        false,
+        None,
+        None,
+        None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    h.until("a turn starts", Duration::from_secs(30), || {
+        runner::in_turn(&a.id) || log(&a.id).len() > before + 1
+    })
+    .await?;
+    h.idle(&[&a.id], Duration::from_secs(3), Duration::from_secs(300))
+        .await?;
+    println!(
+        "        after No: {}",
+        last_reply(&a.id).replace('\n', " / ")
+    );
+    let turns = store::get(&a.id)
+        .map(|a| a.usage.all_time.turns)
+        .unwrap_or(0)
+        - t0;
+    ensure(turns == 1, format!("{turns} turns after the No, not one"))?;
+    ensure(!out.join("deny-gated.txt").exists(), "it ran after the No")?;
+    ensure(
+        log(&a.id)
+            .into_iter()
+            .skip(before)
+            .any(|m| m.kind == MessageKind::Agent),
+        "no report after the No",
+    )?;
+    ensure(
+        store::pending_approvals(&a.id)
+            .unwrap_or_default()
+            .is_empty(),
+        "it asked again after the No",
+    )
 }
 
 /// One agent: local work all done, the gated step parked and listed, no
@@ -260,14 +327,28 @@ pub async fn only(h: &H, scenario: &str) -> Check {
     independence::set_level(Level::Judgement, 0).map_err(|e| e.to_string())?;
     std::env::set_var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS", "5");
     let spent0 = cost();
-    let r = match scenario.strip_prefix("park-and-go") {
-        Some("-alone") => alone(h).await,
-        Some("-handoff") => handoff(h).await,
-        _ => match alone(h).await {
-            Ok(()) => handoff(h).await,
-            e => e,
-        },
+    let wanted: Vec<&str> = match scenario.strip_prefix("park-and-go-") {
+        Some(one) => vec![one],
+        None => vec!["alone", "deny", "handoff"],
     };
+    let mut failed = Vec::new();
+    for case in wanted {
+        let t = Instant::now();
+        let r = match case {
+            "alone" => alone(h).await,
+            "deny" => deny(h).await,
+            "handoff" => handoff(h).await,
+            other => Err(format!("no park-and-go case {other:?}")),
+        };
+        match r {
+            Ok(()) => println!("  PASS  {case:<8} {:>4}s", t.elapsed().as_secs()),
+            Err(e) => {
+                println!("  FAIL  {case:<8} {:>4}s  {e}", t.elapsed().as_secs());
+                failed.push(format!("{case}: {e}"));
+            }
+        }
+    }
+    let r = ensure(failed.is_empty(), failed.join("; "));
     std::env::remove_var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS");
     println!("  park-and-go spend: ${:.2}", cost() - spent0);
     r
