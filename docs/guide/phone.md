@@ -76,6 +76,10 @@ Pushing to git, deleting agents, and a few room settings are done on the compute
 On a Mac, you get macOS notifications and a Dock badge when an agent needs you, finishes something
 you asked for, or a routine posts. Agents passing work among themselves don't notify you; what
 they say is in their chats, marked unread. Change them in **Settings → Notifications**.
+On this Mac, click a message notification or choose **Open** to return to its conversation or room.
+
+Restoring a chat in a background window keeps its unread messages and pending alert until you
+bring it forward. A locked Mac leaves phone alerts on, even if it still has the chat open.
 
 While the phone app is connected to your computer, it gets the same alerts: approvals and anything that
 needs you right away, plus replies. The badge on the app icon matches the Mac's Dock badge, and an

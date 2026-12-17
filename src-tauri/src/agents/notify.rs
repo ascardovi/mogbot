@@ -32,11 +32,20 @@ use super::store::{self, Agent, AgentMessage, MessageKind};
 use crate::companion::push::PushKind;
 use crate::companion::wire::AlertKind;
 
-/// Payload: the agent id. The frontend opens that agent's chat.
+/// Payload: an agent id or the original message target for a notification.
 pub const EVENT_OPEN: &str = "agents://open";
 
 /// macOS system sound for approvals only; replies stay silent.
 const APPROVAL_SOUND: &str = "Tink";
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MessageTarget {
+    agent_id: String,
+    message_id: String,
+    conversation: String,
+    room_id: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
@@ -47,6 +56,7 @@ pub struct Alert {
     /// The message it is about, so a phone opens the chat there and replaces
     /// (never stacks) a second alert for it. None for a line no message holds.
     pub message_id: Option<String>,
+    target: Option<MessageTarget>,
     /// What a phone files it under (`Alert['kind']` in model.ts).
     pub kind: AlertKind,
 }
@@ -100,6 +110,12 @@ pub fn alert_for(agent: &Agent, message: &AgentMessage) -> Option<Alert> {
         body: super::runner::preview_for(message)?,
         sound: message.kind == MessageKind::Approval,
         message_id: Some(message.id.clone()),
+        target: Some(MessageTarget {
+            agent_id: agent.id.clone(),
+            message_id: message.id.clone(),
+            conversation: super::conversations::of(message).to_owned(),
+            room_id: message.room.clone(),
+        }),
         kind: alert_kind(message.kind),
     })
 }
@@ -135,9 +151,16 @@ impl Coalescer {
         };
     }
 
-    /// The user looked: nothing held for this agent is news any more.
-    pub fn seen(&mut self, agent_id: &str) {
-        self.held.remove(agent_id);
+    /// Looking at another conversation with the same agent is not a read.
+    pub fn seen(&mut self, agent_id: &str, conversation: &str) {
+        if self
+            .held
+            .get(agent_id)
+            .and_then(|a| a.target.as_ref())
+            .is_none_or(|t| t.conversation == conversation)
+        {
+            self.held.remove(agent_id);
+        }
     }
 }
 
@@ -145,17 +168,26 @@ fn pending() -> std::sync::MutexGuard<'static, Coalescer> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A window reports the agent it shows (`None`: not in Agents mode).
-pub fn set_showing(window: &str, agent_id: Option<String>) {
-    if let Some(id) = &agent_id {
-        pending().seen(id);
-        super::quiet::seen(id);
-    }
+/// A restored tab can report its selection while the app is in the background.
+/// Remember it for the next focus event, but only a visible chat is read.
+pub fn set_showing(app: &AppHandle, window: &str, agent_id: Option<String>) -> bool {
+    remember_view(window, agent_id, surface_visible(app, window))
+}
+
+fn remember_view(window: &str, agent_id: Option<String>, visible: bool) -> bool {
     let mut showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
-    match agent_id {
-        Some(id) => showing.insert(window.to_string(), id),
-        None => showing.remove(window),
+    let Some(id) = agent_id else {
+        showing.remove(window);
+        return false;
     };
+    showing.insert(window.to_string(), id.clone());
+    drop(showing);
+    if visible {
+        let current = super::conversations::current(&id);
+        pending().seen(&id, &current);
+        super::quiet::seen(&id);
+    }
+    visible
 }
 
 pub fn forget_window(window: &str) {
@@ -199,6 +231,7 @@ pub fn at_desk(app: &AppHandle) -> bool {
     app.webview_windows()
         .values()
         .any(|w| w.is_focused().unwrap_or(false))
+        && !super::work::locked_now()
 }
 
 /// Whether a focused window (or a phone in the foreground) shows this agent right now.
@@ -210,15 +243,25 @@ pub fn on_screen(app: &AppHandle, agent_id: &str) -> bool {
         .filter(|(_, id)| id.as_str() == agent_id)
         .map(|(label, _)| label.clone())
         .collect();
-    windows.iter().any(|label| {
-        // A phone counts while that socket is open with the app in front.
-        if label.starts_with("companion:") {
-            return crate::companion::is_showing(label);
-        }
-        app.get_webview_window(label)
-            .and_then(|w| w.is_focused().ok())
-            .unwrap_or(false)
-    })
+    windows.iter().any(|label| surface_visible(app, label))
+}
+
+pub(crate) fn message_visible(app: &AppHandle, message: &AgentMessage) -> bool {
+    if let Some(room) = &message.room {
+        return on_screen(app, &format!("room:{room}"));
+    }
+    on_screen(app, &message.agent_id)
+        && super::conversations::of(message) == super::conversations::current(&message.agent_id)
+}
+
+fn surface_visible(app: &AppHandle, label: &str) -> bool {
+    if label.starts_with("companion:") {
+        return crate::companion::is_showing(label);
+    }
+    app.get_webview_window(label)
+        .and_then(|w| w.is_focused().ok())
+        .unwrap_or(false)
+        && !super::work::locked_now()
 }
 
 /// Called by `runner::record` for a message that counted as unread.
@@ -243,7 +286,9 @@ pub fn message_recorded(app: &AppHandle, agent: &Agent, message: &AgentMessage, 
 pub fn question(app: &AppHandle, agent: &Agent, message: &AgentMessage) {
     if let Some(alert) = alert_for(agent, message) {
         pending().set(&agent.id, None);
-        post(app, &alert, PushKind::NeedsYou);
+        if !message_visible(app, message) {
+            post(app, &alert, PushKind::NeedsYou);
+        }
     }
 }
 
@@ -258,6 +303,7 @@ pub fn replace_held(agent_id: &str, body: Option<String>) {
         body,
         sound: false,
         message_id: None,
+        target: None,
         kind: AlertKind::Error,
     });
     pending().set(agent_id, alert);
@@ -276,7 +322,13 @@ pub fn turn_ended(app: &AppHandle, agent_id: &str) {
         return;
     };
     let muted = store::get(agent_id).map(|a| a.muted).unwrap_or(true);
-    if muted || on_screen(app, agent_id) {
+    if muted
+        || (on_screen(app, agent_id)
+            && alert
+                .target
+                .as_ref()
+                .is_none_or(|t| t.conversation == super::conversations::current(agent_id)))
+    {
         return;
     }
     post(app, &alert, PushKind::Finished);
@@ -333,6 +385,7 @@ pub fn account_out(app: &AppHandle, agent_id: &str, key: &str, body: &str) {
         body: body.to_string(),
         sound: true,
         message_id: None,
+        target: None,
         kind: AlertKind::Error,
     };
     post(app, &alert, PushKind::NeedsYou);
@@ -352,6 +405,7 @@ pub fn alert_user(app: &AppHandle, agent_id: &str, body: &str) {
         body: body.to_string(),
         sound: false,
         message_id: None,
+        target: None,
         kind: AlertKind::Error,
     };
     post(app, &alert, PushKind::Message);
@@ -406,7 +460,12 @@ fn post(app: &AppHandle, alert: &Alert, kind: PushKind) {
         .builder()
         .title(&alert.title)
         .body(&alert.body)
-        .extra("agentId", &alert.agent_id);
+        .extra("agentId", &alert.agent_id)
+        .extra("target", &alert.target);
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.action_type_id(OPEN_CHAT);
+    }
     if alert.sound {
         builder = builder.sound(APPROVAL_SOUND);
     }
@@ -428,14 +487,30 @@ pub fn release_quiet(app: &AppHandle) {
         body: held.body,
         sound: false,
         message_id: None,
+        target: None,
         kind: AlertKind::Reply,
     };
     post(app, &alert, PushKind::Message);
 }
 
 /// Clicking a notification: bring a window forward and open that agent.
+#[cfg(target_os = "macos")]
+const OPEN_CHAT: &str = "open-agent-chat";
+
 /// Registered once at startup; without a handler the plugin doesn't report clicks.
 pub fn init(app: &AppHandle) {
+    // Without an action mac-notification-sys stops waiting at delivery,
+    // before a click can reach the plugin's on_action handler.
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_plugin_notification::{Action, ActionType};
+        let open = ActionType::builder(OPEN_CHAT)
+            .actions(vec![Action::builder("open", "Open").build()])
+            .build();
+        if let Err(e) = app.notification().register_action_types(vec![open]) {
+            tracing::warn!("[Agents] Couldn't register the Open action: {e}");
+        }
+    }
     let handle = app.clone();
     let _ = app.notification().on_action(move |performed| {
         let Some(agent_id) = performed
@@ -446,13 +521,21 @@ pub fn init(app: &AppHandle) {
         else {
             return;
         };
-        open_agent(&handle, &agent_id);
+        let target = performed
+            .notification()
+            .and_then(|n| n.extra().get("target"))
+            .and_then(|v| serde_json::from_value::<MessageTarget>(v.clone()).ok());
+        open_target(&handle, &agent_id, target);
     });
 }
 
 /// Bring a window forward and open that agent's chat in it: a notification
 /// click, a menu-bar row, quick entry's "Open chat".
 pub fn open_agent(app: &AppHandle, agent_id: &str) {
+    open_target(app, agent_id, None);
+}
+
+fn open_target(app: &AppHandle, agent_id: &str, target: Option<MessageTarget>) {
     let windows = app.webview_windows();
     let Some(window) = windows.get("main").or_else(|| {
         windows
@@ -467,7 +550,11 @@ pub fn open_agent(app: &AppHandle, agent_id: &str) {
     let _ = window.show();
     crate::commands::window::forget_hidden_window(window.label());
     let _ = window.set_focus();
-    let _ = app.emit_to(window.label(), EVENT_OPEN, agent_id);
+    if let Some(target) = target {
+        let _ = app.emit_to(window.label(), EVENT_OPEN, target);
+    } else {
+        let _ = app.emit_to(window.label(), EVENT_OPEN, agent_id);
+    }
 }
 
 /// A window came forward: the agent it shows has now been read.
@@ -475,7 +562,20 @@ pub fn window_focused(app: &AppHandle, window: &str) {
     let Some(agent_id) = showing_in(window) else {
         return;
     };
-    pending().seen(&agent_id);
+    if !surface_visible(app, window) {
+        return;
+    }
+    if let Some(room) = agent_id.strip_prefix("room:") {
+        if super::rooms::get(room).is_ok_and(|r| r.unread > 0)
+            && super::rooms::mark_read(room).is_ok()
+        {
+            let _ = app.emit(super::rooms::EVENT_ROOMS, ());
+        }
+        return;
+    }
+    let current = super::conversations::current(&agent_id);
+    pending().seen(&agent_id, &current);
+    super::quiet::seen(&agent_id);
     if store::get(&agent_id).is_ok_and(|a| a.unread > 0)
         && store::update(&agent_id, |a| a.unread = 0).is_ok()
     {
@@ -549,6 +649,21 @@ pub fn needs_you_count(
 mod tests {
     use super::*;
     use crate::agents::runner::new_message;
+
+    #[test]
+    fn restoring_a_background_chat_keeps_the_pending_notification() {
+        let id = "background-restore";
+        let message = new_message(id, MessageKind::Agent, "Ready");
+        let alert = alert_for(&agent(false), &message).unwrap();
+        pending().set(id, Some(alert.clone()));
+        assert!(!remember_view("restored", Some(id.into()), false));
+        assert_eq!(showing_in("restored").as_deref(), Some(id));
+        assert!(drop_held(id));
+        pending().set(id, Some(alert));
+        assert!(remember_view("restored", Some(id.into()), true));
+        assert!(!drop_held(id));
+        forget_window("restored");
+    }
 
     fn agent(muted: bool) -> Agent {
         Agent {
@@ -653,6 +768,33 @@ mod tests {
     }
 
     #[test]
+    fn the_notification_keeps_the_original_chat_even_after_a_switch() {
+        let mut message = approval_message();
+        message.conversation = Some("invoices".into());
+        let alert = alert_for(&agent(false), &message).unwrap();
+        let target = serde_json::to_value(alert.target).unwrap();
+        assert_eq!(target["conversation"], "invoices");
+        assert_eq!(target["messageId"], message.id);
+        message.room = Some("planning".into());
+        let alert = alert_for(&agent(false), &message).unwrap();
+        assert_eq!(alert.target.unwrap().room_id.as_deref(), Some("planning"));
+    }
+
+    #[test]
+    fn opening_another_chat_does_not_clear_the_reply_being_held() {
+        let mut message = new_message("fin", MessageKind::Agent, "Ready");
+        message.conversation = Some("invoices".into());
+        let mut c = Coalescer::default();
+        let alert = alert_for(&agent(false), &message).unwrap();
+        c.record(alert.clone(), MessageKind::Agent, true);
+        c.seen("fin", "budget");
+        assert_eq!(c.turn_ended("fin"), Some(alert.clone()));
+        c.record(alert, MessageKind::Agent, true);
+        c.seen("fin", "invoices");
+        assert!(c.turn_ended("fin").is_none());
+    }
+
+    #[test]
     fn an_approval_asks_for_the_ok_with_a_sound() {
         let message = approval_message();
         let alert = alert_for(&agent(false), &message).unwrap();
@@ -713,6 +855,7 @@ mod tests {
             body: body.into(),
             sound: false,
             message_id: None,
+            target: None,
             kind: AlertKind::Reply,
         };
         assert!(c
@@ -734,6 +877,7 @@ mod tests {
             body: body.into(),
             sound: false,
             message_id: None,
+            target: None,
             kind: AlertKind::Reply,
         };
         c.record(alert("Checking."), MessageKind::Agent, true);
@@ -760,12 +904,13 @@ mod tests {
                 body: "Done.".into(),
                 sound: false,
                 message_id: None,
+                target: None,
                 kind: AlertKind::Reply,
             },
             MessageKind::Agent,
             true,
         );
-        c.seen("fin");
+        c.seen("fin", "first");
         assert!(c.turn_ended("fin").is_none());
     }
 

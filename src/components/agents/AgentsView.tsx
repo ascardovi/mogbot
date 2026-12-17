@@ -496,6 +496,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     onImportAgents: openImportFrom,
     onApps: openAppsForAll,
     onOpenAgent: openAgent,
+    onNotification: ({ agentId, messageId, conversation, roomId }) => {
+      if (roomId) openAgent(roomKey(roomId));
+      else openMessage(agentId, messageId, conversation);
+    },
     onSearch: focusSearch,
     onIdeas: openIdeas,
     onLogins: openLogins,

@@ -144,7 +144,7 @@ pub(super) fn announce(
     }
     // Anything the agent says (or a check-in firing) while it isn't on screen
     // notifies. Approvals aren't unread: they're counted as pending until answered.
-    let wants_user = message.kind.wants_user() && !notify::on_screen(app, &message.agent_id);
+    let wants_user = message.kind.wants_user() && !notify::message_visible(app, &message);
     let counts_as_unread = wants_user && message.kind != MessageKind::Approval;
     let preview = preview_for(&message);
     // Its conversation moved (and is named by the first thing said in it).
@@ -227,9 +227,7 @@ fn announce_in_room(
     };
     let _ = app.emit(EVENT_MESSAGE, &message);
     let _ = app.emit(EVENT_REGISTRY, ());
-    let wants_user = message.kind == MessageKind::Approval
-        && !room_on_screen
-        && !notify::on_screen(app, &message.agent_id);
+    let wants_user = message.kind == MessageKind::Approval && !room_on_screen;
     if wants_user {
         if let (Ok(agent), true) = (&updated, alert) {
             notify::message_recorded(app, agent, &message, in_turn(&message.agent_id));

@@ -68,7 +68,15 @@ import {
 } from '../lib/teamSetup';
 import { THIS_COMPUTER, THIS_COMPUTER_CAP } from '../lib/computer';
 
+interface NotificationTarget {
+  agentId: string;
+  messageId: string;
+  conversation: string;
+  roomId: string | null;
+}
+
 type AgentsIntent =
+  | { kind: 'notification'; target: NotificationTarget }
   | { kind: 'new'; template?: string }
   | { kind: 'import'; from?: 'otherApp' | 'paste' }
   | { kind: 'apps' }
@@ -98,6 +106,7 @@ export function useAgentsIntents(handlers: {
   onImportAgents: (from?: 'otherApp' | 'paste') => void;
   onApps: () => void;
   onOpenAgent: (agentId: string) => void;
+  onNotification: (target: NotificationTarget) => void;
   onSearch: () => void;
   /** The gallery of things to ask the Chief. */
   onIdeas: () => void;
@@ -113,6 +122,7 @@ export function useAgentsIntents(handlers: {
     onImportAgents,
     onApps,
     onOpenAgent,
+    onNotification,
     onSearch,
     onIdeas,
     onLogins,
@@ -129,6 +139,7 @@ export function useAgentsIntents(handlers: {
       else if (intent.kind === 'logins') onLogins?.();
       else if (intent.kind === 'browser') onBrowser?.();
       else if (intent.kind === 'routines') onRoutines?.(intent.ask);
+      else if (intent.kind === 'notification') onNotification(intent.target);
       else onOpenAgent(intent.agentId);
     };
     intentListeners.add(listener);
@@ -145,6 +156,7 @@ export function useAgentsIntents(handlers: {
     onImportAgents,
     onApps,
     onOpenAgent,
+    onNotification,
     onSearch,
     onIdeas,
     onLogins,
@@ -222,8 +234,12 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
   }, []);
   // A clicked notification (the backend already focused this window): open that agent.
   useEffect(() => {
-    const unlisten = listen<string>(AGENT_EVENTS.open, (e) => {
-      requestAgentsIntent({ kind: 'open', agentId: e.payload });
+    const unlisten = listen<string | NotificationTarget>(AGENT_EVENTS.open, (e) => {
+      requestAgentsIntent(
+        typeof e.payload === 'string'
+          ? { kind: 'open', agentId: e.payload }
+          : { kind: 'notification', target: e.payload }
+      );
       setView('agents');
     });
     return () => void unlisten.then((off) => off());

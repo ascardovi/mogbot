@@ -2508,7 +2508,9 @@ pub(crate) fn focus_as(
     label: &str,
     agent_id: Option<String>,
 ) -> Result<(), CommandError> {
-    notify::set_showing(label, agent_id.clone());
+    if !notify::set_showing(app, label, agent_id.clone()) {
+        return Ok(());
+    }
     if let Some(id) = agent_id {
         let before = store::get(&id)?;
         if before.unread > 0 {

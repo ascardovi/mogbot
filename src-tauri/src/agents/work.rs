@@ -1644,7 +1644,7 @@ fn claude_in_chrome(tool: &str) -> bool {
 
 /// [`super::chrome_health::screen_locked`], read at most every 15 s: the
 /// status is built on every step, and `ioreg` is a process.
-fn locked_now() -> bool {
+pub(super) fn locked_now() -> bool {
     static SEEN: std::sync::Mutex<Option<(i64, bool)>> = std::sync::Mutex::new(None);
     let now = store::now_ms();
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());

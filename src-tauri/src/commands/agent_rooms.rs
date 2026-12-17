@@ -123,7 +123,9 @@ pub(crate) fn focus_room_as(
     label: &str,
     room_id: Option<String>,
 ) -> Result<(), CommandError> {
-    notify::set_showing(label, room_id.as_ref().map(|id| format!("room:{id}")));
+    if !notify::set_showing(app, label, room_id.as_ref().map(|id| format!("room:{id}"))) {
+        return Ok(());
+    }
     if let Some(id) = room_id {
         if rooms::get(&id)?.unread > 0 {
             rooms::mark_read(&id)?;
