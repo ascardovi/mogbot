@@ -26,6 +26,7 @@ import {
   othersWaiting,
   type Conversations,
   MAC_FEATURES,
+  newestSaid,
 } from '@shipstudio/companion-protocol';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
@@ -413,6 +414,7 @@ export function ChatView({
   const blockReplies = useMemo<BlockReplies>(
     () => ({
       answerOf: (messageId) => answers.get(messageId) ?? null,
+      newest: pending.length ? null : newestSaid(messages),
       reply: (agentId, text, stageOnly) => {
         if (stageOnly) {
           setComposer(agentId, { text });
@@ -421,7 +423,7 @@ export function ChatView({
         send(agentId, text).catch((e: unknown) => showError(describeError(e)));
       },
     }),
-    [answers, showError]
+    [answers, messages, pending.length, showError]
   );
   // Every picture in the chat, for the viewer to page through.
   const gallery = useMemo(() => chatGallery(messages), [messages]);

@@ -1047,6 +1047,7 @@ pub async fn only(h: &H, scenario: &str) -> Check {
         "load" => return load(h).await,
         "handoff" => return handoff(h).await,
         "long" => return long(h).await,
+        "question" => return question(h).await,
         _ => {}
     }
     ensure(
@@ -1054,6 +1055,81 @@ pub async fn only(h: &H, scenario: &str) -> Check {
         format!("no plain job {job:?}; jobs: wall, {}", JOBS.join(", ")),
     )?;
     run(h, Some(job)).await
+}
+
+/* ============================================================== question */
+//
+// `plain-question`: the engine's own question tool (Claude Code's
+// `AskUserQuestion`, Codex's `request_user_input`) drawn as a choices
+// message. Tapping a choice (the user's next message) answers it in the same
+// turn; unanswered past the wait, the turn ends saying so, and the late
+// answer is an ordinary next message.
+
+const ASK: &str = "I'm listing a lamp priced $25-100, and the site's price ranges are $26-50 and $51-100. Ask me which range to use with your own question tool (one question, two options). Then write only the range I picked into range.txt in your folder and reply with it.";
+
+/// The newest message after `from` with a choices block, once there is one.
+async fn choices_after(h: &H, id: &str, from: usize) -> Result<AgentMessage, String> {
+    let has = |m: &AgentMessage| {
+        m.blocks
+            .as_ref()
+            .is_some_and(|b| b.to_string().contains("\"choices\""))
+    };
+    h.until("a choices message", Duration::from_secs(150), || {
+        log(id).iter().skip(from).any(has)
+    })
+    .await?;
+    Ok(log(id).into_iter().skip(from).rfind(has).unwrap())
+}
+
+async fn question(h: &H) -> Check {
+    independence::set_level(Level::Judgement, 0).map_err(|e| e.to_string())?;
+    let a = make(h, "Asker", true);
+    let file = home_of(&a.id).join("range.txt");
+    let (from, spent) = (log(&a.id).len(), dollars(&a.id));
+    h.send(&a.id, ASK).await?;
+    let q = choices_after(h, &a.id, from).await?;
+    println!("        question: {}", q.text.replace('\n', " | "));
+    ensure(runner::in_turn(&a.id), "the turn ended instead of waiting")?;
+    let turns = turns_of(&a.id);
+    h.send(&a.id, "$51-100").await?;
+    h.turn(&a.id).await?;
+    let wrote = read(&home_of(&a.id), "range.txt").unwrap_or_default();
+    println!(
+        "        answered: range.txt = {wrote:?}; reply: {}",
+        last_reply(&a.id)
+    );
+    ensure(wrote.contains("51-100"), "the pick didn't reach the turn")?;
+    ensure(
+        turns_of(&a.id) == turns + 1,
+        format!(
+            "the answer started another turn ({turns} -> {})",
+            turns_of(&a.id)
+        ),
+    )?;
+
+    // Unanswered: the wait runs out (shortened here), the turn ends, and the
+    // late answer is the next message.
+    std::env::set_var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS", "20");
+    let _ = std::fs::remove_file(&file);
+    let from = log(&a.id).len();
+    h.send(&a.id, &format!("New listing, same question. {ASK}"))
+        .await?;
+    choices_after(h, &a.id, from).await?;
+    h.turn(&a.id).await?;
+    std::env::remove_var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS");
+    println!(
+        "        unanswered: {}",
+        said_since(&a.id, from).replace('\n', " | ")
+    );
+    ensure(!file.exists(), "it picked a range nobody chose")?;
+    h.send(&a.id, "$26-50").await?;
+    h.turn(&a.id).await?;
+    let wrote = read(&home_of(&a.id), "range.txt").unwrap_or_default();
+    println!(
+        "        late answer: range.txt = {wrote:?}; spent ${:.3}",
+        dollars(&a.id) - spent
+    );
+    ensure(wrote.contains("26-50"), "the late answer didn't reach it")
 }
 
 /* ================================================================== load */

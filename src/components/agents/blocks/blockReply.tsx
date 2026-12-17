@@ -18,6 +18,8 @@ export interface BlockReply {
   send: (text: string) => void;
   stage: (text: string) => void;
   answerOf: (messageId: string) => string | null;
+  /** The newest message said in this chat: only it gets prose quick replies. */
+  newest?: () => string | null;
 }
 
 export const BlockReplyContext = createContext<BlockReply | null>(null);

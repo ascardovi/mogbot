@@ -238,6 +238,15 @@ pub fn message_recorded(app: &AppHandle, agent: &Agent, message: &AgentMessage, 
     }
 }
 
+/// An engine's question its turn waits on (`question`): out at once, as a
+/// card is, rather than held for the turn's end.
+pub fn question(app: &AppHandle, agent: &Agent, message: &AgentMessage) {
+    if let Some(alert) = alert_for(agent, message) {
+        pending().set(&agent.id, None);
+        post(app, &alert, PushKind::NeedsYou);
+    }
+}
+
 /// What a turn's notification says, decided by someone who knows more than
 /// its last line: a scheduled run that failed and will be tried again
 /// (`agents::runs`). `None` posts nothing for the turn. Still subject to

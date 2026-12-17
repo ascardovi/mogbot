@@ -1789,34 +1789,41 @@ async fn share_file(app: &AppHandle, caller: &store::Agent, args: &Value) -> Val
 /// does. A turn answering outside text marks them, so a tap on a choice only
 /// stages the words in the user's composer.
 async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
-    let mut set = match super::blocks::parse(args) {
-        Ok(set) => set,
-        Err(e) => return error(e),
-    };
+    match post_blocks(app, caller, turn, args).await {
+        Ok((_, receipt)) => text(receipt),
+        Err(e) => error(e),
+    }
+}
+
+/// `show`'s message, posted: what was recorded and the agent's receipt, or
+/// what it is told. Also how an engine's own question is drawn (`question`).
+pub(super) async fn post_blocks(
+    app: &AppHandle,
+    caller: &store::Agent,
+    turn: Option<u64>,
+    args: &Value,
+) -> Result<(store::AgentMessage, String), String> {
+    let mut set = super::blocks::parse(args)?;
     set.from_outside = runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
     let mut message = runner::new_message(&caller.id, MessageKind::Agent, String::new());
     let images = super::blocks::image_paths(&set);
     if !images.is_empty() {
         let Ok(home) = store::agent_home(&caller.id) else {
-            return error("Couldn't find your folder.");
+            return Err("Couldn't find your folder.".into());
         };
         // Only the agent's own folder: copy anything else in first.
         let roots = vec![home.clone()];
         for (index, raw) in images {
-            let source = match files::shareable(&raw, &home, &roots) {
-                Ok(source) => source,
-                Err(e) => return error(format!("blocks[{index}] (image): {e}")),
-            };
+            let source = files::shareable(&raw, &home, &roots)
+                .map_err(|e| format!("blocks[{index}] (image): {e}"))?;
             let (home, id) = (home.clone(), message.id.clone());
             let saved =
                 tokio::task::spawn_blocking(move || files::share(&home, &id, &source)).await;
-            let file = match saved {
-                Ok(Ok(file)) => file,
-                Ok(Err(e)) => return error(e.to_string()),
-                Err(e) => return error(e.to_string()),
-            };
+            let file = saved
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
             if !file.mime.starts_with("image/") {
-                return error(format!(
+                return Err(format!(
                     "blocks[{index}] (image): {} isn't an image. Hand other files over with share_file.",
                     file.name
                 ));
@@ -1826,27 +1833,20 @@ async fn show(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &
         }
     }
     message.text = super::blocks::message_text(&set);
-    message.blocks = match serde_json::to_value(&set) {
-        Ok(v) => Some(v),
-        Err(e) => return error(e.to_string()),
-    };
+    message.blocks = Some(serde_json::to_value(&set).map_err(|e| e.to_string())?);
     let receipt = super::blocks::receipt(&set);
     let asks = super::blocks::asks(&set);
     let shown = message.text.clone();
-    match runner::record(app, message) {
-        Ok(_) => {
-            // The rest of this turn's words go in "What it did" (`runner`);
-            // after one that asks nothing, a line only restating it does.
-            if super::broker::is_live(&caller.id, turn) {
-                super::blocks::note_shown(&caller.id, &shown);
-                if asks {
-                    runner::note_blocks_asked(&caller.id);
-                }
-            }
-            text(receipt)
+    let message = runner::record(app, message).map_err(|e| e.to_string())?;
+    // The rest of this turn's words go in "What it did" (`runner`); after
+    // one that asks nothing, a line only restating it does.
+    if super::broker::is_live(&caller.id, turn) {
+        super::blocks::note_shown(&caller.id, &shown);
+        if asks {
+            runner::note_blocks_asked(&caller.id);
         }
-        Err(e) => error(e.to_string()),
     }
+    Ok((message, receipt))
 }
 
 /// This conversation's living page (`agents/page.rs`): set or patched by
@@ -4592,6 +4592,14 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
         tracing::warn!(agent = %caller.id, ?turn, ?request_id, ?admission, "[Agents] approval request refused without asking");
         return text(
             json!({ "behavior": "deny", "message": super::broker::refusal(admission) }).to_string(),
+        );
+    }
+    // Claude Code's own question tool: a choices message, answered in this turn.
+    if let (Some(turn), "AskUserQuestion") = (turn, tool) {
+        return text(
+            super::question::claude(app, caller, turn, &input)
+                .await
+                .to_string(),
         );
     }
     let answer = match decide(app, caller, tool, &input, None).await {

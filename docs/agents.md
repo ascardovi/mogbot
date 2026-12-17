@@ -6876,6 +6876,43 @@ charts, deciding, a form left empty, progress, answered, outside text).
 `agents-blocks-brief*` (the morning brief) and `agents-blocks-in-chat*` (blocks among bubbles, a result card and “What it did”), each at 1280 and 760.
 Phone: the qa:web shots `blocks-chat-*`, `blocks-brief-*` (a hidden “Brief” agent) and `blocks-tooltip-*` (a hidden "Blocks" agent in the mock Mac, `mobile/dev/mock-blocks.ts`). One question per message: a `show` with two of choices, comparison or form is refused, since the next message answers it.
 
+### Questions: the engines' own, and quick replies (`agents/question.rs`, `proseChoices.ts`)
+
+When an agent needs a decision with a few possible answers, the user taps
+one. Three layers, the engine's own first:
+
+1. **The engine's question tool.** Claude Code's `AskUserQuestion` reaches
+   the permission prompt tool (`mcp::approve`); Codex's `request_user_input`
+   is an app-server request, switched on outside plan mode with
+   `-c features.default_mode_request_user_input=true` (`codex_app::args`).
+   Each question is posted as an ordinary `choices` message (the options'
+   descriptions above it; "Pick one, or type several" for a multi-select),
+   and the call waits in the same turn, with the agent "waiting" and a
+   push to the phone. The user's next message in that conversation, a
+   tapped choice or anything typed (the "Other" answer), is the answer
+   (`commands::agents::send_in`): it goes back as the tool's result
+   (Claude: `updatedInput.answers`, question text → answer; Codex:
+   `{answers: {id: {answers: [..]}}}`) and starts no turn. A turn that
+   ended (Stop) leaves no waiter that could swallow a message. Past the
+   approval wait (240 s) the call returns "not answered yet": the question
+   stays in the chat, and a later tap is simply the next message. Blocks
+   rules apply unchanged: after outside text a tap stages the words. A
+   Codex question marked secret is refused (`request_secret`). Verified with
+   real turns: `scripts/agents-e2e.sh plain-question` (Claude, and Codex
+   with `AGENTS_E2E_PLAIN_ENGINE=codex`).
+2. **OpenCode** offers its `question` tool only to its own apps, not over
+   ACP, so its agents ask with `show` choices. The briefing's one line
+   (`prompts::BRIEF`) tells every agent to ask that way, its pick first,
+   never as prose.
+3. **Quick replies under prose.** When the newest message in a chat is an
+   agent's reply ending on an obvious question, the desk and the phone draw
+   the answers as a choices block under it (`proseChoiceBlocks`, no model
+   call): 2-4 short list items right before or after a question standing
+   alone; "…: A or B?" with both sides under 40 characters; or a direct
+   "Want me to / Should I / Can I / OK to …?" with Yes / No. Anything less
+   obvious gets nothing. On 200 real last replies ending in "?", 44 got
+   chips and all read right (`proseChoices.test.ts`).
+
 ## A living page per conversation (`src-tauri/src/agents/page.rs`)
 
 Answers: **where do I look for work that goes on?** A job search, a project's

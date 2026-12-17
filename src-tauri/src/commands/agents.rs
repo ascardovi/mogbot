@@ -670,6 +670,11 @@ pub(crate) async fn send_in(
         && agents::typed_answer::fresh(written, store::now_ms());
     let message = runner::record(&app, message)?;
     crate::timing::send_stored(&agent_id, &message.id, began.elapsed());
+    // The answer to the engine's own question its turn waits on
+    // (`agents::question`): it goes back in that turn, and starts none.
+    if agents::question::answer(&agent_id, &conversation, &said) {
+        return Ok(message);
+    }
     // "Approve it", typed by the user into a chat with one open card: that
     // card is allowed as their answer (`typed_answer`). Only this, the user's
     // own send, gets here.

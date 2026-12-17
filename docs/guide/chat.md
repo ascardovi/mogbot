@@ -43,6 +43,12 @@ When an agent wants to send an email as you, you get a draft card. Its title say
 
 For an email, an edit goes back to your agent, which shows you the new version on a fresh card; what you approve is always exactly what is sent.
 
+## Questions you answer with a tap
+
+When an agent needs you to decide something with a few possible answers, it asks with buttons: tap one and it carries on with your answer in the same piece of work, without starting over. Typing your own answer in the message box works too, for "something else" or for picking several. On your phone it's the same, and you get a notification while it waits. If you don't answer within a few minutes, the agent stops and says it's waiting; the question stays, and tapping later starts it again with your answer.
+
+When an agent's reply ends on a simple question in prose ("Want me to push it?", "Which one: the blue or the green?"), the answers it obviously offers appear as buttons under it too. When the question isn't that clear, there are no buttons; just reply as usual.
+
 ## Allow and Deny cards
 
 A request's title says what will happen, in plain words, when the app can tell ("Delete ~/Exports/2024", "Install three@0.170.0", "Run the tests", "Push main to origin"); the raw command is one click away behind **Details**. When it can't tell, the card says "Run a command" and shows the command, as before. When one card covers a whole plan, the button says **Allow all 3** and a line under the list says what that one OK covers ("This one OK covers: send. Each step runs without asking again for an hour."). If the app has a reason for asking, one muted line says it. Once answered, a card folds to one line: its title and what you answered.

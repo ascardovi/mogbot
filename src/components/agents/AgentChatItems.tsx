@@ -104,6 +104,8 @@ import {
   attachmentsOutsideBlocks,
   readBlocks,
 } from '../../../packages/companion-protocol/src/blocks';
+import { proseChoiceBlocks } from '../../../packages/companion-protocol/src/proseChoices';
+import { useBlockReply } from './blocks/blockReply';
 import { NoteFixLine } from './AgentNoteFix';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { requestSwitcher, switcherMounted } from '../../lib/agentAccounts';
@@ -301,8 +303,10 @@ export const AgentBubble = memo(function AgentBubble({
 }: AgentBubbleProps) {
   const onClick = useProseLinks(agent.id);
   const streamIn = useStreamIn(message.id, message.text, message.ts, !!scripted);
-  // Blocks (`show`) draw in place of the text, which is their plain version.
-  const blocks = readBlocks(message);
+  // Blocks (`show`) draw in place of the text, which is their plain version;
+  // the newest reply ending on an obvious question gets its answers as choices.
+  const newest = useBlockReply()?.newest?.() === message.id;
+  const blocks = readBlocks(message) ?? proseChoiceBlocks(message, newest);
   // Paths in the finished reply: images drawn under it, the rest marked.
   const proseRef = useRef<HTMLDivElement>(null);
   const pathImages = useProsePaths(

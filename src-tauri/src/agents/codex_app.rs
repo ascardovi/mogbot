@@ -154,6 +154,12 @@ pub fn args(url: &str, writable: &[String], protected: Option<&[PathBuf]>) -> Ve
     for value in super::codex::shared_config(url, writable, protected) {
         args.extend(["-c".into(), value]);
     }
+    // Its own question tool, answered from a choices message (`question`).
+    // Verified on 0.166: off by default outside plan mode.
+    args.extend([
+        "-c".into(),
+        "features.default_mode_request_user_input=true".into(),
+    ]);
     args
 }
 
@@ -778,19 +784,16 @@ impl Conversation {
                     None,
                 )]
             }
+            // Codex's own question tool: a choices message, answered in this
+            // turn (`question`). A secret is refused: `request_secret` takes it.
             "item/tool/requestUserInput" => {
-                let questions: Vec<String> = params["questions"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|q| q.get("question")?.as_str().map(String::from))
-                    .collect();
-                let refuse = format!(
-                    "[Note from the app: questions can't be shown as a form in this chat. Ask the user in your reply, in plain words, and stop there: {}]",
-                    questions.join(" / ")
-                );
                 let none = json!({ "answers": {} });
-                vec![ask(None, None, none.clone(), none, Some(refuse))]
+                let refuse = super::question::codex_secret(params).then(|| {
+                    "[Note from the app: never ask for a secret this way. Use request_secret.]"
+                        .to_string()
+                });
+                let call = Some(("AskUserQuestion".to_string(), params.clone()));
+                vec![ask(call, None, none.clone(), none, refuse)]
             }
             // Anything else (sign-in refreshes, client-side tools) isn't ours to answer.
             _ => vec![Out::Send(json!({
@@ -897,6 +900,13 @@ pub async fn answer(app: &AppHandle, agent_id: &str, turn: u64, ask: Ask) -> Vec
     let Ok(agent) = super::store::get(agent_id) else {
         return vec![reply(&ask.deny)];
     };
+    if let Some(("AskUserQuestion", params)) = ask.call.as_ref().map(|(t, i)| (t.as_str(), i)) {
+        let questions = super::question::from_codex(params);
+        return match super::question::ask(app, &agent, turn, &questions).await {
+            Ok(answers) => vec![reply(&super::question::codex_result(&questions, &answers))],
+            Err(message) => refused(message),
+        };
+    }
     if let Some((tool, input)) = &ask.call {
         for (tool, input) in each_file(tool, input) {
             if let Decision::Deny(message) =

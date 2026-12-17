@@ -18,6 +18,7 @@ import {
   draftOf,
   attachmentsOutsideBlocks,
   readBlocks,
+  proseChoiceBlocks,
   isEmptyAgentLine,
   wordsSayNothing,
   STEP_IN_RETIRED_LINE,
@@ -66,6 +67,7 @@ import { REPLY } from '@shipstudio/companion-protocol';
 import { replyRefFor } from '../lib/reply';
 import { ReplyPill, SwipeReply, useReplyActions } from './Reply';
 import { Blocks } from './blocks/Blocks';
+import { useBlockReplies } from '../lib/blocks';
 import { Card, Line, TextAction } from './surfaces';
 import { Button, Icon, T } from './ui';
 import { AgentKey } from './AgentKey';
@@ -141,6 +143,7 @@ const MessageRowBody = memo(function MessageRowBody({
 }) {
   const styles = useStyles();
   const colors = useColors();
+  const replies = useBlockReplies();
   const look = useUserBubble(agent);
   // Only a screen wider than the cap (a tablet) needs one; a phone's bubble is bound by its column.
   const wide = useWindowDimensions().width > composer.replyMax + 2 * space.lg;
@@ -261,8 +264,9 @@ const MessageRowBody = memo(function MessageRowBody({
     case 'agent': {
       // An old blank or "[nothing new]" line: never an empty bubble.
       if (isEmptyAgentLine(message)) return null;
-      // Blocks (`show`): drawn from data; the text is their plain version.
-      const set = readBlocks(message);
+      // Blocks (`show`): drawn from data; the text is their plain version. The
+      // newest reply ending on an obvious question gets its answers as choices.
+      const set = readBlocks(message) ?? proseChoiceBlocks(message, replies?.newest === message.id);
       const files = attachmentsOutsideBlocks(message.attachments, set);
       // A copy of other agents' cards with no words of its own: just the cards.
       const cardsOnly = !!message.decide?.length && wordsSayNothing(message.text);

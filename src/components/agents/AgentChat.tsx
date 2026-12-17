@@ -192,6 +192,7 @@ import { AgentStarters } from './AgentStarters';
 import { StatusPill } from '../primitives/StatusPill';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
 import { answerAfter } from '../../../packages/companion-protocol/src/blocks';
+import { newestSaid } from '../../../packages/companion-protocol/src/proseChoices';
 import {
   agentIn,
   ensureViewing,
@@ -1732,6 +1733,7 @@ export const AgentChat = memo(function AgentChat({
       send: replySend,
       stage: replyStage,
       answerOf: (id) => answerAfter(shownRef.current, id),
+      newest: () => newestSaid(shownRef.current),
     }),
     // A message arriving can answer a block: re-read then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
