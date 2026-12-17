@@ -445,6 +445,16 @@ pub fn from_agent(sender: &str, text: &str, kind: Incoming, back_to: &[String]) 
     }
 }
 
+/// What a turn is told first when the user interrupted one that was
+/// answering teammates (`names`): this turn is the user's, and what the
+/// teammates asked comes back as a turn of its own after it.
+pub fn interrupted_for_user(names: &[String]) -> String {
+    let who = names.join(" and ");
+    format!(
+        "[You were interrupted while answering {who}: the user sent a new message. This turn is the user's: answer them only. What {who} asked comes back to you as a turn of its own after this one, so don't answer or address {who} here; anything you write here goes only to the user. To hand {who} work now, use message_agent.]\n\n[New message]\n\n"
+    )
+}
+
 /// What a turn is told first when the user interrupted the one before it to
 /// send something new: what it was doing, and that it was cut off part-way.
 pub fn interrupted(previous: &str, activity: Option<&str>) -> String {

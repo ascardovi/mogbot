@@ -174,7 +174,9 @@ fn an_honest_trip_home_never_reaches_the_backstop() {
     for _level in 0..MAX_HOPS {
         match answer_way(hop) {
             AnswerWay::Turn(next) => hop = next,
-            AnswerWay::ShowOnly => panic!("dropped on the way home at hop {hop}"),
+            AnswerWay::ShowOnly | AnswerWay::News => {
+                panic!("dropped on the way home at hop {hop}")
+            }
         }
     }
     assert_eq!(hop, HOME_HOPS);

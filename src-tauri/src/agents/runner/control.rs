@@ -314,12 +314,13 @@ pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound
     };
     // A call still waited on hears it in the asker's turn (`switchboard`).
     let mut answered: Vec<String> = Vec::new();
+    let mut later: Vec<(String, String)> = Vec::new();
     for m in &dropped {
         if let (From::Agent { sender, .. }, false, Some(call)) = (&m.from, m.reply, &m.call) {
             if super::switchboard::answer(call, &text) {
                 answered.push(sender.id.clone());
             } else {
-                super::handoffs::settle(&sender.id, call, "stopped");
+                later.push((sender.id.clone(), call.clone()));
             }
         }
     }
@@ -328,6 +329,10 @@ pub(super) fn tell_dropped(app: &AppHandle, agent_id: &str, dropped: Vec<Inbound
             continue;
         }
         give_answer(app, &to, &sender, text.clone(), hop, false);
+    }
+    // Settled after it was given, so the asker hears it as its answer.
+    for (asker, call) in later {
+        super::handoffs::settle(&asker, &call, "stopped");
     }
 }
 

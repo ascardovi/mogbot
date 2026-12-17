@@ -225,6 +225,11 @@ pub(super) struct Runtime {
     /// The lowest level of the agents whose requests the turn in progress
     /// answers (or the one it replaced): it runs at no higher a level.
     pub(super) level_cap: Option<super::independence::Level>,
+    /// The teammates' asks the turn in progress answers (or the one it
+    /// replaced), as queued: when the user's own message joins that turn it
+    /// becomes the user's, and these are put back to be answered by a turn
+    /// of their own (`drain::take_batch`).
+    pub(super) asks: Vec<Inbound>,
 }
 
 /// Why a take-over can't start now.

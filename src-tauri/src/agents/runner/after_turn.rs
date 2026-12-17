@@ -150,23 +150,14 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
     // A turn answering outside text passes the taint to whoever it answers.
     let outside = from_outside(agent_id);
     let Ok(me) = store::get(agent_id) else { return };
-    let said: Vec<String> = store::messages(agent_id, 40)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
-        .map(|m| m.text)
-        .collect();
+    let said = final_answer(&store::messages(agent_id, 40).unwrap_or_default(), since);
     let stopped = error
         .as_deref()
         .is_some_and(|e| e.starts_with("it was stopped"));
-    let text = match (error, said.is_empty()) {
+    let text = match (error, said) {
         (Some(e), _) => format!("{} couldn't finish: {e}", me.name),
-        (None, true) => format!("{} finished without saying anything.", me.name),
-        (None, false) => said.join(
-            "
-
-",
-        ),
+        (None, None) => format!("{} finished without saying anything.", me.name),
+        (None, Some(said)) => said,
     };
     // The result card it shared, by title, so the asker can name it.
     let cards: Vec<String> = store::messages(agent_id, 40)
@@ -197,19 +188,36 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
     // when its asker stopped waiting: settled here, and the asker's turn is
     // started with the answer, marked as work for the user.
     let mut answered: Vec<String> = Vec::new();
-    for (call, asker) in &calls {
-        if super::switchboard::answer(call, &reply) {
-            answered.push(asker.clone());
+    let mut later: Vec<&(String, String)> = Vec::new();
+    for c in &calls {
+        if super::switchboard::answer(&c.0, &reply) {
+            answered.push(c.1.clone());
         } else {
-            super::handoffs::settle(asker, call, outcome);
+            later.push(c);
         }
     }
+    // Given before its hand-off is settled: an asker with one open hears it
+    // as the answer it waits for (a turn); anyone else, as news (`give_answer`).
     for to in owed {
         if answered.contains(&to.id) {
             continue;
         }
         give_answer(app, &to, &sender, reply.clone(), hop, outside);
     }
+    for (call, asker) in later {
+        super::handoffs::settle(asker, call, outcome);
+    }
+}
+
+/// The answer a turn gives a teammate that asked: its last words, not every
+/// line it said on the way (a teammate gets one answer per ask, and the
+/// lines before it were the turn thinking aloud). `None`: it said nothing.
+pub(super) fn final_answer(messages: &[AgentMessage], since: i64) -> Option<String> {
+    messages
+        .iter()
+        .rev()
+        .find(|m| m.kind == MessageKind::Agent && m.ts >= since && !m.text.trim().is_empty())
+        .map(|m| m.text.clone())
 }
 
 /// The `message_agent` calls the turn in progress answered (see `Runtime::calls`).

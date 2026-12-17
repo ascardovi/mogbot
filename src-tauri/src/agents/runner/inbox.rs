@@ -460,6 +460,39 @@ pub fn enqueue_reply_from(
 pub(super) enum AnswerWay {
     Turn(u8),
     ShowOnly,
+    /// Not an answer to anything `to` is waiting for (it never asked, or its
+    /// ask was answered already): shown, and read at its next turn.
+    News,
+}
+
+/// Whether `asker` is waiting on an answer from `sender`: an ask it handed
+/// `sender` that is still open (`handoffs`). One answer settles it, so a
+/// second is news.
+pub(super) fn waits_on(asker: &str, sender: &str) -> bool {
+    super::handoffs::open_for(asker)
+        .iter()
+        .any(|h| h.to.id == sender)
+}
+
+/// [`answer_way`], for an answer to an ask (`asked`) or only news.
+pub(super) fn answer_way_for(asked: bool, hop: u8) -> AnswerWay {
+    match asked {
+        true => answer_way(hop),
+        false => AnswerWay::News,
+    }
+}
+
+/// What the agent's next turn is told about a teammate's news: read, not
+/// answered, and not in place of what it is doing.
+pub(super) fn news_note(sender: &str, text: &str) -> String {
+    const MAX: usize = 2_000;
+    let mut said: String = text.trim().chars().take(MAX).collect();
+    if text.trim().chars().count() > MAX {
+        said.push('…');
+    }
+    format!(
+        "[For your information: {sender} (another agent, not the user) sent this while you weren't asking it anything; it is in this chat. No reply needed, and it doesn't replace what you were asked to do:\n\n{said}]\n\n"
+    )
 }
 
 /// [`MAX_HOPS`] stops new delegations, never the trip home: an answer past
@@ -481,7 +514,7 @@ pub(super) fn answer_way(hop: u8) -> AnswerWay {
 pub fn answer_hop(agent_id: &str) -> Option<u8> {
     match answer_way(current_hop(agent_id)) {
         AnswerWay::Turn(next) => Some(next),
-        AnswerWay::ShowOnly => None,
+        AnswerWay::ShowOnly | AnswerWay::News => None,
     }
 }
 
@@ -531,6 +564,7 @@ pub(super) fn give_answer(
     }
     // In the conversation that asked, wherever the asker is now.
     let asked = super::conversations::asked_in(&to.id, &sender.id);
+    let way = answer_way_for(waits_on(&to.id, &sender.id), hop);
     let mut line = new_message(&to.id, MessageKind::FromAgent, text.clone());
     line.peer = Some(sender.clone());
     line.conversation = asked.clone();
@@ -547,9 +581,17 @@ pub(super) fn give_answer(
             ),
         );
     }
-    match answer_way(hop) {
+    match way {
         AnswerWay::Turn(next) => {
             enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
+        }
+        // Only news: shown (above) and read at its next turn, never a turn
+        // of its own, so it can't push aside the job it was handed.
+        AnswerWay::News => {
+            tracing::info!(to = %to.id, from = %sender.id, "[Agents] news from a teammate shown, read at the next turn");
+            if !outside {
+                super::after_turn::add_nudge(&to.id, &news_note(&sender.name, &text));
+            }
         }
         AnswerWay::ShowOnly => {
             tracing::warn!(to = %to.id, from = %sender.id, hop, "[Agents] answer past the backstop shown, held for the asker's next turn");

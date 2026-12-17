@@ -16,7 +16,15 @@ use super::*;
 use app_lib::agents::independence::{self, Level};
 use app_lib::agents::policy;
 
-pub const CASES: [&str; 6] = ["quick", "busy", "paused", "cycle", "long", "lower"];
+pub const CASES: [&str; 7] = [
+    "quick",
+    "busy",
+    "paused",
+    "cycle",
+    "long",
+    "lower",
+    "overnight",
+];
 
 fn engine() -> Engine {
     super::plain_jobs::plain_engine()
@@ -317,6 +325,81 @@ async fn lower(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
     )
 }
 
+/// Seen live on 17 Dec 2026: a teammate's status note, the asker's turn
+/// answering it interrupted by the user's own message, which hands the
+/// teammate a job. The teammate does the job and hears from the asker only
+/// the job and one answer to its note: none of the words meant for the user.
+async fn overnight(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
+    let (from_a, from_b, bt) = (log(&ana.id).len(), log(&ben.id).len(), turns(&ben.id));
+    h.send(
+        &ben.id,
+        "Send Ana this short status note with message_agent: \"Disk is at 9 GB free.\" Then tell me you sent it.",
+    )
+    .await?;
+    h.until("Ana answering Ben's note", Duration::from_secs(120), || {
+        runner::in_turn(&ana.id)
+    })
+    .await?;
+    h.send(
+        &ana.id,
+        "New job for Ben: ask him with message_agent to run `echo JOB-RAN-77` in his shell and reply with what it printed. Then tell me what he said.",
+    )
+    .await?;
+    let cut = cmd::agents_interrupt(ana.id.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    both_idle(h, &ana.id, &ben.id, 420).await?;
+    let ana_said: Vec<String> = replies_since(&ana.id, from_a)
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    let to_ben: Vec<AgentMessage> = log(&ben.id)
+        .into_iter()
+        .skip(from_b)
+        .filter(|m| {
+            m.kind == MessageKind::FromAgent && m.peer.as_ref().is_some_and(|p| p.id == ana.id)
+        })
+        .collect();
+    let copies = to_ben
+        .iter()
+        .filter(|m| ana_said.iter().any(|said| said.trim() == m.text.trim()))
+        .count();
+    for r in &ana_said {
+        println!("        Ana: {}", r.replace('\n', " / "));
+    }
+    for m in &to_ben {
+        println!("        Ana → Ben: {}", m.text.replace('\n', " / "));
+    }
+    println!(
+        "        interrupted: {cut}; Ben's turns: {}; lines from Ana: {}; Ana's own replies among them: {copies}",
+        turns(&ben.id) - bt,
+        to_ben.len()
+    );
+    ensure(
+        to_ben.iter().any(|m| m.text.contains("JOB-RAN-77")),
+        "Ana never handed Ben the job",
+    )?;
+    ensure(
+        ana_said.iter().any(|t| t.contains("JOB-RAN-77")),
+        "the job didn't run, or Ana didn't report it",
+    )?;
+    ensure(
+        to_ben.len() <= 2,
+        format!("Ben got {} lines from Ana: stray copies", to_ben.len()),
+    )?;
+    ensure(
+        copies <= 1,
+        format!("{copies} of Ana's replies were also sent to Ben"),
+    )?;
+    ensure(
+        turns(&ben.id) - bt <= 3,
+        format!(
+            "Ben ran {} turns (note, job, one answer)",
+            turns(&ben.id) - bt
+        ),
+    )
+}
+
 /// Allow every card on `id` until it and everyone else is idle.
 async fn finish_answering(h: &H, id: &str, limit: u64) -> Result<usize, String> {
     let start = Instant::now();
@@ -382,6 +465,7 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
             "paused" => paused(h, &ana, &ben).await,
             "cycle" => cycle(h, &ana, &ben).await,
             "long" => long(h, &ana, &ben).await,
+            "overnight" => overnight(h, &ana, &ben).await,
             _ => lower(h, &ana, &ben).await,
         };
         match r {

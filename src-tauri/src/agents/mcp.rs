@@ -1332,6 +1332,8 @@ async fn check_ins(
             let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
             text(summary)
         }
+        // The same routine twice is a no-op, said plainly, not an error.
+        Err(e) if e.to_string() == schedule::ALREADY_SET => text(whose(e.to_string())),
         Err(e) => error(e.to_string()),
     }
 }
@@ -1688,7 +1690,7 @@ async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> 
     // The teammate works at no higher a level than this agent (`policy::chosen_level`).
     let cap = super::policy::chosen_level(caller);
     let call = store::new_id();
-    let mut waiting = switchboard::open(&call, &caller.id, &target.id);
+    let mut waiting = switchboard::open(&call, &peer(caller), &peer(&target), body);
     runner::enqueue_call(
         app,
         &target.id,
@@ -1713,13 +1715,18 @@ async fn message_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> 
             "{name} answered:\n\n{reply}\n\n[That is {name}'s reply. Use it to finish what the user asked; tell the user what it means for them. Don't message {name} to say thanks.]{plan}",
             name = target.name
         )),
-        Outcome::StillOnIt | Outcome::UserWrote => {
-            super::runner::handoffs::open(&call, &peer(caller), &peer(&target), body);
+        // Written down as the wait ended (`switchboard`).
+        Outcome::StillOnIt | Outcome::UserWrote | Outcome::PutOff => {
             let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-            let why = if outcome == Outcome::UserWrote {
-                "The user just wrote to you, so you stopped waiting. "
-            } else {
-                ""
+            let why = match outcome {
+                Outcome::UserWrote => {
+                    "The user just wrote to you, so you stopped waiting. ".to_string()
+                }
+                Outcome::PutOff => format!(
+                    "{} stopped to answer its user first, so you stopped waiting. ",
+                    target.name
+                ),
+                _ => String::new(),
             };
             text(format!(
                 "{why}{name} is still on it; its answer will come to you as a new message; the user can see it in {name}'s chat. Tell the user that in one line, then carry on with anything else or end your reply. Don't say it's done.{plan}",

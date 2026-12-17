@@ -1395,6 +1395,12 @@ pub struct Created {
     pub summary: String,
 }
 
+/// What `schedule_check_in` answers for a routine identical to one the agent
+/// already has (same note, same time): nothing new is made, and it isn't an
+/// error, so a model that asks twice just hears it is set.
+pub const ALREADY_SET: &str =
+    "Already set: that exact routine (same note, same time) is already scheduled, so nothing new was made. list_check_ins shows it.";
+
 /// Why a check-in wasn't added.
 #[derive(Debug)]
 pub enum Refused {
@@ -1417,9 +1423,7 @@ impl Refused {
             Refused::Full => CommandError::expected(format!(
                 "You already have {MAX_PER_AGENT} check-ins. Cancel one you don't need first (list_check_ins)."
             )),
-            Refused::Duplicate => CommandError::expected(
-                "That check-in is already scheduled. list_check_ins shows it.",
-            ),
+            Refused::Duplicate => CommandError::expected(ALREADY_SET),
             Refused::Store(e) => e,
         }
     }

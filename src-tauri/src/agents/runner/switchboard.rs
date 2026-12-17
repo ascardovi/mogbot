@@ -18,6 +18,7 @@
 //! calls waiting now, in memory: a restart leaves none, and what was asked
 //! carries on through the inbox and `handoffs.jsonl`.
 
+use crate::agents::store::AgentRef;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -49,6 +50,9 @@ struct Call {
     /// Taken by the answer; gone when the asker stopped waiting.
     tx: Option<oneshot::Sender<String>>,
     cancel: Arc<Notify>,
+    /// Why `cancel` fired: the teammate put the ask off to answer its user
+    /// first ([`put_off`]), rather than the asker's user writing.
+    put_off: bool,
 }
 
 static CALLS: LazyLock<Mutex<HashMap<String, Call>>> = LazyLock::new(Default::default);
@@ -152,25 +156,35 @@ pub struct Waiting {
     pub id: String,
     rx: Option<oneshot::Receiver<String>>,
     cancel: Arc<Notify>,
+    asker: AgentRef,
+    target: AgentRef,
+    what: String,
+    /// The wait is over and its outcome taken (answered, or written down).
+    done: bool,
 }
 
-/// Open call `id` (the request's inbox id) from `asker` to `target`.
-pub fn open(id: &str, asker: &str, target: &str) -> Waiting {
+/// Open call `id` (the request's inbox id) from `asker` to `target`, asking `what`.
+pub fn open(id: &str, asker: &AgentRef, target: &AgentRef, what: &str) -> Waiting {
     let (tx, rx) = oneshot::channel();
     let cancel = Arc::new(Notify::new());
     calls().insert(
         id.to_string(),
         Call {
-            asker: asker.to_string(),
-            target: target.to_string(),
+            asker: asker.id.clone(),
+            target: target.id.clone(),
             tx: Some(tx),
             cancel: cancel.clone(),
+            put_off: false,
         },
     );
     Waiting {
         id: id.to_string(),
         rx: Some(rx),
         cancel,
+        asker: asker.clone(),
+        target: target.clone(),
+        what: what.to_string(),
+        done: false,
     }
 }
 
@@ -180,6 +194,31 @@ pub enum Outcome {
     Answered(String),
     StillOnIt,
     UserWrote,
+    /// The teammate's user wrote to it while it was answering: it answers
+    /// them first and this ask waits for a turn of its own after
+    /// (`drain::take_batch`).
+    PutOff,
+}
+
+/// Stop waiting on call `id` without its answer, under the lock an answer
+/// is sent under, and write the hand-off down in the same step: an answer
+/// sent before this is returned; one sent after finds no call, and the
+/// hand-off it settles (`handoffs`) is already on disk. Never both, never
+/// neither, and never an answer that finds nothing written down.
+fn stop_waiting(
+    id: &str,
+    rx: Option<&mut oneshot::Receiver<String>>,
+    asker: &AgentRef,
+    target: &AgentRef,
+    what: &str,
+) -> Result<String, bool> {
+    let mut map = calls();
+    let put_off = map.remove(id).is_some_and(|c| c.put_off);
+    if let Some(Ok(text)) = rx.map(|rx| rx.try_recv()) {
+        return Ok(text);
+    }
+    super::handoffs::open(id, asker, target, what);
+    Err(put_off)
 }
 
 impl Waiting {
@@ -190,28 +229,40 @@ impl Waiting {
         };
         let ended = tokio::select! {
             got = &mut *rx => match got {
-                Ok(text) => return Outcome::Answered(text),
+                Ok(text) => {
+                    self.done = true;
+                    calls().remove(&self.id);
+                    return Outcome::Answered(text);
+                }
                 Err(_) => Outcome::StillOnIt,
             },
             _ = tokio::time::sleep(window) => Outcome::StillOnIt,
             _ = self.cancel.notified() => Outcome::UserWrote,
         };
-        // Stop waiting under the lock an answer is sent under: an answer
-        // sent before this is read here; one after it finds no call and goes
-        // the background way. Never both, never neither.
-        calls().remove(&self.id);
-        match rx.try_recv() {
+        self.done = true;
+        match stop_waiting(&self.id, Some(rx), &self.asker, &self.target, &self.what) {
             Ok(text) => Outcome::Answered(text),
-            Err(_) => ended,
+            Err(true) => Outcome::PutOff,
+            Err(false) => ended,
         }
     }
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        // Nobody waits on this call any more: an answer arriving now goes
-        // the background way. The entry stays only as long as the call is
-        // live, so the wait graph holds only real waits.
+        // Dropped mid-wait (the asker's turn was stopped): nobody waits on
+        // this call any more, so it is written down and an answer arriving
+        // now goes the background way. The entry stays only as long as the
+        // call is live, so the wait graph holds only real waits.
+        if !self.done {
+            let _ = stop_waiting(
+                &self.id,
+                self.rx.as_mut(),
+                &self.asker,
+                &self.target,
+                &self.what,
+            );
+        }
         calls().remove(&self.id);
     }
 }
@@ -238,6 +289,22 @@ pub fn live(id: &str) -> bool {
 pub fn cancel_for(asker: &str) {
     for c in calls().values().filter(|c| c.asker == asker) {
         c.cancel.notify_one();
+    }
+}
+
+/// `target`'s user wrote to it while it was answering call `id`: the asker
+/// stops waiting now (told the ask was put off, not that its own user
+/// wrote), so no wait is left pointing at a turn that is now the user's.
+/// False when nobody waits on it any more.
+pub fn put_off(id: &str) -> bool {
+    let mut map = calls();
+    match map.get_mut(id).filter(|c| c.tx.is_some()) {
+        Some(c) => {
+            c.put_off = true;
+            c.cancel.notify_one();
+            true
+        }
+        None => false,
     }
 }
 
@@ -330,8 +397,32 @@ mod tests {
         assert_eq!(lower(Level::Judgement, Level::GoHard), Level::Judgement);
     }
 
-    #[tokio::test]
-    async fn an_answer_reaches_the_waiting_call_and_a_dropped_wait_goes_background() {
+    fn r(id: &str) -> AgentRef {
+        AgentRef {
+            id: id.into(),
+            name: id.into(),
+        }
+    }
+
+    fn open(id: &str, asker: &str, target: &str) -> Waiting {
+        super::open(id, &r(asker), &r(target), "the ask")
+    }
+
+    /// Hand-offs are written under a scratch root, never the real one.
+    #[test]
+    fn an_answer_reaches_the_waiting_call_and_a_dropped_wait_goes_background() {
+        let _serial = crate::agents::store::tests_lock();
+        let dir = tempfile::tempdir().unwrap();
+        crate::agents::store::set_root_for_tests(Some(dir.path().to_path_buf()));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(waits());
+        crate::agents::store::set_root_for_tests(None);
+    }
+
+    async fn waits() {
         let mut w = open("call-1", "asker-1", "helper-1");
         assert!(live("call-1"));
         assert!(answer("call-1", "done"));
@@ -349,6 +440,15 @@ mod tests {
         drop(w);
         let mut w = open("call-3", "asker-3", "helper-3");
         assert_eq!(w.wait(Duration::from_millis(20)).await, Outcome::StillOnIt);
+
+        // The teammate's user wrote to it mid-answer: the asker is told the
+        // ask was put off (not that its own user wrote), and no wait is
+        // left pointing at the teammate.
+        let mut w = open("call-4", "asker-4", "helper-4");
+        assert!(put_off("call-4"));
+        assert_eq!(w.wait(Duration::from_secs(5)).await, Outcome::PutOff);
+        assert!(!waiting("asker-4"));
+        assert!(!put_off("call-4"), "nobody waits any more");
     }
 
     #[test]

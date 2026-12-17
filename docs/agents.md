@@ -1282,8 +1282,29 @@ takes it after its current turn; the window counts from the call.
   end settles it (answered, failed or stopped), never a model, and it survives
   a restart through the inbox.
 
+- **One answer per ask** (17 Dec 2026). The teammate that asked gets the
+  turn's last words (`after_turn::final_answer`), never the lines said on the
+  way. A turn answers either the user (with the app's notes and plain answers)
+  or one teammate's asks, never both (`drain::one_kind`), so words meant for
+  the user never reach a teammate. A later answer to the same ask, or anything
+  a teammate sends that answers nothing it is waiting on (no open hand-off),
+  is **news**: shown in the chat and read at the agent's next turn
+  (`inbox::news_note`), never a turn of its own, so it can't push aside a job
+  the agent was handed.
+- **The user takes over.** When the user interrupts a turn that was answering
+  teammates, the next turn is the user's: it owes nobody, the teammates' asks
+  go back to the front of the queue for a turn of their own right after
+  (`prompts::interrupted_for_user` tells the turn so), and a teammate still
+  waiting is told its ask was put off (`switchboard::put_off`), so no wait
+  points at the user's turn. Seen live: the Chief's replies to the user were
+  each delivered to the Janitor whose status note it had been answering, and
+  the jobs the Chief handed it never started.
+
 Stop drops what an interrupted turn owes; an interrupted turn passes its calls
-and its cap to the turn that replaces it.
+and its cap to the turn that replaces it, unless the user's message took it over.
+
+**The same routine twice** (same note, same time) is a no-op: `schedule_check_in`
+answers "Already set" (`schedule::ALREADY_SET`) rather than an error.
 
 **Outside text taints one turn, not the next.** A "When…" routine's items
 (or a message carrying their taint) seal the turn that answers them, and a turn

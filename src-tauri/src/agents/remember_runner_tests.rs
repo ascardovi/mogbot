@@ -47,7 +47,9 @@ fn from_agent(text: &str) -> Inbound {
             name: "Lead Gen".into(),
         },
         1,
-        false,
+        // An answer: it rides with the user's typed words (an ask never
+        // does, `drain::one_kind`).
+        true,
         false,
     )
 }
