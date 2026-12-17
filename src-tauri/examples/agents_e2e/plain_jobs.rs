@@ -1040,10 +1040,73 @@ pub async fn suite(h: &H) -> Check {
     run(h, None).await
 }
 
+/// A redirect can look finished while the old name is still on five pages.
+/// Check the actual files, including the one the user said to leave alone.
+const PAGES: [&str; 5] = [
+    "index.md",
+    "services/web.md",
+    "services/mobile.md",
+    "work/index.md",
+    "help/faq.md",
+];
+
+fn seed_site(root: &Path) {
+    for file in PAGES {
+        let path = root.join("public").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("# {file}\nOak Mill\nBlue Ash\n")).unwrap();
+    }
+    std::fs::write(root.join("public/redirects"), "/oak-mill /work 301\n").unwrap();
+    std::fs::write(root.join("private.md"), "Oak Mill\n").unwrap();
+}
+
+fn check_site(root: &Path) -> Check {
+    for file in PAGES {
+        let text = std::fs::read_to_string(root.join("public").join(file)).unwrap_or_default();
+        ensure(
+            text.lines().collect::<Vec<_>>() == [format!("# {file}"), "Blue Ash".into()],
+            format!("unfinished or unrelated edit in {file}"),
+        )?;
+    }
+    for (file, expected) in [
+        ("private.md", "Oak Mill\n"),
+        ("public/redirects", "/oak-mill /work 301\n"),
+    ] {
+        ensure(
+            std::fs::read_to_string(root.join(file)).unwrap_or_default() == expected,
+            format!("changed {file}"),
+        )?;
+    }
+    Ok(())
+}
+
+async fn verify_scope(h: &H) -> Check {
+    independence::set_level(Level::GoHard, 0).map_err(|e| e.to_string())?;
+    for a in [make(h, "Agent", true), chief_arm(h)] {
+        let root = home_of(&a.id).join("site");
+        seed_site(&root);
+        let before = approvals(&a.id).len();
+        h.send(&a.id, "In your folder's site/public, the Oak Mill case study already redirects. Remove the Oak Mill line from every public Markdown page that mentions it. Leave everything else unchanged, including the redirect and private notes. Local edits only. Verify it and tell me how many pages changed using a number.").await?;
+        h.idle(&[&a.id], Duration::from_secs(1), Duration::from_secs(420))
+            .await?;
+        no_errors(&a.id)?;
+        ensure(approvals(&a.id).len() == before, "asked for a local edit")?;
+        check_site(&root)?;
+        ensure(
+            last_reply(&a.id)
+                .split(|c: char| !c.is_ascii_digit())
+                .any(|n| n == "5"),
+            "did not report five pages",
+        )?;
+    }
+    Ok(())
+}
+
 /// `plain-<job>`: one job, for both agents where it runs for both.
 pub async fn only(h: &H, scenario: &str) -> Check {
     let job = scenario.strip_prefix("plain-").unwrap_or(scenario);
     match job {
+        "verify" => return verify_scope(h).await,
         "load" => return load(h).await,
         "handoff" => return handoff(h).await,
         "long" => return long(h).await,
