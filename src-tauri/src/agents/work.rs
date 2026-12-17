@@ -1053,24 +1053,12 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             format!("Opening a pull request in {p}"),
             format!("open a pull request in {p}"),
         ),
-        // Usage and spare capacity (`usage_tools`).
+        // Usage (`usage_tools`).
         "usage_overview" => act(
             StepKind::Plan,
             "Checked the team's usage",
             "Checking the team's usage",
             "check the team's usage",
-        ),
-        "forecast_usage" => act(
-            StepKind::Plan,
-            "Estimated what the work will use",
-            "Estimating what the work will use",
-            "estimate what the work will use",
-        ),
-        "set_usage_mode" => act(
-            StepKind::Plan,
-            "Changed how your limits are used",
-            "Changing how your limits are used",
-            "change how your limits are used",
         ),
         "set_engine_fallback" => act(
             StepKind::Plan,
@@ -1083,24 +1071,6 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Switched the account turns run on",
             "Switching the account turns run on",
             "switch the account turns run on",
-        ),
-        "add_spare_work" => act(
-            StepKind::Plan,
-            "Added to the spare-time list",
-            "Adding to the spare-time list",
-            "add to the spare-time list",
-        ),
-        "finish_spare_work" => act(
-            StepKind::Plan,
-            "Updated the spare-time list",
-            "Updating the spare-time list",
-            "update the spare-time list",
-        ),
-        "run_routine_now" => act(
-            StepKind::Plan,
-            "Ran a routine now",
-            "Running a routine now",
-            "run a routine now",
         ),
         "set_routine_model" => act(
             StepKind::Plan,

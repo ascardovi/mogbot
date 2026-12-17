@@ -119,10 +119,6 @@ their first ask, if you know little of them.
 Promised them a draft first? It goes after their answer, or on an \
 `ask_plan` card with the exact text.";
 
-/// The Chief's one usage line: everything else about usage its tools say.
-pub const USAGE_CHIEF_LINE: &str =
-    "`set_usage_mode` changes the usage mode when the user asks (spending more is a card).";
-
 /// Where a project-bound agent's identity lives, and what it says right now.
 pub struct Bound<'a> {
     pub home: &'a str,

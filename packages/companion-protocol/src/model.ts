@@ -2008,7 +2008,10 @@ export interface UsageAccount {
   signInAgain?: boolean;
 }
 
-/** How the user wants their limits used (`agents::usage_plan::Mode`). */
+/**
+ * How the user wants their limits used (`agents::usage_plan::Mode`).
+ * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): a Mac always sends `normal`.
+ */
 export type UsageMode = 'normal' | 'save' | 'use_it_all';
 
 /**
@@ -2033,6 +2036,7 @@ export interface UsageEngineLine {
   agents: number;
   nextAccount?: string;
   allOut: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perTurn?: UsageEstimate;
 }
 
@@ -2080,11 +2084,15 @@ export interface UsageAccountLine {
   maybeSameAs?: string;
   /** The organization's name, when the engine recorded it. */
   orgName?: string;
-  /** Who used it in the last 7 days, from the turns this app ran on it. */
+  /**
+   * Who used it in the last 7 days, from the turns this app ran on it.
+   * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty.
+   */
   spent?: UsageRun[];
   /**
    * "Where it went": each recent rise in its 5-hour and weekly
    * meters, newest first, with the turns this app ran on it in that time.
+   * @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty.
    */
   changes?: UsageChange[];
 }
@@ -2213,7 +2221,7 @@ export interface LocalCompute {
   agents?: number;
 }
 
-/** A window near its reset with capacity left, as reported. */
+/** A window near its reset with capacity left, as reported. @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026). */
 export interface SpareWindow {
   engine: AgentEngine;
   accountId: string;
@@ -2226,7 +2234,7 @@ export interface SpareWindow {
   observedAt: number;
 }
 
-/** Work to do when there's spare capacity. */
+/** Work to do when there's spare capacity. @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026). */
 export interface SpareItem {
   id: string;
   text: string;
@@ -2243,6 +2251,7 @@ export interface UsageAgentLine {
   engine: AgentEngine;
   model?: string;
   isMain: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perTurn?: UsageEstimate;
 }
 
@@ -2251,17 +2260,22 @@ export interface UsageRoutineLine {
   id: string;
   what: string;
   when: boolean;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   perRun?: UsageEstimate;
 }
 
 /** The capacity inventory (`agents_usage_overview`, `agents.usagePlan`). */
 export interface UsageInventory {
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always `normal`. */
   mode: UsageMode;
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): never sent. */
   modeSetAt?: number;
   engines: UsageEngineLine[];
   accounts: UsageAccountLine[];
   local: LocalCompute[];
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty. */
   spare: SpareWindow[];
+  /** @deprecated Usage modes, the list of ideas for leftover usage, forecasts and "Where it went" were removed (17 Dec 2026): always empty. */
   backlog: SpareItem[];
   agents: UsageAgentLine[];
   routines: UsageRoutineLine[];

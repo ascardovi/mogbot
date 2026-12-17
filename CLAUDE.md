@@ -37,7 +37,7 @@ Chief of Staff (see "Agents Flow", [docs/agents.md](docs/agents.md)):
 - **Several conversations, one memory** - A list per agent (the chat header's switcher, desk and phone), each its own engine session, one turn at a time per agent (`agents/conversations.rs`). On your own message: Edit and resend, Fork from here, Rewind to here; what's passed over folds, never deleted, and work done outside the chat isn't undone (`agents/rewind.rs`). A context meter shows only what the engine reported
 - **One briefing, one tool list** - Every agent, the Chief included, gets the same short briefing (`prompts::BRIEF`: its own task list and sub-agents, ask a teammate with `message_agent`, finish in the turn, check before "done") and the same tools; the Chief's section and tools go on top. The roster, `team_lookup`, the app's task list and terminal-session tools are retired; a call to a retired tool gets one line saying what replaced it (`mcp::retired`)
 - **What it knows how to do** - After a task the app saw take real effort, an agent can save how it did it as a skill (`save_skill`): per agent Automatically / Ask me / Off, scrubbed, always a card after outside text (`agents/skills_learn.rs`)
-- **Usage** - Cost per agent and routine this week, and each account's limits read every 10 minutes without a turn (`agents/usage_read.rs`), shown only as the engine reports them and totalled across accounts (`agents/compute.rs`); estimates are labelled. Accounts run in the user's order and a turn moves to the next when one is out (`agents/wallet.rs`), then to the other engine if the user says so (`agents/crossover.rs`). Modes: Normal, Save my limits, Use it all before the refill (spends expiring room on "Ideas for leftover usage"). The user's word is **refill**; "reset" stays in code. "Where it went" from this Mac's own turn records (`agents/usage_story.rs`)
+- **Usage** - Each account's limits read every 10 minutes without a turn (`agents/usage_read.rs`), shown only as the engine reports them and totalled across accounts (`agents/compute.rs`); estimates are labelled. Accounts run in the user's order and a turn moves to the next when one is out (`agents/wallet.rs`), then to the other engine if the user says so (`agents/crossover.rs`). The user's word is **refill**; "reset" stays in code. (Usage modes, forecasts, "Where it went" and "Ideas for leftover usage" were removed on 17 Dec 2026)
 - **Routines** - On a schedule (one picker on desk and phone), in steps with "your OK first" between them (`agents/routine_steps.rs`), or **"When…"** something happens: GitHub mentions/assignments, new files in a folder, a new email in Mail or a text in Messages on this Mac (`agents/watch_mac.rs`), or a sealed connector check; set up and changed from desk or phone, capped, asking before they change the team (`agents/watch.rs`)
 - **Morning brief** - Once a day at the user's time the Chief posts what the team did, what waits, what runs today and how much room is left, composed from the app's records with no model turn (`agents/brief.rs`)
 - **Notifications** - macOS notifications and the Dock badge when an agent needs you, the same alerts to a connected phone; an approval is never held by burst caps or quiet hours (`agents/notify.rs`, Settings → Notifications)
@@ -251,7 +251,7 @@ Single-file domains:
 - `agent_bridge.rs` - Commands for the agent preview bridge (the loopback MCP server in `src-tauri/src/agent_bridge.rs` that lets the workspace agent read the preview's console/network/DOM, navigate it, and take screenshots)
 - `agents.rs` - Agents mode commands (overview, messages, send, create/update/delete, approvals, focus). The engine is `src-tauri/src/agents/`
 - `agents_desk.rs` - Desk-only views: a step's exact command, what a turn was told, Pause/Resume all routines, Open logs (docs/agents.md, "Under the hood, desk only")
-- `agents_usage.rs` - Settings → Accounts & usage: the capacity inventory, the usage mode and the spare-capacity list
+- `agents_usage.rs` - Settings → Accounts & usage: the capacity inventory
 - `ai.rs` - AI-powered PR title/description generation via the agent CLI
 - `analytics.rs` - PostHog event tracking (API key stays in Rust; see `docs/analytics.md`)
 - `assets.rs` - Assets panel file management (configurable root, default `/public`)
@@ -622,7 +622,7 @@ Answers: **can I run my work through a team of agents, the way I do in Grok Bot,
 9. A bound agent's turn runs in its own copy (`agents/task.rs`: a locked worktree under `<projects root>/.worktrees/`, its own branch and dev port). Keep only into the branch it came from; a copy left unchanged is removed
 10. Take over (`agents/takeover.rs`) claims the agent under the inbox lock: no turn starts, queued messages wait, routines due are skipped and recorded, until Hand back
 11. Routines (`agents/schedule.rs`) and "When…" routines (`agents/watch.rs`, sealed by `agents/watch_seal.rs`): polling checks from this Mac, no webhooks; first check is a baseline, nothing fires twice, one firing at a time. A turn answering outside text can't write its own `CLAUDE.md` and needs a card to change the team
-12. Usage (`agents/usage.rs`, `agents/quota.rs`): only what the engines report, never estimated; no reading, no line. Forecasts (`agents/forecast.rs`) are estimates from past runs, always labelled so and absent with too little history; the inventory, modes and spare-capacity list are `agents/inventory.rs` and `agents/usage_plan.rs`, the tools `agents/usage_tools.rs`
+12. Usage (`agents/usage.rs`, `agents/quota.rs`): only what the engines report, never estimated; no reading, no line. A limit's pace (`agents/forecast.rs`) is an estimate, always labelled so and absent with too little history; the inventory is `agents/inventory.rs` (per-account readings in `agents/usage_plan.rs`), the tools `agents/usage_tools.rs`
 13. The phone drives the same commands through the companion server (`src-tauri/src/companion/`): chats, approval and result cards, the timeline and starting things all work there (see docs/mobile.md)
 
 Full design and limits: [docs/agents.md](docs/agents.md).
@@ -857,7 +857,7 @@ Need a value that doesn't exist yet? Add it to the correct layer named by the to
 ### Every control a person has, an agent has too
 
 Julian, 19 Nov: agents manage everything. Any control a person has on desk or phone (tasks,
-folders, pinning, conversations, model, independence, usage mode, settings, notifications,
+folders, pinning, conversations, model, independence, settings, notifications,
 projects, routines, apps and logins, take over, pause, delete) also has an agent tool behind the
 same approval wall (`mcp::decide`, the independence level, outside text capped). An agent's
 change is shown as the agent's ("Mail added a task · 09:10"), never as the user's. Every design

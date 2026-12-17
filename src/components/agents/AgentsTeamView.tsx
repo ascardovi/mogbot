@@ -67,7 +67,6 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentsStayOnNote } from './AgentsStayOn';
 import { AgentsQuota } from './AgentsQuota';
-import { AgentsSpareNote } from './AgentsUsage';
 import { kbd } from '../../lib/shortcuts';
 import { cardsGroup, groupLine, newestCardAt } from '../../lib/agentRequests';
 import { formatAgo } from '../../lib/formatAgo';
@@ -932,8 +931,6 @@ export function AgentsTeamView({
 
           {/* The plan's usage, when an engine reported it: before the wall, not at it. */}
           <AgentsQuota place="team" />
-          {/* A reset near, with capacity left on the account turns run on: worth knowing. */}
-          <AgentsSpareNote />
         </div>
       </div>
     </section>

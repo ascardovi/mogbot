@@ -451,8 +451,7 @@ you send it", "when Finance replies"), a stated later time (that's
 answered the user or an agent's reply in the agent's own chat (never a
 routine's, check-in's or follow-up's own turn, a room, outside text, or a
 request it owes another agent), one waiting per agent, three a day. The user
-writing first folds it into their turn as a hidden note. "Save my limits":
-nothing runs on its own; a quiet line says so and the next turn is told.
+writing first folds it into their turn as a hidden note.
 Observed: a Slack check promised one evening hadn't started the next day.
 
 **"Can't" checked against what the app knows** (`agents/team_reach.rs`).
@@ -2163,7 +2162,7 @@ outside-text cap and the network-write asks are what hold when it misses.
 
 **Notes the app queues are not the user asking.** A late Allow, a card
 answered (login, settings, hand-off, secret), a
-crossover's run again, a preview fix, spare capacity: each is queued as
+crossover's run again, a preview fix: each is queued as
 `runner::From::App`. The turn runs (it owes no agent and starts the hop chain
 over) but never counts as the user's own request: no `answering_user` (so no
 Go hard `direct`, no `use_account` without a card, no relayed approval, no
@@ -5246,29 +5245,18 @@ whose engine has two or more accounts, with the account it runs on in a menu
 as its Model menu), so moving work from one plan to another is on this
 page. With one account the hero has no eyebrow. The hero's words
 (`totalWords`) are the phone's hero's and the chat header popover's too, so
-those three never word the total or its refill differently; "How agents use your limits" (the mode as a hugging
-control and its one line, then, when a window on the account in use resets
-soon with at least 25% left, a nudge: "62% of Work's week refills in 9 h",
-the first waiting items of the list of ideas for leftover usage, and "Give agents
-something to do", which wakes the Chief with that list now:
-`agents_spare_spend_now` → `usage_tools::spend_now`, the same prompt "Use it
-all" sends, changing no approval; a press while the Chief is still starting
-that window says so instead of queuing it twice,
-`usage_plan::already_starting`); then the crossover choice, "Ideas for
-leftover usage" (the spare-capacity list; one plain name in the UI) and other compute.
+those three never word the total or its refill differently; then the crossover choice and other compute.
 The user's word for the moment a limit comes back is **refill**, everywhere
-(hero, chips, mode "Use it all before the refill", lines, the phone); "reset"
+(hero, chips, lines, the phone); "reset"
 stays only in code and in what agents are told. *An account's page*
 (`AccountDetail`; "Usage › Work" with a back arrow, Esc or ⌘[ to return;
 `requestUsageAccount` opens one from elsewhere, as the chat header's account
 chip does): its keycap, name, state pill, place in the order, plan and who,
 "Use for new work" and a menu (Rename, Move up / Move down, Sign in again,
 Remove); its notices (the one fix for a sign-in problem, "Same Claude
-account as …", this Mac's sign-in having changed); "Limits" with Limits |
-Tokens at its right: the limit cards (5-hour, weekly, per-model, each with
-its countdown chip, pace marker, the Mac's labelled run-out estimate and the
-pace in words) or "Used by these agents this week" as a table (agent key,
-name, tokens, messages); and "Where it went". Adding is one click
+account as …", this Mac's sign-in having changed); and "Limits": the limit
+cards (5-hour, weekly, per-model, each with its countdown chip, pace marker,
+the Mac's labelled run-out estimate and the pace in words). Adding is one click
 per engine (a free name, then its sign-in). Onboarding offers adding right
 after the engine's sign-in ("Add another account?", skippable). The phone
 has the same two levels: the Usage sheet (the total, then a row per
@@ -5332,20 +5320,16 @@ do and when it refills (`usageGlance` `row`): the total ("72% left", or
 the total bar and "Refills in 2d 4h". Its corner dot shows only when the
 user must act or agents are out; the phone's Agents list says the same.
 
-**Where it went** (`agents/usage_story.rs`). Each turn's tokens are
-recorded per account with its agent, and its routine when it ran one alone
-(`usage_plan::add_turn`, `tag_routine`; kept 8 days). For each rise of at
-least 2 points in an account's 5-hour or weekly meter (consecutive readings
-of one window instance, joined while less than 45 minutes apart), the key
-lists what ran on that account (or on another sign-in of the same account)
-in that time, by agent and routine, with turns and tokens. Points are never
-split between runs: nothing says how a turn's tokens map to a window's
-percentage. A rise with nothing run says so plainly: "Nothing these agents
-ran explains this. It was used somewhere else: a Claude Code terminal,
-claude.ai, the Claude app, or another computer." That is said only for a
-rise that began after this Mac started recording turns
-(`usage_plan::start_tracking`); an older rise is left out rather than
-called unexplained.
+**Removed (17 Dec 2026): usage modes, forecasts, "Where it went" and "Ideas
+for leftover usage".** Agents just run, and switch accounts when one runs
+out. The tools `forecast_usage`, `set_usage_mode`, `add_spare_work`,
+`finish_spare_work` and `run_routine_now` answer in one line
+(`mcp::retired`); the phone's `agents.usage.setMode`, `agents.spare.add` and
+`agents.spare.spendNow` are refused with "no longer available"; the
+inventory still carries `mode` (always `normal`), `spare`, `backlog`,
+`spent` and `changes` (always empty) and the per-turn and per-run estimates
+(never sent) for older phones. The old mode, list and "spend first" entries
+stay on disk, unread.
 
 **"Use for new work"** (`agents_account_use` → `wallet::use_first`; the
 phone's `agents.accounts.use`, audited) puts the account first in its
@@ -5649,9 +5633,8 @@ the wallet's own loop (`run_on_engine`):
 ## Usage awareness (`agents/inventory.rs`, `agents/forecast.rs`, `agents/usage_plan.rs`)
 
 Answers: **do the agents know what the user has, and use it the way they
-want?** The agents (the Chief above all) can read what there is to run on,
-forecast what work will cost, and follow the user's chosen usage mode. They
-never slow down for limits unless the user chose that.
+want?** The agents (the Chief above all) can read what there is to run on.
+They never slow down for limits.
 
 **The capacity inventory** (`inventory::read`; the `usage_overview` tool,
 `agents_usage_overview`, the phone's `agents.usagePlan`):
@@ -5785,32 +5768,11 @@ never slow down for limits unless the user chose that.
   agents on it, and their tokens are in each agent's usage.
 
 **Readings vs estimates.** The rule "only what the engines report, never
-estimated" is about *readings* and stands unchanged. A forecast is an
-estimate and is always said as one: every value carries `estimate: true`
-and how many runs it rests on; tool text heads it "ESTIMATE from this user's
-past runs (not a reading)"; the UI says "About 48k tokens a turn · estimate
-from 212 past runs". With too little history there is no forecast at all,
-never a default.
+estimated" is about *readings* and stands unchanged. A limit's pace is an
+estimate and is always said as one, from this Mac's own readings
+(`forecast::Sample`, `forecast::rate`); with too little history there is
+none, never a default.
 
-- **Tokens per run** (`forecast::per_run`) come from the per-day totals
-  already kept for every agent and routine (`AgentUsage::days`, 7 days), so
-  history from before this existed counts at once. At least `MIN_RUNS` (5)
-  runs, else none. A day on which an agent also ran "When…" model checks is
-  left out of its per-turn figure (that day's tokens mix both and can't be
-  split). An agent with too little history is estimated as an average turn on
-  its engine here (`forecast::pooled`), and says so. Low/high are the
-  lightest and heaviest day's averages.
-- **Share of a limit** is learned, because engines report windows in
-  percent, never tokens: each reading is kept as a `forecast::Sample` with
-  the account's running token count (`usage_plan::add_tokens`, from each
-  turn's reported usage). Within one instance of a window (same kind, same
-  reset) the first and last sample give points per token; instances pool
-  (`forecast::rate`). No rate until the reading has moved `MIN_RATE_DELTA`
-  (2) points with tokens in between. Use of the same plan elsewhere (the CLI,
-  the web) moves the percent without our tokens, so the rate errs high: a
-  forecast share is an upper-side estimate. This history starts with this
-  build: until it exists, forecasts give tokens and say the share "isn't known
-  yet".
 - **Pace** (`forecast::pace`, `AccountLine.pace`, the phone's `UsagePace`):
   when a window would reach 100% at the recent rate. From the same samples:
   this account's readings of *this instance* of the window (resets within 30
@@ -5826,23 +5788,9 @@ never a default.
   once in `packages/companion-protocol/src/usageSheet.ts`, shared by the desk
   ring and the phone sheet.
 
-**Modes** (`usage_plan::Mode`, `usage-plan.json`; Settings → Accounts & usage,
-or the Chief's `set_usage_mode`, which always asks on a card first):
+**Limits and routines** (`agents/saver.rs`):
 
-- **Normal** (default): no throttling. Before something big (a fan-out, a long
-  routine, a nightly pipeline) an agent says in one line what it will likely
-  use and which account it runs on, then goes ahead.
-- **Save my limits**: ask before heavy work (`usage_plan::ask_first`: a
-  forecast of a tenth of a window or more, or a fan-out with no forecast),
-  and send light work to agents on lighter models or engines. It also
-  **holds routines** (`agents/saver.rs`): a repeating routine that comes due
-  while every account its agent could run on is past 90% (`HOLD_PERCENT`) of
-  a 5-hour or weekly limit waits for the first of them to reset, then runs
-  once, late. Said once per hold: a line in the agent's chat and a run row
-  "Waiting for the refill" (`runs::Outcome::Held`, `usage_plan::first_hold`).
-  Run now still runs; "When…" routines aren't held; an account with no
-  reading is never held for.
-- **In any mode, an account out until a known reset is waited for, not
+- **An account out until a known reset is waited for, not
   tried** (persona review 2026-11-09, the Adversary): a routine due while
   every account the agent runs on is out until a reset the engine reported is
   held the same way, unless its agent would carry on with the other engine
@@ -5860,69 +5808,18 @@ or the Chief's `set_usage_mode`, which always asks on a card first):
   most every 3 minutes): the first time the account turns run on next is past
   90% of a limit, or its pace (an estimate) runs out at least an hour before
   the reset, one notification in the Chief's name (desk; the phone when away
-  from the desk) and a line in the Chief's chat, with "Switch to Save my
-  limits" outside Save. Recorded before it is said (`usage_plan::first_warning`,
-  30 minutes of reset slack): never repeated for that window. Not in "Use it
-  all before the refill".
+  from the desk) and a line in the Chief's chat. Recorded before it is said
+  (`usage_plan::first_warning`, 30 minutes of reset slack): never repeated
+  for that window.
 - **A model per routine** (`CheckIn::model`; the routine editor's "Runs on",
   `agents_schedule_model`; the Chief's `set_routine_model`): like its other
   routines (`Agent::routine_model`, the default), the agent's own (`same`),
   or one of its engine's. The turn finds it through its tickets
   (`runs::routine_model`), only when every routine in that turn agrees.
-- **Use it all before the refill**: the user's standing OK to spend capacity that
-  would otherwise expire. **Any account's** expiring room counts: the
-  account turns run on next first; with none spare there, the soonest spare
-  window on another account, and turns on that engine then start on it until
-  that window resets (`wallet::spend_first`, applied in `wallet::candidates`;
-  pinned agents stay on theirs; leaving the mode clears it). The phone changes
-  the mode, adds to the list and presses "Give agents something to do"
-  (`agents.usage.setMode`, `agents.spare.add`, `agents.spare.spendNow`,
-  audited). When a window on such an account is near its reset (within a fifth of its length, at most a day:
-  `five_hour` → last hour, `seven_day` → last day; Codex's own
-  `windowDurationMins`; a window we can't size is never spare) with at least
-  `SPARE_MIN_PERCENT` (25) points unused (and the account's other 5-hour or
-  weekly window has as much left and isn't used up: spending a 5-hour window
-  spends the week too; only accounts signed in, not out and not a second
-  sign-in count), work waits on the ideas for
-  leftover usage, and the Chief is free, the check-in tick (at most every 3 minutes)
-  wakes the Chief once per window instance (`usage_plan::should_nudge`,
-  `nudged`), with a quiet Note in its chat. The Chief hands items to agents,
-  marks them started (`finish_spare_work`), and may bring a routine forward
-  (`run_routine_now`, only in this mode; its next time doesn't move). It
-  changes no approval: anything that sends, spends, pushes or changes what
-  others see still waits for the user's Allow.
-
-**The spare-capacity list** ("Ideas for leftover usage" in the UI): users add in Settings; any agent adds with
-`add_spare_work` ("sometime", "when there's spare capacity"). At most 50
-items of 600 characters. A turn answering outside text (a "When…" routine's
-items) can't add to it, take items off it or run a routine; and what such a
-turn sends with `message_agent` (or answers back to whoever asked it)
-carries the taint, so it can't ask the Chief to do it instead. A wake
-already recorded for a window (`nudged`, on disk before the Chief is woken,
-so a restart doesn't wake it again) also covers a later reading that puts
-the same reset up to 30 minutes off.
-
-**Instructions, for every agent, old or new.** The behaviour lives in the
-app-owned system prompt (`prompts::usage_section`, built every turn by
-`runner::system_prompt_for`) with the user's current mode, so every agent,
-including ones created or imported by older builds, has it on its next turn,
-and nothing in its own `CLAUDE.md` is rewritten (the safest upgrade: there
-is no file text to migrate). The Chief also gets a line on `set_usage_mode`.
-It is kept short (it is on every turn) and changes only with the mode:
-nothing time-dependent goes in it, since a system prompt that changes every
-turn costs the engine's prompt cache on the whole conversation. Spare
-capacity reaches the Chief through the nudge, and the user through What's
-in flight.
-
-**UI.** Settings → Accounts & usage (⌘K "Usage and accounts…"):
-the mode, each account's reading or "No reading yet", tags ("Plus plan",
-"Next turns run here"), each engine's average turn (estimate), other
-compute, and the list. What's in flight ends with one muted line when a
-window on the next account is near its reset with capacity left ("Claude
-5-hour limit refills 3:00 PM · 62% left"). The phone's Settings shows the
-same and sets the mode and the list (`agents.usagePlan`, `agents.usage.setMode`,
-`agents.spare.add`, `agents.spare.spendNow`; additive: an older phone never asks, an
-older Mac doesn't list it in `welcome.methods`). Wording lives once in
+**UI.** Settings → Accounts & usage (⌘K "Usage and accounts…"): each
+account's reading or "No reading yet", tags ("Plus plan", "Next turns run
+here"), and other compute. The phone's Settings shows the same
+(`agents.usagePlan`). Wording lives once in
 `packages/companion-protocol/src/usage.ts`.
 
 **What can't be done honestly, and isn't:**
@@ -5933,23 +5830,21 @@ older Mac doesn't list it in `welcome.methods`). Wording lives once in
   account no turn has run on. Those accounts say "No reading yet".
 - OpenCode reports no limits, so it and the local models it can run appear
   under other compute, never as an account with a reading.
-- Choosing *accounts* by refill time is done only for "Use it all before
-  the refill" (`spend_first`, until that window resets); otherwise the wallet's
-  order is the user's, and failover keeps it. Agents choose between *engines*
+- Accounts are never chosen by refill time: the wallet's order is the
+  user's, and failover keeps it. Agents choose between *engines*
   (an agent on Codex vs one on Claude Code) by what resets sooner.
 - **"These may be the same account"** (`agents/lockstep.rs`,
   `AccountLine.maybe_same_as`): asked, never counted, when two accounts'
   weekly readings, paired within 15 minutes, share a reset to the second and
   a figure (within half a point) across 3+ pairs, moved at least a point, and
   one of them ran no turn of ours in that span. One line under the meter
-  (`sameNotes`, words in `sameAccount.ts`); totals, failover and spare
-  capacity still count both. The phone numbers accounts by engine when both
+  (`sameNotes`, words in `sameAccount.ts`); totals and failover still count
+  both. The phone numbers accounts by engine when both
   engines are listed ("Claude 2", "Codex 1": `placeLabel`).
 - "Route light work to cheaper models" is an instruction to the Chief
   (delegate to agents on lighter models); nothing reclassifies a turn
   automatically.
-- Not verified against live accounts: a real nudge firing near a real
-  reset, Codex's `planType` on a signed-in account, LM Studio's model list.
+- Not verified against live accounts: Codex's `planType` on a signed-in account, LM Studio's model list.
 
 ## A routines cap per agent (`agents/routine_cap.rs`)
 
@@ -6721,7 +6616,6 @@ are `agents/settings_tools.rs`. Tests: `agents/settings_chat_tests.rs`,
 | Independence, per agent or team | `propose_settings_change` `independence` (Careful/Steady/Bold/Unleashed, or the old names) | raising yes, lowering no |
 | An app already connected here, per agent ("let Outreach use Linear") | `propose_settings_change` `changes.connections {give, take}` | giving or widening to full yes; taking away or down to read no |
 | Fix stopped previews; Keep this Mac awake; Keep running when closed; Open at login; Your Chrome | `propose_settings_change` `fix_previews` / `keep_awake` / `keep_running` / `open_at_login` / `your_chrome`, admins only, on their own | on yes (open at login is a LaunchAgent); off no |
-| Usage mode | `set_usage_mode` (Chief) | Use it all, or Normal from Save, yes; Save, or Normal from Use it all, no |
 | When every account of an engine is out | `set_engine_fallback` (Chief) | carry on with the other engine yes; wait / ask first no |
 | Which account turns use now | `use_account` (Chief) | no on the user's own message alone; a standing card otherwise |
 | Account order, rename, add one | `manage_account` (Chief, the user's own message only) | no on their message alone, a card when another agent's request rode with it or the conversation read outside content; adding opens the engine's sign-in on the Mac (`agents-open-settings`), finished by the user there |
@@ -6763,8 +6657,7 @@ quick entry). Only what differs from now is put on the card.
 
 **What its turns run on** (`mcp::run_settings`): "Opus", "opus", "default"
 and "auto" are understood; anything the engine doesn't list is refused with
-the list. No card, because a model or effort changes cost, not reach; in
-"Save my limits" the Chief already asks before heavy work.
+the list. No card, because a model or effort changes cost, not reach.
 
 **UI.** Edit agent → "What it can reach" (lines with Team default / Its own /
 instructions, quick menus, "Use the team's", "Change in chat"; no

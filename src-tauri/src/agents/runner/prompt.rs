@@ -181,8 +181,6 @@ pub(in crate::agents) fn system_prompt_for(
             prompt.push_str("\n\n");
             prompt.push_str(&line);
         }
-        prompt.push_str("\n\n");
-        prompt.push_str(prompts::USAGE_CHIEF_LINE);
     }
     prompt
 }

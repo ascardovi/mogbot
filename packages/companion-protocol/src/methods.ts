@@ -731,12 +731,16 @@ export interface Methods {
    * The usage mode, chosen by the user on the phone: applies at once, as in
    * the desk's Settings (an agent asking for it gets a card instead).
    * Answers the inventory as `agents.usagePlan` does. Audited. Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.usage.setMode': { params: { mode: UsageMode }; result: UsageInventory };
   /**
    * Something for the list of ideas for leftover usage, added by "you" (at most 600
    * characters), optionally for one agent. Answers the inventory. Audited.
    * Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.spare.add': {
     params: { text: string; agentId?: string };
@@ -746,6 +750,8 @@ export interface Methods {
    * "Give agents something to do": the Chief starts the list of ideas for leftover usage
    * on a limit near its reset with room left, on any account (the one turns
    * run on next first). Answers the line to show. Audited. Newer Macs only.
+   * @deprecated Removed 17 Dec 2026: a Mac answers "Usage modes and the list of
+   * ideas for leftover usage are no longer available." (refused).
    */
   'agents.spare.spendNow': { params: Record<string, never>; result: { line: string } };
   /**

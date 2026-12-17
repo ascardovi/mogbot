@@ -101,7 +101,7 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   {
     id: 'accounts',
     title: 'Accounts & usage',
-    lead: 'The accounts your agents run on, and how they use their limits.',
+    lead: 'The accounts your agents run on, and what is left of their limits.',
     keywords: [
       'usage',
       'limits',
@@ -111,10 +111,7 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'plan',
       'refill',
       'reset',
-      'save my limits',
-      'use it all',
       'when every account is out',
-      'ideas for leftover usage',
     ],
   },
   {

@@ -1044,57 +1044,23 @@ async fn a_phone_reads_and_sets_how_independent_agents_are() {
             && detail == "independence: often"));
 }
 
-/// Persona review 2026-11-09 (the Maximizer): the phone changes the
-/// mode, adds to the list of ideas for leftover usage and starts it, audited.
+/// Usage modes and the list of ideas for leftover usage were removed (17
+/// Dec 2026): an older phone that still asks is refused in one line, and
+/// nothing changes.
 #[tokio::test]
-async fn a_phone_changes_the_usage_mode_and_the_spare_list_audited() {
+async fn usage_modes_answer_older_phones_after_their_removal() {
     use crate::companion::testkit::Stub;
-    let (c, stub) = Stub::companion();
+    let (c, _stub) = Stub::companion();
     let me = caller("dev_a");
-    let call = |m: &'static str, params: Value| dispatch(&c, &me, m, params);
-    assert!(call("agents.usage.setMode", json!({ "mode": "turbo" }))
-        .await
-        .is_err());
-    assert!(call("agents.spare.add", json!({ "text": "  " }))
-        .await
-        .is_err());
-    assert!(call("agents.spare.add", json!({ "text": "x".repeat(601) }))
-        .await
-        .is_err());
-    assert!(stub.usage_changes.lock().unwrap().is_empty());
-    let inv = call("agents.usage.setMode", json!({ "mode": "use_it_all" }))
-        .await
-        .unwrap();
-    assert!(inv.get("accounts").is_some(), "answers the inventory");
-    call(
-        "agents.spare.add",
-        json!({ "text": "Tidy the docs", "agentId": "a1" }),
-    )
-    .await
-    .unwrap();
-    let said = call("agents.spare.spendNow", json!({})).await.unwrap();
-    assert!(said["line"]
-        .as_str()
-        .unwrap()
-        .contains("ideas for leftover usage"));
-    assert_eq!(
-        *stub.usage_changes.lock().unwrap(),
-        vec!["mode use_it_all", "add Tidy the docs for a1", "spend"]
-    );
-    for m in [
-        "agents.usage.setMode",
-        "agents.spare.add",
-        "agents.spare.spendNow",
+    for (m, params) in [
+        ("agents.usage.setMode", json!({ "mode": "use_it_all" })),
+        ("agents.spare.add", json!({ "text": "Tidy the docs" })),
+        ("agents.spare.spendNow", json!({})),
     ] {
+        let err = dispatch(&c, &me, m, params).await.unwrap_err();
+        assert!(format!("{err:?}").contains("no longer available"), "{m}");
         assert!(!READ_ONLY_METHODS.contains(&m), "{m}");
     }
-    let audited = stub.audited();
-    assert!(audited
-        .iter()
-        .any(|(_, m, d, ok)| m == "agents.usage.setMode" && *ok && d == "usage mode: use_it_all"));
-    assert!(audited
-        .iter()
-        .any(|(_, m, _, ok)| m == "agents.spare.spendNow" && *ok));
 }
 
 #[tokio::test]

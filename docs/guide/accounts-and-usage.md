@@ -23,8 +23,8 @@ Click it for the full view, also in **Settings → Accounts & usage**.
 - An account nobody has used for a while lets its sign-in lapse. The app asks Claude Code to renew
   it (no agent turn runs and nothing is spent), at most every 15 minutes, so the account keeps
   being read; if it can't be renewed, the row says so and keeps its "as of" time.
-- Each account has its own page with its limits (for example 5-hour and weekly), when each
-  refills, which agents used it this week, and **Where it went**.
+- Each account has its own page with its limits (for example 5-hour and weekly) and when each
+  refills.
 - On a Claude plan, costs are shown in tokens. A dollar figure only appears for an API-key login,
   and it's labelled as API prices.
 - OpenCode doesn't report plan limits, so no limits are shown for it, only tokens.
@@ -110,15 +110,9 @@ is out: **Ask first** (the default: a card asks whether to carry on with the oth
 
 ## How agents use your limits
 
-Pick a mode in **Settings → Accounts & usage**, or ask the Chief (it confirms on a card):
-
-- **Normal** (the default). Before something big, an agent says in one line roughly what it will
-  use and which account, then goes ahead.
-- **Save my limits.** Agents ask before heavy work and send light work to lighter models. Routines
-  that come due while every account they could use is over 90% wait for the refill, then run once.
-- **Use it all before the refill.** Room that's about to expire gets used. When an account is near
-  its refill with a good share left, the Chief hands out work from your **Ideas for leftover
-  usage** list. Approvals still apply: nothing sends, spends or pushes without the usual card.
+Agents never slow down for limits. Before something big, an agent says in one line roughly what it
+will use and which account, then goes ahead. When an account runs out, work moves to the next one
+in your order.
 
 You also get one warning per limit window when the account in use passes 90%.
 

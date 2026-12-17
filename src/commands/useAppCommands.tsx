@@ -569,21 +569,7 @@ export function useAppCommands({
         title: 'Usage and accounts…',
         icon: <SettingsIcon size={14} />,
         category: 'settings',
-        keywords: [
-          'usage',
-          'limits',
-          'reset',
-          'forecast',
-          'save my limits',
-          'use it all',
-          'spare capacity',
-          'backlog',
-          'opencode',
-          'ollama',
-          'accounts',
-          'where did my usage go',
-          'stacking',
-        ],
+        keywords: ['usage', 'limits', 'reset', 'opencode', 'ollama', 'accounts', 'stacking'],
         // The Usage view when Agents shows it; else Settings → Accounts & usage.
         run: () => {
           if (requestSwitcher('open')) return;

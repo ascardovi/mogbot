@@ -5,8 +5,7 @@
 
 use super::*;
 use crate::agents::crossover::Mode as Fallback;
-use crate::agents::usage_plan::Mode;
-use crate::agents::usage_tools::{fallback_lowers, mode_lowers};
+use crate::agents::usage_tools::fallback_lowers;
 
 fn agent(id: &str, name: &str, main: bool) -> store::Agent {
     let mut a: store::Agent = serde_json::from_value(json!({
@@ -111,12 +110,6 @@ fn freeing_space_says_how_much_and_who_was_skipped() {
 
 #[test]
 fn holding_back_usage_is_a_line_and_spending_more_is_a_card() {
-    assert!(mode_lowers(Mode::Normal, Mode::Save));
-    assert!(mode_lowers(Mode::UseItAll, Mode::Save));
-    assert!(mode_lowers(Mode::UseItAll, Mode::Normal));
-    assert!(!mode_lowers(Mode::Save, Mode::Normal));
-    assert!(!mode_lowers(Mode::Normal, Mode::UseItAll));
-    assert!(!mode_lowers(Mode::Save, Mode::Save));
     // Carrying on with the other engine spends more; waiting or asking doesn't.
     assert!(!fallback_lowers(Fallback::Ask, Fallback::Carry));
     assert!(fallback_lowers(Fallback::Carry, Fallback::Wait));

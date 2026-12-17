@@ -253,7 +253,7 @@ makes two of `result-many`'s ten fail (404) and hang.
 - `agents.watch.options|create|update|checkNow` ("When…" routines),
   `agents.conversations|conversationNew|conversationSelect|conversationRename|conversationRewind|conversationFork|conversationRoutine`,
   `agents.page|pageVersion|pagePin`, `agents.skills|skillEdit|skillRemove`,
-  usage (`agents.quota|accounts|accounts.use|accounts.reorder|usagePlan|usage.setMode|spare.add|spare.spendNow`),
+  usage (`agents.quota|accounts|accounts.use|accounts.reorder|usagePlan`; `usage.setMode|spare.add|spare.spendNow` refused since 17 Dec 2026),
   `agents.quietHours|setQuietHours|morningBrief|setMorningBrief`; the full list is
   `router::METHODS`
 - `projects.list`, `sessions.read|send|key|start`, `preview.screenshot`
@@ -651,14 +651,13 @@ request, the diff and the photo viewer push over them. At
   engine in the order turns try them (keycap numbered within its engine, the
   heading names it; name, plan, room, pill, refill chip). An account opens its own screen, the desk's account page: its place
   and state, **Use for new work** and the ↑/↓ for its place (where the Mac
-  takes `agents.accounts.use|reorder`), then **Limits | Tokens**: each limit a
+  takes `agents.accounts.use|reorder`), then **Limits**: each limit a
   card (countdown chip, big "% left", the pace-marked bar, the Mac's run-out
-  estimate between now and the refill, said as one, the pace sentence), or
-  who used it this week with their keys and share; then "Where it went".
-  On a Mac that serves `agents.usage.setMode`, the Usage screen also has
-  "How agents use your limits" (Normal, Save my limits, Use it all before
-  the refill) and "Ideas for leftover usage" (Add, and "Give agents
-  something to do"; `components/usagePlanControls.tsx`). A Mac with no accounts list falls back to the per-account sheet
+  estimate between now and the refill, said as one, the pace sentence).
+  (Usage modes, the list of ideas for leftover usage, who used it this week
+  and "Where it went" were removed on 17 Dec 2026; a Mac refuses
+  `agents.usage.setMode|spare.add|spare.spendNow` as no longer available.)
+  A Mac with no accounts list falls back to the per-account sheet
   (`usageSheet`, shared with the desk's popover). ↻ reads it all again.
   Adding and signing in to accounts stay on the Mac.
 - **One at a time** (`app/one-at-a-time.tsx`, `lib/catchUp.ts`), from

@@ -1995,8 +1995,6 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     if changed {
         let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
     }
-    // "Use it all before the refill": capacity about to expire wakes the Chief.
-    super::usage_tools::maybe_nudge(app);
     // Sign-ins looked at again, and one warning per window when nearly out.
     super::saver::tick(app);
     // The morning brief: prepared ahead, posted at the user's time (`brief`).

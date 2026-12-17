@@ -489,7 +489,6 @@ export const baseCommands: CommandMap = {
     routines: [],
     now: 0,
   },
-  agents_set_usage_mode: null,
   // When every account of an engine is out (`agents::crossover::View`):
   // never chosen (ask first), nobody carrying on elsewhere.
   agents_crossover: { claude: 'ask', codex: 'ask', away: [] },
@@ -532,8 +531,6 @@ export const baseCommands: CommandMap = {
   agents_admin_activity: [],
   agents_recently_deleted: [],
   agents_restore: null,
-  agents_spare_add: { id: 'h1', text: 'x', addedBy: 'you', addedAt: 0, state: 'waiting' },
-  agents_spare_remove: null,
   agents_focus: null,
   agents_phone_signin_status: null,
   agents_phone_signin_stop: null,

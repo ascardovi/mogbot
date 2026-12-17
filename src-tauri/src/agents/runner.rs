@@ -135,7 +135,7 @@ pub const EVENT_CONVERSATIONS: &str = "agents://conversations";
 pub const EVENT_DRAFT: &str = "agents://draft";
 /// An engine reported how much of the plan is left (`super::quota`).
 pub const EVENT_QUOTA: &str = "agents://quota";
-/// The usage mode or the list of ideas for leftover usage changed (`agents::usage_plan`).
+/// Accounts or their usage changed: the Usage page reads again.
 pub const EVENT_USAGE_PLAN: &str = "agents://usage-plan";
 
 /// How often a growing draft is sent to the UI: smooth to the eye, and a

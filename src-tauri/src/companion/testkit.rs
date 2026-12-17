@@ -543,7 +543,6 @@ pub struct Stub {
     /// `agents.accounts.use` / `.reorder` calls: (engine, ids in order).
     pub account_orders: Mutex<Vec<(String, Vec<String>)>>,
     /// Usage changes from the phone: "mode save", "add <text>", "spend".
-    pub usage_changes: Mutex<Vec<String>>,
     /// Agents started fresh, by id.
     pub fresh: Mutex<Vec<String>>,
     /// The agent's conversations: (id, title), the first first; and the current one.
@@ -730,7 +729,6 @@ impl Stub {
             import_choices: Mutex::new(Vec::new()),
             admins: Mutex::new(Vec::new()),
             account_orders: Mutex::new(Vec::new()),
-            usage_changes: Mutex::new(Vec::new()),
             fresh: Mutex::new(Vec::new()),
             rewinds: Mutex::new(Vec::new()),
             forks: Mutex::new(Vec::new()),
@@ -2056,45 +2054,14 @@ impl Backend for Stub {
         }))
     }
 
-    async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError> {
-        self.usage_changes
-            .lock()
-            .unwrap()
-            .push(format!("mode {mode}"));
-        self.usage_plan().await
-    }
-
-    async fn spare_add(&self, text: &str, agent_id: Option<&str>) -> Result<Value, CommandError> {
-        self.usage_changes.lock().unwrap().push(match agent_id {
-            Some(a) => format!("add {text} for {a}"),
-            None => format!("add {text}"),
-        });
-        self.usage_plan().await
-    }
-
-    async fn spare_spend_now(&self) -> Result<Value, CommandError> {
-        self.usage_changes.lock().unwrap().push("spend".into());
-        Ok(
-            json!({ "line": "Chief of Staff is starting your ideas for leftover usage (2 waiting)." }),
-        )
-    }
-
     async fn usage_plan(&self) -> Result<Value, CommandError> {
         use crate::agents::engine::Engine;
-        use crate::agents::forecast::PerRun;
         use crate::agents::inventory::*;
         use crate::agents::quota::QuotaWindow;
-        use crate::agents::usage_plan::{ItemState, Mode, Spare, SpareItem};
-        // Every optional field set: a reading with a plan, an account out,
-        // other compute running and not, a spare window, an estimate.
-        let per = PerRun {
-            estimate: true,
-            tokens: 41_000,
-            low: 12_000,
-            high: 90_000,
-            runs: 37,
-            days: 5,
-        };
+        use crate::agents::usage_plan::Mode;
+        // A reading with a plan, an account out, other compute running and
+        // not. Modes, the list, forecasts and "Where it went" were removed
+        // (17 Dec 2026): their fields are sent empty for older phones.
         let window = QuotaWindow {
             kind: "five_hour".into(),
             used_percent: Some(38.0),
@@ -2133,29 +2100,8 @@ impl Backend for Stub {
                 same_as: None,
                 maybe_same_as: None,
                 org_name: Some("Example".into()),
-                spent: vec![crate::agents::usage_story::ChangeRun {
-                    agent_id: "a1".into(),
-                    name: "Riley".into(),
-                    routine: None,
-                    turns: 4,
-                    tokens: 182_000,
-                }],
-                changes: vec![crate::agents::usage_story::UsageChange {
-                    kind: "five_hour".into(),
-                    window_minutes: None,
-                    from: 20.0,
-                    to: 38.0,
-                    since: 1_762_280_000_000,
-                    until: 1_762_290_000_000,
-                    runs: vec![crate::agents::usage_story::ChangeRun {
-                        agent_id: "a1".into(),
-                        name: "Riley".into(),
-                        routine: Some("Morning brief".into()),
-                        turns: 2,
-                        tokens: 90_000,
-                    }],
-                    nothing_here: false,
-                }],
+                spent: Vec::new(),
+                changes: Vec::new(),
             },
             AccountLine {
                 engine: Engine::Claude,
@@ -2225,8 +2171,8 @@ impl Backend for Stub {
         // set (a soonest reset, who is back first, a run-out estimate).
         let totals = crate::agents::compute::totals(&accounts, 1_762_295_000_000);
         let inv = Inventory {
-            mode: Mode::UseItAll,
-            mode_set_at: Some(1_762_200_000_000),
+            mode: Mode::Normal,
+            mode_set_at: None,
             engines: vec![EngineLine {
                 id: Engine::Claude,
                 label: "Claude Code",
@@ -2235,7 +2181,7 @@ impl Backend for Stub {
                 agents: 3,
                 next_account: Some("This Mac".into()),
                 all_out: false,
-                per_turn: Some(per.clone()),
+                per_turn: None,
             }],
             accounts,
             local: vec![
@@ -2252,40 +2198,22 @@ impl Backend for Stub {
                     agents: None,
                 },
             ],
-            spare: vec![Spare {
-                engine: Engine::Claude,
-                account_id: "default".into(),
-                account_name: "This Mac".into(),
-                next: true,
-                kind: "five_hour".into(),
-                window_minutes: Some(300),
-                used_percent: 38.0,
-                resets_at: 1_762_300_000_000,
-                observed_at: 1_762_290_000_000,
-            }],
-            backlog: vec![SpareItem {
-                id: "s1".into(),
-                text: "Read the three papers in Downloads and summarise them".into(),
-                agent_id: Some(AGENT.into()),
-                added_by: "you".into(),
-                added_at: 1_762_100_000_000,
-                state: ItemState::Started,
-                started_at: Some(1_762_295_000_000),
-            }],
+            spare: Vec::new(),
+            backlog: Vec::new(),
             agents: vec![AgentLine {
                 id: AGENT.into(),
                 name: "Finance".into(),
                 engine: Engine::Claude,
                 model: Some("sonnet".into()),
                 is_main: false,
-                per_turn: Some(per.clone()),
+                per_turn: None,
             }],
             routines: vec![RoutineLine {
                 agent_id: AGENT.into(),
                 id: "r1".into(),
                 what: "Morning brief".into(),
                 when: false,
-                per_run: Some(per),
+                per_run: None,
             }],
             totals,
             sign_in_changes: vec![crate::agents::sign_in_change::SignInChange {

@@ -795,14 +795,6 @@ pub trait Backend: Send + Sync + 'static {
     async fn account_reorder(&self, engine: &str, ids: Vec<String>) -> Result<Value, CommandError>;
     /// `agents_usage_overview`: the capacity inventory, read-only.
     async fn usage_plan(&self) -> Result<Value, CommandError>;
-    /// `agents_set_usage_mode`: the user chose a usage mode (no card: their
-    /// own choice, as in Settings). Answers the inventory.
-    async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError>;
-    /// `agents_spare_add`: something for the list of ideas for leftover usage, by "you".
-    /// Answers the inventory.
-    async fn spare_add(&self, text: &str, agent_id: Option<&str>) -> Result<Value, CommandError>;
-    /// `agents_spare_spend_now`: "Give agents something to do". Answers `{ line }`.
-    async fn spare_spend_now(&self) -> Result<Value, CommandError>;
     /// `agents_quiet_hours`: the team's quiet hours, `{ window }` (null when off).
     async fn quiet_hours(&self) -> Result<Value, CommandError>;
     /// `agents_set_quiet_hours`: set them, or `None` for off. They only
@@ -2169,9 +2161,9 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             preview(field("engine")),
             preview(field("id"))
         ),
-        "agents.usage.setMode" => format!("usage mode: {}", preview(field("mode"))),
-        "agents.spare.add" => format!("ideas for leftover usage: add {}", preview(field("text"))),
-        "agents.spare.spendNow" => "ideas for leftover usage: start now".to_string(),
+        "agents.usage.setMode" | "agents.spare.add" | "agents.spare.spendNow" => {
+            "usage modes: no longer available".to_string()
+        }
         "agents.accounts.reorder" => format!(
             "{} accounts in order: {}",
             preview(field("engine")),
@@ -2745,34 +2737,14 @@ async fn run(
             Ok(b.account_reorder(engine, ids).await?)
         }
         "agents.usagePlan" => Ok(b.usage_plan().await?),
-        "agents.usage.setMode" => {
-            let mode = params.get("mode").and_then(Value::as_str).unwrap_or("");
-            if !matches!(mode, "normal" | "save" | "use_it_all") {
-                return Err(bad_params(
-                    "The usage mode is normal, save (Save my limits) or use_it_all (Use it all before the refill).",
-                ));
-            }
-            Ok(b.usage_set_mode(mode).await?)
+        // Usage modes and the list of ideas for leftover usage were removed
+        // (17 Dec 2026). Older phones still ask: each says why in one line.
+        "agents.usage.setMode" | "agents.spare.add" | "agents.spare.spendNow" => {
+            Err(WireError::protocol(
+                ProtocolCode::Refused,
+                "Usage modes and the list of ideas for leftover usage are no longer available.",
+            ))
         }
-        "agents.spare.add" => {
-            let text = params
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let agent = params
-                .get("agentId")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            if text.is_empty() || text.chars().count() > 600 || agent.is_some_and(|a| a.len() > 64)
-            {
-                return Err(bad_params(
-                    "Adding to the list of ideas for leftover usage takes the text (at most 600 characters) and optionally an agentId.",
-                ));
-            }
-            Ok(b.spare_add(text, agent).await?)
-        }
-        "agents.spare.spendNow" => Ok(b.spare_spend_now().await?),
         "agents.quietHours" => Ok(b.quiet_hours().await?),
         "agents.setQuietHours" => {
             let window = match params.get("window") {

@@ -997,12 +997,12 @@ fn a_settings_call_that_only_asked_says_it_asked() {
     );
     assert_eq!(
         said(
-            "set_usage_mode",
+            "set_engine_fallback",
             Outcome::Failed,
             "The user said no. Don't change it."
         ),
         (
-            "Asked to change how your limits are used — you said no".into(),
+            "Asked to change what happens when an engine runs out — you said no".into(),
             Some(StepOutcome::Declined)
         )
     );
