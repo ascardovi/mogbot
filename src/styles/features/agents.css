@@ -587,7 +587,7 @@
 }
 
 /* On the rail it sits on the badge's top-right corner, ringed in the panel's
-   colour so it reads apart from the cap and any light spilling round it. */
+   colour so it reads apart from the cap. */
 .workspace-sidebar.is-hidden .agents-list__status .agent-unread-dot {
   box-shadow: 0 0 0 var(--border-width-emphasis) var(--surface-panel);
 }

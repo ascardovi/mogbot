@@ -897,9 +897,9 @@ which the theme test holds to `agent-keys.json`.
 
 States come from `agentKeyState` (lib/agents.ts, the desk's) and look as
 on the desk and the site (`keyPose`, `keyPaint` in lib/agentKey.ts): Needs
-your OK, the loudest, sits proud with an amber-gold legend, an amber light in
-its face and an amber spill under it, pulsing; Working is pressed and
-warm-lit, its light breathing and spilling under it in its own colour; Live
+your OK, the loudest, sits proud with an amber-gold legend and an amber light
+in its face, the legend pulsing; Working is pressed and warm-lit, the light in
+its face breathing; nothing glows under or round a key, only its face; Live
 (you drive it at the desk) is lit and still; Paused (a usage limit) keeps its
 cap, drained of colour, faded and sunk; a new agent is an empty socket that
 fades in. A lit face deepens in its own hue (`KEY_LIT_MIX`). A row's key goes

@@ -794,7 +794,7 @@ const AgentRow = memo(function AgentRow({
               <AgentMark agent={unread ? agent : { ...agent, unread: 0 }} />
             </span>
           </span>
-          {/* The rail's amber dot: this one needs you (the key alone said it with a glow). */}
+          {/* The rail's amber dot: this one needs you (the key alone, raised and amber, is too small to say it on the rail). */}
           {needsYou(agent) && <span className="agents-list__rail-needs" aria-hidden="true" />}
         </button>
       </ContextMenuTrigger>

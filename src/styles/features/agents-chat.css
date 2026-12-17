@@ -111,10 +111,9 @@
   grid-column: 1 / 3;
   justify-self: start;
   gap: var(--spacing-md);
-  /* The title clips (its chips give way), and the key's depth, ambient
-     shadow and its waiting/working glow spill past its face: room on every
-     side but the trailing one (the amber spill reaches ~15px past a 24px key),
-     given straight back, so nothing is cut flat. */
+  /* The title clips (its chips give way), and the key's depth, its ambient
+     shadow and a lit legend's glow reach past its face: room on every side
+     but the trailing one, given straight back, so nothing is cut flat. */
   padding-block: var(--spacing-lg);
   margin-block: calc(var(--spacing-lg) * -1);
   padding-inline-start: var(--spacing-lg);
