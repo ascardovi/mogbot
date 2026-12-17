@@ -55,7 +55,7 @@ pub(super) fn reset_after_panic(agent_id: &str, progressed: bool) -> PanicReset 
     } else {
         runtime.queue.drain(..).collect()
     };
-    let restart = keep && !runtime.driven;
+    let restart = keep;
     runtime.running = restart;
     PanicReset {
         owed: std::mem::take(&mut runtime.owed),
@@ -81,7 +81,7 @@ pub(super) fn after_panic(app: &AppHandle, agent_id: &str, reset: PanicReset) {
         let empty = VecDeque::new();
         let queue = runtimes.get(agent_id).map_or(&empty, |r| &r.queue);
         save_inbox(agent_id, queue);
-        runtimes.get(agent_id).is_some_and(|r| r.driven)
+        false
     };
     set_status(app, agent_id, Status::idle());
     // Working out the pick-up reads files; should that panic too, the turn
@@ -142,7 +142,7 @@ pub(super) fn plan_after_panic(
 pub(super) fn claim_idle_worker(agent_id: &str) -> bool {
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     runtimes.get_mut(agent_id).is_some_and(|r| {
-        let idle_with_work = !r.running && !r.driven && !r.queue.is_empty();
+        let idle_with_work = !r.running && !r.queue.is_empty();
         if idle_with_work {
             r.running = true;
         }

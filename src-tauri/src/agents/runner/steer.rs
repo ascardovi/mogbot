@@ -60,7 +60,7 @@ pub(super) fn open(agent_id: &str) -> Option<tokio::sync::mpsc::UnboundedReceive
 /// A turn the user's next message can go into: it answers them, in their
 /// own chat, with no outside text in it.
 fn takes_mid_turn(runtime: &Runtime) -> bool {
-    runtime.running && !runtime.driven && runtime.user_asked && !runtime.outside
+    runtime.running && runtime.user_asked && !runtime.outside
 }
 
 /// Called by `push` under the runtime lock, before it queues `inbound`:

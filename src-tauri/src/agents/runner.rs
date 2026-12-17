@@ -28,7 +28,7 @@
 //! - `turn`: one turn on one account, its stream turned into chat and timeline
 //! - `record`: recording and announcing what the user sees
 //! - `after_turn`: bookkeeping between and after turns
-//! - `control`: take over, stop, start fresh, interrupt
+//! - `control`: stop, start fresh, interrupt
 //! - `mark`, `recovery`, `recap`, `panic`: a turn on disk, and picking
 //!   up after a restart, a lost conversation or a panic
 //! - `session_env`: the inherited Claude Code session variables, stripped
@@ -64,7 +64,7 @@ use super::{
     err_io, err_other, expiry, exposure, failure, full_send, independence, is_disk_full,
     level_hint, local_links, mcp, narration, opencode, page, policy, preview_test, project, quiet,
     quota, reach, results, rewind, rewind_code, runs, schedule, secrets, share_text, skills_learn,
-    starters, survive, takeover, task, tidy, transcript, turn_end, usage, usage_plan, wallet, work,
+    starters, survive, task, tidy, transcript, turn_end, usage, usage_plan, wallet, work,
     workplace, DISK_FULL_LINE,
 };
 

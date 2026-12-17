@@ -1,6 +1,6 @@
 /**
  * What you can do to an agent, actions only: Edit, What it does on its own, Schedule, Files;
- * Pin, Mark as unread, Mute, Hide; Take over, Start fresh; then Delete, last. One
+ * Pin, Mark as unread, Mute, Hide; Start fresh; then Delete, last. One
  * list, rendered as a row's right-click menu or as the conversation header's
  * … menu, so the two never drift apart.
  *
@@ -21,13 +21,12 @@ import {
   PinIcon,
   PlusIcon,
   ShieldCheckIcon,
-  TerminalIcon,
   TrashIcon,
   HistoryIcon,
 } from '@/components/icons';
 import { ContextMenuItem, ContextMenuSeparator } from '../primitives/ContextMenu';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
-import { canTakeOver, contextPercent, type Agent } from '../../lib/agents';
+import { contextPercent, type Agent } from '../../lib/agents';
 import { ON_ITS_OWN_MENU } from '../../lib/agentOnItsOwn';
 
 export interface AgentActions {
@@ -41,10 +40,6 @@ export interface AgentActions {
   onDelete: (agent: Agent) => void;
   /** A new conversation, memory kept (asks first). */
   onStartFresh: (agent: Agent) => void;
-  /** Step into its session in a terminal (asks first while it works). Only in Agents mode. */
-  onTakeOver?: (agent: Agent) => void;
-  /** End the terminal and give the session back. */
-  onHandBack?: (agent: Agent) => void;
   /** "What can it do on its own?": its level and every standing rule. */
   onOnItsOwn?: (agent: Agent) => void;
   /** "What it was told": the briefing its newest turn was given, read-only. Desk only. */
@@ -73,8 +68,6 @@ export function AgentActionItems({
   onEdit,
   onDelete,
   onStartFresh,
-  onTakeOver,
-  onHandBack,
   onOnItsOwn,
   onWhatItWasTold,
   onSchedule,
@@ -140,7 +133,6 @@ export function AgentActionItems({
       run: () => onToggleHidden(agent),
     },
     ...withDivider([
-      ...takeoverItems(agent, onTakeOver, onHandBack),
       ...(onGoBack
         ? [{ label: GO_BACK_MENU, icon: <HistoryIcon size={12} />, run: onGoBack }]
         : []),
@@ -200,21 +192,6 @@ export function AgentActionItems({
 /** A group, set off by a divider above its first item (none when it's empty). */
 function withDivider(group: Item[]): Item[] {
   return group.map((item, i) => (i === 0 ? { ...item, divider: true } : item));
-}
-
-/** Take over, or Hand back while you're driving; nothing before its first conversation. */
-export function takeoverItems(
-  agent: Agent,
-  onTakeOver: ((agent: Agent) => void) | undefined,
-  onHandBack: ((agent: Agent) => void) | undefined
-): Item[] {
-  if (agent.takeover) {
-    return onHandBack
-      ? [{ label: 'Hand back', icon: <TerminalIcon size={12} />, run: () => onHandBack(agent) }]
-      : [];
-  }
-  if (!onTakeOver || !canTakeOver(agent)) return [];
-  return [{ label: 'Take over', icon: <TerminalIcon size={12} />, run: () => onTakeOver(agent) }];
 }
 
 function freshLabel(agent: Agent): string {

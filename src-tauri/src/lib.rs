@@ -802,8 +802,6 @@ pub fn run() {
             commands::agents::agents_conversation_code_offer,
             commands::agents::agents_conversation_fork,
             commands::agents::agents_conversation_routine,
-            commands::agents::agents_take_over,
-            commands::agents::agents_hand_back,
             commands::agents::agents_import_prompt,
             commands::agents::agents_import_talk,
             commands::agents::agents_import_talk_stop,

@@ -325,7 +325,11 @@ export interface Agent {
   away?: CrossoverAway;
   /** How full its conversation is, as its engine reported it; omitted when it doesn't say. */
   context?: ContextFill;
-  /** You're driving its session in a terminal on the Mac; omitted otherwise. */
+  /**
+   * You're driving its session in a terminal on the Mac; omitted otherwise.
+   * @deprecated Take over was removed from the Mac (17 Dec 2026); only an
+   * older Mac sends it, so a phone keeps showing it.
+   */
   takeover?: AgentTakeover;
   /**
    * The conversation its session (and a turn in progress) belongs to
@@ -1582,7 +1586,10 @@ export interface AgentMessage {
   revises?: ResultRef;
   /** On a user message: the message it replies to, filled by the Mac from its own log. */
   replyTo?: ReplyRef;
-  /** On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure. */
+  /**
+   * On a `note` (an `error` from older Macs): a take-over's terminal closed by itself; not a turn's failure.
+   * @deprecated Take over was removed; kept for lines already in a chat's history.
+   */
   takeover?: boolean;
   /**
    * Said in a room, not the agent's own chat: the room's id. A line only the

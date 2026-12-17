@@ -193,7 +193,6 @@ pub mod store;
 pub mod stream;
 pub mod survive;
 pub mod tab_accounts;
-pub mod takeover;
 pub mod task;
 pub mod tasks;
 pub mod team_reach;
@@ -546,3 +545,44 @@ mod team_record_tests;
 
 #[cfg(test)]
 mod unleashed_cards_tests;
+
+/// Delete an agent, for the editor and the Chief's `delete_agent` alike:
+/// its turn is stopped first (its queue cleared), so nothing can start a
+/// turn for it on the way out.
+pub async fn delete_agent(
+    app: &tauri::AppHandle,
+    agent_id: &str,
+) -> Result<store::Agent, crate::errors::CommandError> {
+    // Refused before anything is stopped.
+    if store::get(agent_id).is_ok_and(|a| a.is_main) {
+        return Err(crate::errors::CommandError::expected(
+            "The Chief of Staff can't be deleted.",
+        ));
+    }
+    // Closes its queue too: nothing sent to it while the delete waits below
+    // starts a turn (whoever sent it is told it won't be done).
+    runner::stop_for_delete(app, agent_id);
+    // What its dying turn records lands before its folder goes (and a line
+    // recorded after that is refused: `store::append_message`).
+    runner::wait_until_idle(agent_id, std::time::Duration::from_secs(3)).await;
+    // The registry, the Keychain and its folder: off the async workers.
+    let id = agent_id.to_string();
+    let deleted = tokio::task::spawn_blocking(move || store::delete(&id))
+        .await
+        .map_err(err_other)
+        .and_then(|r| r);
+    let removed = match deleted {
+        Ok(removed) => removed,
+        Err(e) => {
+            runner::undelete(agent_id);
+            return Err(e);
+        }
+    };
+    runner::forget(agent_id);
+    // Its windows in the agents' browser close with it.
+    let id = agent_id.to_string();
+    let _ =
+        tokio::task::spawn_blocking(move || crate::agent_browser::tools::close_agent(&id)).await;
+    wallet::forget_agent(agent_id);
+    Ok(removed)
+}

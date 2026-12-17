@@ -749,11 +749,6 @@ pub fn phone_overview(mut overview: Value) -> Value {
                 if let Some(status) = fields.get_mut("status").and_then(Value::as_object_mut) {
                     status.remove("work");
                 }
-                // The phone shows that it's driven; the Mac's terminal id is
-                // nothing it can use, so it never leaves the Mac.
-                if let Some(t) = fields.get_mut("takeover").and_then(Value::as_object_mut) {
-                    t.remove("ptySession");
-                }
                 // Other conversations' engine sessions stay on the Mac too.
                 if let Some(c) = fields
                     .get_mut("conversations")
@@ -863,20 +858,6 @@ pub fn for_app(event: Event, shows: Shows) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_phone_sees_a_take_over_but_not_its_terminal() {
-        let overview = serde_json::json!({ "agents": [{
-            "id": "a1",
-            "status": { "state": "idle" },
-            "takeover": { "since": 5, "ptySession": "takeover-1", "cli": "claude-code", "project": "/p" }
-        }]});
-        let shown = phone_overview(overview);
-        assert_eq!(
-            shown["agents"][0]["takeover"],
-            serde_json::json!({ "since": 5, "cli": "claude-code", "project": "/p" })
-        );
-    }
 
     #[test]
     fn an_app_without_rooms_gets_no_room_events_or_room_only_lines() {

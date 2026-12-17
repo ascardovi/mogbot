@@ -63,8 +63,8 @@ pub fn prepare_recovery() {
     }
     let mut found = HashMap::new();
     for agent in store::list().unwrap_or_default() {
-        let marked = mark_path(&agent.id).is_some_and(|p| p.exists())
-            || super::takeover::left_over(&agent.id);
+        let marked =
+            mark_path(&agent.id).is_some_and(|p| p.exists()) || takeover_left_over(&agent.id);
         let mut queued = take_inbox(&agent.id);
         for message in queued.iter_mut().filter(|m| m.id.is_empty()) {
             message.id = store::new_id();
@@ -262,8 +262,7 @@ pub(super) fn kick(app: &AppHandle, agent_id: &str) {
     let start = {
         let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
         runtimes.get_mut(agent_id).is_some_and(|r| {
-            // Nobody driving it by hand either (`takeover`).
-            let idle_with_work = !r.running && !r.driven && !r.queue.is_empty();
+            let idle_with_work = !r.running && !r.queue.is_empty();
             if idle_with_work {
                 r.running = true;
             }
@@ -277,15 +276,58 @@ pub(super) fn kick(app: &AppHandle, agent_id: &str) {
     }
 }
 
+/// The mark an older build's take-over (driving an agent's session in a
+/// terminal; removed 17 Dec 2026) left in the agent's home if it was never
+/// handed back. Only that marker is read and removed: nothing else of the
+/// agent's is touched, and no agent stays claimed.
+fn takeover_mark(agent_id: &str) -> Option<std::path::PathBuf> {
+    store::agent_home(agent_id)
+        .ok()
+        .map(|h| h.join("takeover.json"))
+}
+
+pub(super) fn takeover_left_over(agent_id: &str) -> bool {
+    takeover_mark(agent_id).is_some_and(|p| p.exists())
+}
+
+#[derive(serde::Deserialize)]
+struct TakeoverMark {
+    pid: u32,
+    session: String,
+}
+
+/// At launch: a take-over an older build never handed back. Its CLI can
+/// outlive the app and would write the same session as the next turn, so it
+/// is stopped (only while it is still that CLI), and the marker cleared.
+async fn recover_takeover(app: &AppHandle, agent: &store::Agent) {
+    let Some(path) = takeover_mark(&agent.id).filter(|p| p.exists()) else {
+        return;
+    };
+    let mark: Option<TakeoverMark> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    if let Some(mark) = mark.filter(|m| m.pid != 0 && !m.session.is_empty()) {
+        stop_orphan(mark.pid, &mark.session).await;
+    }
+    let _ = std::fs::remove_file(path);
+    let name = &agent.name;
+    let line = new_message(
+        &agent.id,
+        MessageKind::Note,
+        format!("The app closed while you were driving {name} in a terminal, so you're back in the chat. {name} carries on from here."),
+    );
+    let _ = record(app, line);
+}
+
 /// One agent the last run left mid-turn, or with messages waiting.
 pub(super) async fn recover_one(app: &AppHandle, agent_id: &str, found: &[Inbound]) {
     // Was the user driving it by hand? Read before the take-over's own
     // recovery below closes it: a turn is never picked up under them.
-    let driven = super::takeover::left_over(agent_id);
+    let driven = takeover_left_over(agent_id);
     // A take-over's terminal the last run left behind, first: it is in the
     // session the queue below resumes.
     if let Ok(agent) = store::get(agent_id) {
-        super::takeover::recover_after_restart(app, &agent).await;
+        recover_takeover(app, &agent).await;
     }
     // The cut-off turn's process, if it outlived the app: stopped before
     // anything carries on in its conversation.

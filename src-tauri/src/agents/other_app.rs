@@ -1160,7 +1160,7 @@ pub fn migrate_names() -> usize {
     let mut changed = 0;
     let mut deferred = false;
     for a in agents {
-        if super::runner::is_working(&a.id) || super::takeover::view(&a.id).is_some() {
+        if super::runner::is_working(&a.id) {
             deferred = true;
             continue;
         }

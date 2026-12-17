@@ -45,7 +45,6 @@ import { AgentComposer, LiveSecretHint } from './AgentComposer';
 import { AgentRequestsBar } from './AgentRequests';
 import { AgentKey } from './AgentKey';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
-import { TakeoverBanner, TakeoverTerminal } from './AgentTakeover';
 import { AgentLine, ConversationBar, ConversationBars } from './AgentCard';
 import { PhoneSigninBar } from './PhoneSigninBar';
 import {
@@ -750,16 +749,9 @@ export const AgentChat = memo(function AgentChat({
   const [unfilled, setUnfilled] = useState<string | null>(null);
   /** The Chief's starter last typed in, for the line on where routines run. */
   const [pickedIdea, setPickedIdea] = useState<ChiefIdea | null>(null);
-  // While you drive an agent with no project to open, its session is shown
-  // here in place of the conversation, until you ask for the chat.
-  const takeover = agent.takeover;
-  const driven = Boolean(takeover);
-  const [chatFor, setChatFor] = useState<string | null>(null);
-  const terminalShown = Boolean(takeover && !takeover.project && chatFor !== takeover.ptySession);
-  const toggleTerminal = useCallback(() => {
-    const pty = agent.takeover?.ptySession ?? null;
-    setChatFor((shown) => (shown === pty ? null : pty));
-  }, [agent.takeover?.ptySession]);
+  // Driving an agent by hand (take over) was removed; an older Mac never
+  // sends it to this build, so this stays false.
+  const driven = Boolean(agent.takeover);
   const [remembering, setRemembering] = useState<AgentMessage | null>(null);
 
   // Who you can @mention here: everyone else on the team (the composer's
@@ -2201,7 +2193,6 @@ export const AgentChat = memo(function AgentChat({
                   data-color={agent.color}
                   data-colorway={agentColorway(agent)}
                   data-dropping={dropping || undefined}
-                  data-takeover-terminal={terminalShown || undefined}
                   aria-label={`Conversation with ${agent.name}`}
                   {...accentScope}
                   style={{ ...accentScope.style, ...bubbleVars }}
@@ -2283,14 +2274,6 @@ export const AgentChat = memo(function AgentChat({
 
                   {/* This conversation's living page, kept current by the agent. */}
                   <ConversationPage agent={agent} conversation={viewing} />
-
-                  {/* Unmounted while the chat shows (a hidden xterm would fit itself to
-            nothing); showing it again replays the session's scrollback. */}
-                  {takeover && terminalShown && (
-                    <div className="agent-chat__takeover">
-                      <TakeoverTerminal takeover={takeover} />
-                    </div>
-                  )}
 
                   {/* Focusable, so the history scrolls with the keyboard (arrows, Page Up). */}
                   <div
@@ -2449,16 +2432,6 @@ export const AgentChat = memo(function AgentChat({
                                 agent={agent}
                                 messages={allLines ?? []}
                                 onReview={onOpenMessage ? reviewCard : undefined}
-                              />
-                            ),
-                          },
-                          {
-                            id: 'takeover',
-                            node: (
-                              <TakeoverBanner
-                                agent={agent}
-                                terminalShown={terminalShown}
-                                onToggleTerminal={toggleTerminal}
                               />
                             ),
                           },

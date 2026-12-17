@@ -2,24 +2,6 @@
 
 use super::*;
 
-fn from_user(text: &str) -> Inbound {
-    Inbound {
-        call: None,
-        cap: None,
-        id: String::new(),
-        text: text.into(),
-        from: From::User,
-        reply: false,
-        routine: false,
-        ticket: None,
-        room: None,
-        outside: false,
-        resume: 0,
-        typed: None,
-        conversation: None,
-    }
-}
-
 #[test]
 fn only_notes_and_what_others_said_leave_a_turn_silent() {
     for kind in [
@@ -36,101 +18,6 @@ fn only_notes_and_what_others_said_leave_a_turn_silent() {
     for kind in [MessageKind::User, MessageKind::Note, MessageKind::FromAgent] {
         assert!(!shows_user(kind), "{kind:?} isn't");
     }
-}
-
-#[test]
-fn a_take_over_waits_for_the_session_to_be_free_and_holds_it() {
-    let mut r = Runtime::default();
-    // Idle: the user can take it.
-    assert_eq!(r.claim(), Ok(()));
-    assert!(r.driven);
-    // Never twice.
-    assert_eq!(r.claim(), Err(Claim::Driven));
-
-    // A turn running, or waiting for a slot, is in the session.
-    let mut busy = Runtime {
-        running: true,
-        ..Default::default()
-    };
-    assert_eq!(busy.claim(), Err(Claim::Busy));
-    assert!(!busy.driven);
-    let mut waiting = Runtime {
-        queued: true,
-        ..Default::default()
-    };
-    assert_eq!(waiting.claim(), Err(Claim::Busy));
-}
-
-#[test]
-fn while_driven_nothing_starts_and_everything_waits_in_order() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    assert!(matches!(r.admit(from_user("one")), Ok(false)));
-    assert!(matches!(
-        r.admit(Inbound {
-            call: None,
-            cap: None,
-            id: String::new(),
-            text: "from Finance".into(),
-            from: From::Agent {
-                sender: AgentRef {
-                    id: "f".into(),
-                    name: "Finance".into(),
-                },
-                hop: 1,
-            },
-            reply: false,
-            routine: false,
-            ticket: None,
-            room: None,
-            outside: false,
-            resume: 0,
-            typed: None,
-            conversation: None,
-        }),
-        Ok(false)
-    ));
-    assert!(!r.running, "no worker may start on a driven session");
-    let texts: Vec<_> = r.queue.iter().map(|m| m.text.as_str()).collect();
-    assert_eq!(texts, ["one", "from Finance"]);
-}
-
-#[test]
-fn handing_back_resumes_with_what_waited_and_tells_the_next_turn() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    r.admit(from_user("while you drove")).unwrap();
-    assert!(
-        r.release(Some("[handed back]".into()), false),
-        "a worker starts for the queue"
-    );
-    assert!(!r.driven);
-    assert!(r.running);
-    assert_eq!(r.interrupted.as_deref(), Some("[handed back]"));
-
-    // Nothing waiting: no worker, but the next turn is still told.
-    let mut quiet = Runtime::default();
-    quiet.claim().unwrap();
-    assert!(!quiet.release(Some("[handed back]".into()), false));
-    assert_eq!(quiet.interrupted.as_deref(), Some("[handed back]"));
-    assert!(
-        matches!(quiet.admit(from_user("later")), Ok(true)),
-        "an ordinary message starts a turn again"
-    );
-
-    // A hand-back of an agent nobody drove changes nothing.
-    let mut never = Runtime::default();
-    assert!(!never.release(Some("x".into()), false));
-    assert_eq!(never.interrupted, None);
-}
-
-#[test]
-fn a_take_over_that_failed_to_open_leaves_no_trace() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    assert!(!r.release(None, false));
-    assert_eq!(r.interrupted, None);
-    assert!(!r.driven);
 }
 
 #[test]
@@ -633,34 +520,6 @@ fn a_fresh_start_or_an_engine_switch_drops_the_preamble_for_the_old_conversation
         assert_eq!(told(), None);
         RUNTIMES.lock().unwrap().remove(&a.id);
     });
-}
-
-#[test]
-fn moving_a_driven_agent_out_of_its_session_is_refused_for_every_caller() {
-    in_scratch_store(|| {
-        let a = conversing("Finance");
-        claim_for_takeover(&a.id).unwrap();
-        let err = update_settings(&a.id, true, |a| a.switch_engine(Engine::Codex))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("You're driving Finance"), "{err}");
-        assert_eq!(store::get(&a.id).unwrap().engine, Engine::Claude);
-        // What doesn't move the session is fine meanwhile.
-        let renamed = update_settings(&a.id, false, |a| a.role = "Counts".into()).unwrap();
-        assert_eq!(renamed.role, "Counts");
-        RUNTIMES.lock().unwrap().remove(&a.id);
-    });
-}
-
-#[test]
-fn releasing_a_deleted_agents_take_over_drops_what_waited_and_starts_nothing() {
-    let mut r = Runtime::default();
-    r.claim().unwrap();
-    r.admit(from_user("while you drove")).unwrap();
-    assert!(!r.release(Some("[handed back]".into()), true));
-    assert!(r.queue.is_empty());
-    assert!(!r.running && !r.driven);
-    assert_eq!(r.interrupted, None);
 }
 
 #[test]

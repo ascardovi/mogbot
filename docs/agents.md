@@ -884,7 +884,7 @@ streamed reply under its draft's id (cut off), and then either:
   **Continue** (desk and phone), which sends "Continue" in the same
   conversation. Never Retry: sending the request again could do it twice.
 
-It is left for you when the user was driving it by hand (take-over), when it
+It is left for you when it
 answered in a room, when it already had its one pick-up (`MAX_RESUMES`), or
 when its conversation isn't on disk in any of the engine's account folders
 (`wallet::session_on_disk`) or the agent has moved to another since: a pick-up
@@ -1625,7 +1625,7 @@ at once still reads as one product:
 - **Line** — one quiet centred sentence, no surface, that wraps (never cut
   with an ellipsis: the cut half is usually the reassuring part). Something
   that happened: notes, the fresh nudge, "Started fresh · memory kept", a
-  usage limit, a take-over that closed by itself. At most one text action.
+  usage limit. At most one text action.
 - **Card** (`AgentCard`) — something that wants a decision or holds a
   result: approvals, a session's question, secret requests, import consent
   and review, the change card, the result card (`share_result`; a project
@@ -1640,7 +1640,7 @@ at once still reads as one product:
   Answered, a card becomes its outcome line.
 - **Bar** (`ConversationBar`, stacked by `ConversationBars`) — the state of
   this conversation until it ends, in the reading column directly above the
-  composer, in a fixed order: take-over, import, other agents' requests, what the engine can't do, a
+  composer, in a fixed order: import, other agents' requests, what the engine can't do, a
   key in the draft, dictation blocked. At most two show; the rest fold into
   "N more". A key in the draft never folds: it guards something the user is
   about to do and can't take back, so it always shows and the others fold
@@ -1685,8 +1685,7 @@ conversation and offered by that bar instead.
 Vocabulary, one word per idea: a **request** (answered with **Allow /
 Deny**; "Needs your OK" wherever something waits on you — sidebar row, What's
 in flight, the phone); **copy** only for a project copy; **conversation**,
-never "session", in what people read; **Take over / Hand back** (no noun
-"take-over" in copy); **Start fresh**, **Review changes**, **Preview**,
+never "session", in what people read; **Start fresh**, **Review changes**, **Preview**,
 **Open in <project>**; **logins** for what an agent needs signed in; "Mac"
 where the copy means this computer. No branch names, exit codes, tab
 numbers, "via connector" or "(import)" in anything a person reads.
@@ -2234,7 +2233,7 @@ then answers every sandbox escalation and MCP tool approval itself, and none
 reaches `approve`, a card or "What it did". Seen on the owner's Mac (16 Dec
 2026): every app turn on Codex ran so, and the reviewer allowed `git push
 origin HEAD:main`, `gh pr create` and paid MCP calls. So every Codex turn,
-whichever way it runs (`exec`, the app-server, Take over), gets `-c
+whichever way it runs (`exec` or the app-server), gets `-c
 approvals_reviewer="user"` and `-c apps._default.approvals_reviewer="user"`
 ahead of its other overrides; each app, app link and app tool the user's
 `config.toml` names gets the user as its reviewer, and each app or MCP server
@@ -3797,123 +3796,18 @@ indicator, delegation lines and What's in flight. A line that's already plain
 ("Drafting the reminders") is left alone; only file names, paths, commands
 and URLs are put into words.
 
-## Take over (`src-tauri/src/agents/takeover.rs`)
+## Take over (removed)
 
-Step into the agent's own session and drive it by hand, then hand it back.
-From the agent menu ("Take over" / "Hand back"), the ⋯ beside the working
-line, and ⌘K ("Take over <agent>" for the agent you're looking at only;
-"Hand <agent> back" for any agent you're driving). Offered once
-the agent has a conversation on its engine (`sessionId`, not `newEngine`).
-
-- **Paused.** `runner::claim_for_takeover` sets `driven` on the agent's
-  runtime under the inbox lock, and only while no turn is running or waiting
-  for a slot. While driven no turn starts: messages from you, the phone,
-  other agents and one-time check-ins wait in the queue (and in `inbox.json`);
-  a routine coming due is skipped, moved to its next time, recorded as a
-  `skipped` run, with a note ("Skipped “Morning brief” · you were driving
-  Finance"). `list_agents` tells other agents their messages wait. Start
-  fresh, and a change of engine or project, are refused until hand-back —
-  for the editor and the Chief's `update_agent` alike, through one helper
-  (`runner::update_settings`) that checks under the same lock the claim is
-  made under. Deleting (`takeover::delete_agent`, used by both the command
-  and the Chief's `delete_agent`) stops the turn first, then ends the
-  take-over dropping its queue, so nothing starts a turn on the way out;
-  only then is the agent's copy cleaned up (`task::abandon`: pending work
-  committed on its branch first, the copy kept if anything couldn't be), so
-  the terminal is gone from the copy before the copy is. An update must pass
-  both guards: no engine/project/work-directly change while driven, and no
-  rebind while a copy is open (`task::refuse_rebind`). Keep and Discard are
-  refused while driven, since the terminal is working in the copy.
-- **Mid-turn** the session is in use, so take-over is refused and the UI asks:
-  **Stop and take over** (Stop, as ever dropping the queue; then waits for the
-  turn to end, ≤15s) or **Wait**.
-- **The process** is spawned in Rust (`pty_session::open_session`), so the
-  bridge token and the agent's secrets never enter the webview: the engine's
-  interactive CLI resumed on the agent's session, in the turn's working dir
-  (`project::layout`: home, its project, or its open copy of the project —
-  exactly where a turn would run), with the turn's environment (PATH, secrets,
-  `MCP_TOOL_TIMEOUT`, the nested-session variables removed, no workspace
-  account variables) and the turn's own command line minus what only a
-  headless turn needs:
-  - Claude Code: `claude::interactive_args` = a turn's args without
-    `--print`, `--output-format`, `--verbose`, `--include-partial-messages`,
-    `--permission-prompt-tool` (it asks in the terminal, to you): `--chrome
-    --resume <session> --permission-mode acceptEdits --mcp-config …
-    --allowedTools mcp__app --append-system-prompt-file … --add-dir …`.
-    Its secret is granted with no turn (and revoked at hand-back), so anything
-    that reaches `approve` is refused; the agent's other tools (message an
-    agent, share a file) work.
-  - Codex: `codex resume -c sandbox_mode="workspace-write" -c
-    approval_policy="on-request" -c developer_instructions=… <every turn's
-    -c> [-m model] -C <cwd> <thread>`. `developer_instructions` is the
-    agent's identity plus its secrets section, as a `codex exec` turn passes
-    it. Built from `codex resume --help` on 0.166; not run against a real
-    thread (no signed-in account on the build machine).
-  The PTY has no project in its metadata, so remote access and other agents'
-  `session_*` tools can't see or type into it, and the phone is never sent
-  its id. Its id starts `takeover-`: a tab's `pty_session_open` may attach to
-  it while it runs but never respawns it, and the take-over's watcher also
-  checks the pid, so a respawn can't pass for the take-over.
-- **Edits are auto-accepted while you drive**, as they are for the agent
-  (Claude Code's `acceptEdits`, Codex's `workspace-write`), in its projects
-  too. Bash still asks. The bar's tooltip says so once; Shift-Tab changes
-  it in Claude Code.
-- **Trust.** If Claude Code hasn't recorded the folder as trusted
-  (`hasTrustDialogAccepted` on it or a folder above, in `.claude.json` under
-  `CLAUDE_CONFIG_DIR` or home — read, never written), the bar adds:
-  "Claude Code will ask whether to trust this folder — choose “Yes,
-  proceed”. Choosing No hands it back." Codex's trust prompt isn't
-  checked.
-- **Where.** A bound agent's session becomes a tab in its project's workspace
-  (`adoptTakeover` + focus, through `useRemoteAgentControl`), which opens. The
-  tab is never saved: `set_terminal_state` drops `takeover-` tabs, and
-  `get_terminal_state` drops any on disk and adds the ones running now, so
-  a quit, crash or hand-back leaves no ghost tab to respawn.
-  Any other agent's shows in its chat in place of the conversation
-  (`AttachedTerminal`, attach-only), with "Show chat" to see the conversation
-  and composer. Either way a bar above the composer (with the other bars;
-  under the terminal when it fills the column) says "You're driving
-  Finance in a terminal · Hand back"; the sidebar row reads "You're driving
-  Finance" unless a request outranks it; the header stays identity only.
-  A message you send waits ("Waiting, sends when you hand Finance back").
-  Keep changes and Discard on its copy are disabled until it's handed back
-  (the backend refuses them too), and the fresh nudge doesn't show.
-- **Hand back** (the button, ⌘K, or the process exiting, noticed within
-  0.5s). If the terminal printed in the last 2s it is likely mid-response,
-  so the button asks first ("Hand back anyway?"); anything typed but not sent
-  is dropped. Ctrl-C three times, 300ms apart (Claude Code's first clears the
-  prompt, its second arms "press again"), then up to 5s for it to exit; only
-  a process still alive with the session on its command line is killed
-  (pids get reused). Only then is `driven` released, so a turn and the
-  terminal never share the session. A note says "You handed Finance back after 6 min";
-  if the session's transcript grew, the next turn starts with
-  `prompts::handed_back`. Start fresh and an engine switch clear that
-  preamble. A bound agent's tab is closed (`remote-close-agent`). Deleting
-  the agent ends a take-over without a note.
-- **Closed by itself early** (within 10s, or with a non-zero exit — the
-  trust question answered No, a rejected flag, a crash): a quiet note
-  (`kind: note`, `takeover: true`), not an error — it isn't the agent
-  failing — says so plainly with the terminal's last lines in a mono block
-  (`remote_access::screen::render_tail`), no preamble, and no Retry. Being a
-  note, it sets no failure, alerts nobody, and peers and the phone never
-  call it "didn't finish". Older builds wrote it as an error; those still
-  render with the block and no Retry.
-- **Phone:** the overview carries `takeover` (without the PTY id); the phone
-  says "Being driven on your Mac" on the row, the chat header, the composer
-  and a queued message, the only phrasing it uses for this, offers no Stop,
-  and queued messages wait. It can't take over.
-- **One mark on disk.** `<home>/takeover.json` (pid, session) from open to
-  hand-back. At the next launch a leftover mark means the app quit or crashed
-  mid-take-over: the CLI is stopped if it outlived the app (only while it is
-  still that CLI), and the chat says the take-over ended. What waited is sent
-  like any interrupted queue.
-
-Verified for Claude Code 2.1.318 with a throwaway folder on Haiku (about two
-cents): `--print --session-id`, then interactive `--resume` in a PTY (a new
-message, Ctrl-C twice exits), then `--print --resume` recalled both turns
-under the same session id. In a folder Claude Code hasn't been told to trust,
-the interactive CLI first shows its own trust dialog (default "No, exit"),
-which the person at the keyboard answers; nothing is trusted for them.
+Driving an agent's own session by hand in a terminal (Take over / Hand back)
+was removed on 17 Dec 2026, with its commands (`agents_take_over`,
+`agents_hand_back`), the runner's `driven` claim and its menu, ⌘K and chat
+entry points. A `<home>/takeover.json` left by an older build is cleared at
+launch (`runner/recovery.rs`): the CLI is stopped if it outlived the app and
+is still that CLI, the file is removed, and the chat says the take-over
+ended. The overview no longer carries `takeover`; the phone keeps reading it
+(deprecated) for an older Mac. Old chat lines marked `takeover: true` still
+render as notes. To sign an account in to an MCP server, open a terminal on
+that account and use `/mcp`.
 
 ## Notifications (`src-tauri/src/agents/notify.rs`)
 
@@ -5418,8 +5312,8 @@ Code 2.1.319, read in its own code and observed on this Mac 2026-11-08):
   signs in by OAuth (Figma, Webflow…) needs **one sign-in per account**. On
   a switch to an added account the app runs `claude mcp list` as that
   account in the background and says once, in a quiet Note, which need it:
-  "On Personal, Figma and Webflow need a one-time sign-in … Take over
-  Riley, type /mcp and sign in, then hand back." Servers with a static
+  "On Personal, Figma and Webflow need a one-time sign-in for Riley … In a
+  terminal on that account, run claude, type /mcp and sign in." Servers with a static
   header or URL key work at once (their definition carries it; the file is
   0600 like This Mac's).
 - **Claude in Chrome.** `--chrome` reaches the extension through the
@@ -6432,7 +6326,6 @@ models (the real output is `testdata/opencode-acp.jsonl`):
 - **Capabilities** list our tools, the given servers and OpenCode's shell,
   edits, fetch and search; the user's own OpenCode MCP servers aren't listed
   (their tools still ask, as `mcp__<server>__<tool>`).
-- **Take over** isn't offered for an OpenCode agent yet.
 - Not verified with a paid provider, a local model server, or a real
   provider error or rate limit (its wording reaches the chat as OpenCode says
   it).
@@ -7597,7 +7490,7 @@ was overloaded.
   of doing it twice.
 - **Chasing.** The scheduler tick (every 5 minutes at most) nudges an ask still open after 3 hours
   (8 for the user's own asks on a list), as a request from whoever asked, twice at most and a line at most once a day. Never while
-  the agent is busy, has a message queued, is being driven (Take over), in quiet hours or in "Save my
+  the agent is busy, has a message queued, in quiet hours or in "Save my
   limits". One nudge per agent per tick, naming the oldest due line and up to two more from the same
   asker; only lines a nudge names count as chased (`tasks::pick_chase`). A line nobody can nudge (the
   Chief's own asks: it would be nudging itself) is passed over, never in the way of the rest: it used

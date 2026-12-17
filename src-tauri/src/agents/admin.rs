@@ -1588,7 +1588,6 @@ pub async fn soft_delete(
         return Err(CommandError::expected("An agent can't delete itself."));
     }
     runner::stop_for_delete(app, &target.id);
-    super::takeover::abandon(app, &target.id).await;
     runner::wait_until_idle(&target.id, std::time::Duration::from_secs(3)).await;
     // Its line lands before its folder moves.
     let mut there = runner::new_message(

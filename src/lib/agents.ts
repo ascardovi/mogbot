@@ -305,7 +305,10 @@ export interface Agent {
   away?: CrossoverAway;
   /** How full its conversation is, as its engine reported it; omitted when it doesn't say. */
   context?: ContextFill;
-  /** You're driving its session in a terminal; omitted otherwise. */
+  /**
+   * @deprecated Take over was removed (17 Dec 2026): the Mac never sends
+   * it. Kept so the phone protocol's conformance check still lines up.
+   */
   takeover?: AgentTakeover;
   /**
    * Its conversations' sessions (`agents/conversations.rs`): `loaded` is the
@@ -322,7 +325,7 @@ export interface Agent {
   };
 }
 
-/** Mirrors `takeover::View`: you're driving the agent's own session by hand. */
+/** @deprecated Take over was removed: what the old `takeover::View` sent. */
 export interface AgentTakeover {
   /** When it began (epoch ms). */
   since: number;
@@ -1643,55 +1646,6 @@ export const markAgentUnread = (agentId: string) => invoke<void>('agents_mark_un
 /** Whether its next message would continue a conversation (one there is to leave). */
 export const canStartFresh = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>
   Boolean(agent.sessionId || agent.newEngine);
-
-/**
- * Step into the agent's own session in a terminal (`agents::takeover`). It
- * pauses until handed back. `stopFirst` stops a turn in progress first, as
- * Stop does; without it a working agent is refused.
- */
-export const takeOverAgent = (
-  agentId: string,
-  cols: number,
-  rows: number,
-  stopFirst = false,
-  /** The conversation on screen: its session is the one driven. */
-  conversation?: string
-) =>
-  invoke<AgentTakeover>('agents_take_over', {
-    agentId,
-    cols: Math.max(2, Math.round(cols)),
-    rows: Math.max(2, Math.round(rows)),
-    stopFirst: stopFirst || undefined,
-    conversation,
-  });
-/** Mirrors `takeover::HandBack`. `busy`: the terminal is printing, so ask, then `force`. */
-export type HandBackResult = 'handedBack' | 'notDriving' | 'busy';
-
-/** End the terminal and give the session back. Without `force`, refused while it's printing. */
-export const handBackAgent = (agentId: string, force = false) =>
-  invoke<HandBackResult>('agents_hand_back', { agentId, force: force || undefined });
-
-/** "Claude Code will ask…": the one thing to know before the terminal opens. */
-export const TRUST_HINT =
-  'Claude Code will ask whether to trust this folder — choose “Yes, proceed”. Choosing No hands it back.';
-
-/** What driving it means for edits, said once, on the banner. */
-export function takeoverPolicy(takeover: AgentTakeover, name: string): string {
-  const edits = `Edits in its projects are accepted automatically while you drive, as they are for ${name}`;
-  return takeover.cli === 'claude-code' ? `${edits}. Shift-Tab changes it.` : `${edits}.`;
-}
-
-/** There is a session to step into: it has had a conversation on this engine. */
-export const canTakeOver = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>
-  Boolean(agent.sessionId) && !agent.newEngine;
-
-/** Where the person driving it is: "in a terminal", or "in acme-site". */
-export function takeoverWhere(takeover: AgentTakeover, projectName?: string): string {
-  if (!takeover.project) return 'in a terminal';
-  const name =
-    projectName ?? takeover.project.split(/[\\/]/).filter(Boolean).pop() ?? 'its project';
-  return `in ${name}`;
-}
 
 /** From this full, the chat suggests starting fresh. */
 export const CONTEXT_SUGGEST_AT = 85;

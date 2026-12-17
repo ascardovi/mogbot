@@ -44,7 +44,6 @@ import {
 import { AgentEditorModal, type EditorTab } from './AgentEditorModal';
 import { NewAgentDialog } from './NewAgentDialog';
 import { AgentProjectsProvider } from './AgentProject';
-import { TakeoverProvider, useTakeover } from './AgentTakeover';
 import { OpenReachContext } from './openReach';
 import { ImportAgentsModal, type ImportPath } from './ImportAgentsModal';
 import { AgentAppsModal } from './AgentAppsModal';
@@ -60,7 +59,6 @@ import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
 import {
   answerApproval,
-  canTakeOver,
   deleteAgent,
   focusAgent,
   markAgentUnread,
@@ -113,7 +111,6 @@ import {
   RoutineIcon,
   ShieldCheckIcon,
   TrashIcon,
-  TerminalIcon,
 } from '@/components/icons';
 import { useAgentProjects } from './AgentProject';
 import { AccountSwitcher } from './AccountSwitcher';
@@ -171,11 +168,9 @@ interface AgentsViewProps {
 export function AgentsView(props: AgentsViewProps) {
   return (
     <AgentProjectsProvider onOpenProject={props.sidebarProps.onSelectProject}>
-      <TakeoverProvider>
-        <AgentPreviewProvider>
-          <AgentsModeView {...props} />
-        </AgentPreviewProvider>
-      </TakeoverProvider>
+      <AgentPreviewProvider>
+        <AgentsModeView {...props} />
+      </AgentPreviewProvider>
     </AgentProjectsProvider>
   );
 }
@@ -193,7 +188,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const error = useAgentsSelector((s) => s.error);
   const engines = useAgentsSelector((s) => s.engines);
   const { showToast } = useOptionalToast();
-  const takeover = useTakeover();
   const [selectedId, setSelectedId] = useState<string | null>(readSelected);
   const [editor, setEditor] = useState<{
     open: boolean;
@@ -608,12 +602,10 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         setSelectedId(a.id);
         void run(() => startConversation(a.id));
       },
-      onTakeOver: takeover?.takeOver,
-      onHandBack: takeover?.handBack,
       onOnItsOwn: (a: Agent) => setOnItsOwnFor(a.id),
       onWhatItWasTold: (a: Agent) => setBriefingFor(a),
     }),
-    [run, takeover]
+    [run]
   );
   const agentProjects = useAgentProjects();
 
@@ -838,39 +830,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
             },
           ]
         : []),
-      // Take over is for the agent you're looking at, not one line per agent:
-      // most people never take over, and seven terminal commands drown the
-      // palette. Hand back stays for any agent you're driving (it's how you
-      // get it back from anywhere).
-      ...(takeover
-        ? agents
-            .filter((a) => a.takeover || a.id === selected?.id)
-            .flatMap((a) =>
-              a.takeover
-                ? [
-                    {
-                      id: `agents.handBack.${a.id}`,
-                      title: `Hand ${a.name} back`,
-                      icon: <TerminalIcon size={14} />,
-                      category: 'action' as const,
-                      keywords: ['agents', 'take over', 'terminal', 'resume', 'give back'],
-                      run: () => takeover.handBack(a),
-                    },
-                  ]
-                : canTakeOver(a)
-                  ? [
-                      {
-                        id: 'agents.takeOver',
-                        title: `Take over ${a.name}`,
-                        icon: <TerminalIcon size={14} />,
-                        category: 'action' as const,
-                        keywords: ['agents', 'terminal', 'conversation', 'drive', 'by hand'],
-                        run: () => takeover.takeOver(a),
-                      },
-                    ]
-                  : []
-            )
-        : []),
       ...agents
         .filter((a) => a.status.state !== 'idle')
         .map((a) => ({
@@ -892,7 +851,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
       selected,
       actions,
       agentProjects,
-      takeover,
       order.length,
       stepAgent,
     ]

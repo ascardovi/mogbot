@@ -128,16 +128,6 @@ function subtitle(agent: Agent): ReactNode {
     const n = agent.pendingApprovals ?? 0;
     return n > 1 ? `Needs your OK · ${n}` : 'Needs your OK';
   }
-  // Live, in its colour, as the site's board says it; the key above is lit.
-  if (agent.takeover)
-    return (
-      <>
-        <span className="agents-list__state-word" data-state="live">
-          Live
-        </span>
-        {' · You’re driving it'}
-      </>
-    );
   // The step it's on and how long it's been at it, not "Working…".
   const toDo = agent.tasks?.toDo ?? 0;
   // A teammate's job it holds (`handoffs.jsonl`): whose, and what.
@@ -189,7 +179,7 @@ function rowPill(agent: Agent): { tone: StatusTone; label: string; rest: string 
   }
   // A paused agent says so on its row, without opening the menu.
   if (agent.paused) return { tone: 'idle', label: 'Paused', rest: '' };
-  if (agent.takeover || agent.status.state === 'working') return null;
+  if (agent.status.state === 'working') return null;
   const failure = failedTurn(agent);
   return failure ? failurePill(failure, previewText(agent.preview), agent.engine) : null;
 }
@@ -200,8 +190,7 @@ function rowPill(agent: Agent): { tone: StatusTone; label: string; rest: string 
  */
 function rowStateWords(agent: Agent, unread: boolean): string {
   const words: string[] = [];
-  if (agent.takeover && !needsYou(agent)) words.push('live');
-  else if (agent.status.state === 'working' && !needsYou(agent)) words.push('working');
+  if (agent.status.state === 'working' && !needsYou(agent)) words.push('working');
   else if (usageLimited(agent) || agent.paused) words.push('paused');
   if (unread) words.push('unread');
   return words.length ? `, ${words.join(', ')}` : '';
@@ -210,7 +199,6 @@ function rowStateWords(agent: Agent, unread: boolean): string {
 /** The row's second line takes the colour of its state. */
 function lineState(agent: Agent): string | undefined {
   if (needsYou(agent)) return 'waiting';
-  if (agent.takeover) return 'live';
   if (agent.status.state === 'working') return 'working';
   const failure = failedTurn(agent);
   if (failure) return failure.kind === 'usage_limit' ? 'limited' : 'failed';

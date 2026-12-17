@@ -1380,9 +1380,6 @@ pub async fn bring_in(app: &AppHandle, agent_id: &str) {
     let Some(copy) = store::get(agent_id).ok().and_then(|a| waiting_copy(&a)) else {
         return;
     };
-    if super::runner::driven(agent_id) {
-        return;
-    }
     let _guard = lock(&copy.project).await;
     let Ok(agent) = store::get(agent_id) else {
         return;
@@ -1725,13 +1722,6 @@ pub(super) async fn refuse_while_working(agent: &store::Agent) -> Result<(), Com
     {
         return Err(CommandError::expected(format!(
             "{} is still working on it. Try again when it's finished.",
-            agent.name
-        )));
-    }
-    // A take-over's terminal runs in the copy: it can't go from under it.
-    if super::runner::driven(&agent.id) {
-        return Err(CommandError::expected(format!(
-            "You're driving {} in a terminal, in this copy. Hand it back first.",
             agent.name
         )));
     }

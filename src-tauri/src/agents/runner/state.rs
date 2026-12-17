@@ -162,9 +162,6 @@ pub(super) struct Runtime {
     /// Approval cards the turn in progress is waiting on right now. The
     /// status stays "waiting" until every one of them is answered.
     pub(super) waits: u32,
-    /// The user is driving the agent's session in a terminal (`takeover`):
-    /// no turn starts, and what arrives waits in the queue until hand-back.
-    pub(super) driven: bool,
     /// The agent is being deleted (`stop_for_delete`): nothing more is
     /// queued for it, so no turn starts on an agent about to go.
     pub(super) deleting: bool,
@@ -225,15 +222,6 @@ pub(super) struct Runtime {
     pub(super) asks: Vec<Inbound>,
 }
 
-/// Why a take-over can't start now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Claim {
-    /// A turn is running, or waiting for a slot: it is in the session.
-    Busy,
-    /// Someone is already driving it.
-    Driven,
-}
-
 impl Runtime {
     /// Queue `inbound`. `Ok(true)` when a worker must be started to drain
     /// it: nothing is draining yet, and nobody is driving the session.
@@ -247,57 +235,11 @@ impl Runtime {
             return Ok(false);
         }
         self.queue.push_back(inbound);
-        if self.running || self.driven {
+        if self.running {
             return Ok(false);
         }
         self.running = true;
         Ok(true)
-    }
-
-    /// Hand the session to the user. Only while no turn is in it, so there
-    /// is never a turn and a terminal on one session at once.
-    pub(super) fn claim(&mut self) -> Result<(), Claim> {
-        if self.driven {
-            return Err(Claim::Driven);
-        }
-        if self.running || self.queued {
-            return Err(Claim::Busy);
-        }
-        self.driven = true;
-        Ok(())
-    }
-
-    /// The user handed the session back. `told` opens the next turn's prompt
-    /// (after anything already waiting there). True when what queued up
-    /// meanwhile needs a worker started. `drop_queue` (the agent is being
-    /// deleted) clears what waited instead, in the same step, so no turn can
-    /// start between the release and the delete.
-    pub(super) fn release(&mut self, told: Option<String>, drop_queue: bool) -> bool {
-        if !std::mem::take(&mut self.driven) {
-            return false;
-        }
-        if drop_queue {
-            self.queue.clear();
-            return false;
-        }
-        if let Some(told) = told {
-            // What the user did in the terminal is the agent's own chat's:
-            // a preamble left for a room's turn isn't joined to it.
-            let earlier = self
-                .interrupted
-                .take()
-                .filter(|_| self.interrupted_in.is_none());
-            self.interrupted = Some(match earlier {
-                Some(earlier) => format!("{earlier}{told}"),
-                None => told,
-            });
-            self.interrupted_in = None;
-        }
-        if self.running || self.queue.is_empty() {
-            return false;
-        }
-        self.running = true;
-        true
     }
 }
 

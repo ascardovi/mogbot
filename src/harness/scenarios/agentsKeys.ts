@@ -20,17 +20,6 @@ const BASE = [
     if (a.id === 'native') {
       return { ...a, failure: { kind: 'usage_limit' as const, resetsAt: Date.now() + 90 * MIN } };
     }
-    // You're driving its session: live, its legend lit.
-    if (a.id === 'hiring') {
-      return {
-        ...a,
-        takeover: {
-          since: Date.now() - 6 * MIN,
-          ptySession: 'takeover-hiring',
-          cli: 'claude-code',
-        },
-      };
-    }
     return a;
   }),
   agent('travel', 'Travel', {

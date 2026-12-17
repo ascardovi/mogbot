@@ -31,7 +31,7 @@ import { indicatorWords } from '../../../packages/companion-protocol/src/workInd
 import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
-import { WorkMenu } from './AgentTakeover';
+import { WorkMenu } from './AgentWorkMenu';
 import { useLiveWork } from './AgentWork';
 
 interface WorkingIndicatorProps {

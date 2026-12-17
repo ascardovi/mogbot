@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::agents::{
     self, apps, attachments, conversations, engine, files, import, mcp, memory, notify, project,
-    prompts, runner, schedule, search, secrets, store, takeover, templates, usage,
+    prompts, runner, schedule, search, secrets, store, templates, usage,
 };
 use crate::errors::CommandError;
 use engine::Engine;
@@ -19,9 +19,6 @@ pub struct AgentView {
     pub status: runner::Status,
     /// The agent's home, which attachment paths are relative to.
     pub home: String,
-    /// The user is driving its session in a terminal; omitted otherwise.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub takeover: Option<takeover::View>,
     /// Its own independence level (`policy`); omitted when it's the team's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub independence: Option<agents::independence::Level>,
@@ -289,7 +286,6 @@ fn agent_views() -> Result<Vec<AgentView>, CommandError> {
                 ran_on: ran_on(&agent, &counts),
                 starters: agents::starters::load(&agent.id),
                 independence: agents::policy::own_independence(&policy, &agent.id),
-                takeover: takeover::view(&agent.id),
                 status,
                 home: store::agent_home(&agent.id)?.display().to_string(),
                 agent,
@@ -341,7 +337,6 @@ pub async fn agents_with_projects() -> Result<Vec<AgentView>, CommandError> {
                     ran_on: None,
                     starters: agents::starters::load(&agent.id),
                     independence: agents::policy::own_independence(&policy, &agent.id),
-                    takeover: takeover::view(&agent.id),
                     status: runner::status_with_work(&agent.id),
                     home: store::agent_home(&agent.id)?.display().to_string(),
                     agent,
@@ -1106,12 +1101,6 @@ pub async fn agents_update(
     .map_err(|e| agents::err_invalid("key", e))?;
     let engine = match input.engine.as_deref().map(Engine::parse).transpose()? {
         Some(engine) if engine != current.engine => {
-            // The terminal is in this engine's session; switching would
-            // leave it, and the agent, in two conversations. Checked again,
-            // atomically, by `update_settings` below.
-            if runner::driven(&agent_id) {
-                return Err(runner::driven_refusal(&current.name));
-            }
             engine::require_ready(engine).await?;
             Some(engine)
         }
@@ -1458,9 +1447,8 @@ pub async fn agents_memory_suggest(text: String) -> Result<String, CommandError>
 #[tauri::command]
 #[tracing::instrument(skip(app))]
 pub async fn agents_delete(app: AppHandle, agent_id: String) -> Result<(), CommandError> {
-    // Stopped, the take-over ended (its terminal gone from the copy), then
-    // deleted.
-    let removed = takeover::delete_agent(&app, &agent_id).await?;
+    // Stopped, then deleted.
+    let removed = agents::delete_agent(&app, &agent_id).await?;
     // Its copy's folder goes once pending work is committed on its branch;
     // a branch with work on it stays.
     for copy in conversations::copies(&removed) {
@@ -1491,45 +1479,6 @@ pub async fn agents_stop(app: AppHandle, agent_id: String) -> Result<bool, Comma
         Ok(stopped || import)
     })
     .await
-}
-
-/// Step into the agent's own session in a terminal: the agent pauses (no
-/// turn starts; what arrives waits) until it's handed back. Refused while a
-/// turn is in the session; `stop_first` stops that turn (as Stop does,
-/// dropping what was queued) and takes over once it has ended.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_take_over(
-    app: AppHandle,
-    agent_id: String,
-    cols: u16,
-    rows: u16,
-    stop_first: Option<bool>,
-    conversation: Option<String>,
-) -> Result<takeover::View, CommandError> {
-    if stop_first.unwrap_or(false) && takeover::view(&agent_id).is_none() {
-        runner::stop(&app, &agent_id);
-        // The turn's process tree gets ~1.5s to go, then its exit is waited
-        // on for at most 10s (`runner::finish`); wait that out.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-        while runner::in_turn(&agent_id) && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    }
-    takeover::begin(&app, &agent_id, cols, rows, conversation.as_deref()).await
-}
-
-/// Give the session back: the terminal's process ends, the agent resumes,
-/// and its next turn continues the same session. Without `force`, refused
-/// (`busy`) while the terminal is printing, so the UI can ask first.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_hand_back(
-    app: AppHandle,
-    agent_id: String,
-    force: Option<bool>,
-) -> Result<takeover::HandBack, CommandError> {
-    Ok(takeover::hand_back(&app, &agent_id, force.unwrap_or(false)).await)
 }
 
 /// Start the agent's next message in a new conversation: its instructions

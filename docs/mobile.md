@@ -723,7 +723,7 @@ request, the diff and the photo viewer push over them. At
   `AgentCard.tsx`; docs/agents.md "Lines, cards and bars"). Everything in a
   chat that isn't something someone said is one of three. A **Line** is one
   quiet centred sentence that wraps, never cut: a note ("Started fresh · memory
-  kept", a take-over that closed), a routine's run, a time between messages
+  kept"), a routine's run, a time between messages
   (consecutive Lines sit at the Line gap), "Start of your conversation", a
   usage limit, an answered card's outcome ("✓ Allowed · …", a tap unfolds what
   it was about), "Started a task in …" and what changed (a tap opens them), an

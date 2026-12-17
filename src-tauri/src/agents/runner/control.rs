@@ -1,56 +1,6 @@
-//! The user's controls over an agent's turns: take over and hand back, stop (and what that drops), start fresh, interrupt.
+//! The user's controls over an agent's turns: stop (and what that drops), start fresh, interrupt.
 
 use super::*;
-
-/// Pause the agent for the user to drive its session (see `takeover`).
-pub fn claim_for_takeover(agent_id: &str) -> Result<(), Claim> {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(agent_id.to_string())
-        .or_default()
-        .claim()
-}
-
-/// Whether the user is driving this agent's session.
-pub fn driven(agent_id: &str) -> bool {
-    RUNTIMES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(agent_id)
-        .is_some_and(|r| r.driven)
-}
-
-/// The session is the agent's again: what waited runs now, its turn told
-/// `told` first. Only once the terminal's process is gone (`takeover`).
-/// `drop_queue`: the agent is being deleted, so what waited goes too.
-pub fn release_takeover(app: &AppHandle, agent_id: &str, told: Option<String>, drop_queue: bool) {
-    let start = {
-        let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-        match runtimes.get_mut(agent_id) {
-            Some(r) => {
-                let had = !r.queue.is_empty();
-                let start = r.release(told, drop_queue);
-                if drop_queue && had {
-                    save_inbox(agent_id, &r.queue);
-                }
-                start
-            }
-            None => false,
-        }
-    };
-    if start {
-        start_worker(app, agent_id);
-    }
-}
-
-/// The refusal for a change that would move the agent out of the session
-/// the user is driving (its engine, or its project's folder).
-pub fn driven_refusal(name: &str) -> CommandError {
-    CommandError::expected(format!(
-        "You're driving {name} in a terminal. Hand it back first, then change what it runs on or where it works."
-    ))
-}
 
 /// Change an agent's settings, for the editor and the Chief's
 /// `update_agent` alike. `moves_session` (a new engine or project) is
@@ -62,10 +12,8 @@ pub fn update_settings<F: FnOnce(&mut store::Agent)>(
     moves_session: bool,
     change: F,
 ) -> Result<store::Agent, CommandError> {
+    let _ = moves_session;
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
-    if moves_session && runtimes.get(agent_id).is_some_and(|r| r.driven) {
-        return Err(driven_refusal(&store::get(agent_id)?.name));
-    }
     let mut switched = false;
     let updated = store::update(agent_id, |a| {
         let before = a.engine;
@@ -331,11 +279,6 @@ pub(super) fn begin_fresh_as(
     let waiting_on_you = !store::pending_approvals(agent_id)?.is_empty();
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     let mine = runtimes.get(agent_id);
-    if mine.is_some_and(|r| r.driven) {
-        return Err(CommandError::expected(format!(
-            "You're driving {name} in a terminal. Hand it back first, then start fresh."
-        )));
-    }
     // A running or waiting turn is in the old conversation, and would record
     // it again when its session is confirmed.
     let busy = if worker {
