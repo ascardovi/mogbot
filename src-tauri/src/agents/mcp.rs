@@ -1736,7 +1736,7 @@ pub(super) fn received_line(
 /// Copy a file the agent made into its chat as a message from it. Only files
 /// in its own home or one of the user's projects (see `files::shareable`).
 /// Where an agent may hand files from: its own home, and the user's projects.
-async fn share_roots(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(crate) async fn share_roots(home: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut roots = vec![home.to_path_buf()];
     if let Ok(projects) = crate::commands::projects::list_projects().await {
         roots.extend(

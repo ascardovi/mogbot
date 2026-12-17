@@ -17,9 +17,16 @@
 //! box asks, outside text never gets it. A call the engine already asked
 //! about leaves a one-time pass ([`note_cleared`]).
 //!
-//! **What never happens here**: no script tool, no uploads, no downloads,
-//! never typing into a password or one-time-code field, and only the CDP
-//! methods and the app's own expressions the extension allows.
+//! **Forms** (extension 0.1.4): `select` picks a native dropdown's option
+//! (its menu is Chrome's own, which no click reaches), `type` with `enter`
+//! adds a tag or list value, and `upload` puts a file from the agent's own
+//! folder or a project on a file input or drop zone (asks like any upload).
+//! An older extension is named with the version to update to.
+//!
+//! **What never happens here**: no script tool, no downloads, never typing
+//! into a password or one-time-code field, never uploading a secret file,
+//! and only the CDP methods and the app's own expressions the extension
+//! allows.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -108,7 +115,7 @@ pub const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "click",
-        description: "Click a control by its ref from read_page or find (preferred), or at x, y on the screenshot. A click that would send, post, pay, delete or share asks the user first.",
+        description: "Click a control by its ref from read_page or find (preferred), or at x, y on the screenshot. Menus and popovers: click the button that opens one, read the page again, then click the item's ref. A native dropdown (a select) isn't clicked open: use select. A click that would send, post, pay, delete or share asks the user first.",
         schema: || same_as_agents("click"),
     },
     ToolDef {
@@ -118,8 +125,13 @@ pub const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "type",
-        description: "Type text into a field (by ref; it's clicked first) or wherever the cursor is. Never a password: password and one-time-code fields are refused.",
-        schema: || same_as_agents("type"),
+        description: "Type text into a field (by ref; it's clicked first) or wherever the cursor is. `enter: true` (with a ref) presses Enter after, to add a tag, a keyword or a list item; it's only pressed in a one-line field where Enter can't send a form or a message. Never a password: password and one-time-code fields are refused.",
+        schema: || json!({ "type": "object", "properties": { "text": { "type": "string" }, "ref": { "type": "string" }, "enter": { "type": "boolean", "description": "Press Enter after typing, to add the value (a tag, a list item). Needs ref." }, "tab": tab_prop() }, "required": ["text"] }),
+    },
+    ToolDef {
+        name: "select",
+        description: "Choose an option in a dropdown (a native select) by its ref and the option's text or value; the page hears it as a real choice. With a wrong or empty value it answers the options there are. For a custom list (not a native select), click it open and click the option's ref.",
+        schema: || json!({ "type": "object", "properties": { "ref": { "type": "string", "description": "The dropdown (or one of its options)." }, "value": { "type": "string", "description": "The option's visible text, or its value." }, "tab": tab_prop() }, "required": ["ref"] }),
     },
     ToolDef {
         name: "press",
@@ -128,8 +140,13 @@ pub const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "attach_image",
-        description: "Attach a picture from this Mac to the page. With a ref (the composer, the site's upload button or its drop area) it goes in as a file, the way the site's own upload takes it, else it's pasted there; with no ref it's pasted wherever the cursor is. `path`: a PNG, JPEG, GIF or WebP in your own folder or a project, at most 20 MB. Asks the user first, like any upload.",
+        description: "Attach a picture from this Mac to the page. With a ref (the composer, the site's upload button or its drop area) it goes in as a file, the way the site's own upload takes it, else it's pasted there; with no ref it's pasted wherever the cursor is. `path`: a PNG, JPEG, GIF or WebP in your own folder or a project, at most 20 MB. Asks the user first, like any upload. For a form's file field use upload.",
         schema: || json!({ "type": "object", "properties": { "path": { "type": "string", "description": "Full path to the image." }, "ref": { "type": "string" }, "tab": tab_prop() }, "required": ["path"] }),
+    },
+    ToolDef {
+        name: "upload",
+        description: "Upload a file from this Mac to a form: an image, PDF, document or any other file, at most 30 MB, from your own folder or a project (never a secret file). `ref`: the field's upload button, its drop area or the field itself; the file goes to the file input nearest it (hidden ones too), else it's dropped there. Asks the user first, like any upload. Check the page after: some sites take a moment to show it.",
+        schema: || json!({ "type": "object", "properties": { "path": { "type": "string", "description": "Full path to the file." }, "ref": { "type": "string" }, "tab": tab_prop() }, "required": ["path", "ref"] }),
     },
     ToolDef {
         name: "scroll",
@@ -168,11 +185,11 @@ pub const TOOLS: &[ToolDef] = &[
     },
 ];
 
-const INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card. Never type a password or a code. If a page asks you to sign in, stop and call request_login for that service with signed_out: true and browser: \"chrome\". If more than one Chrome profile is connected, call browsers and pick with use_browser. For web search use your own search tool, not a search site.";
+const INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Forms: select for dropdowns, type with enter for tags and list items, upload for file fields; menus open with a click, then read again and click the item. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card. Never type a password or a code. If a page asks you to sign in, stop and call request_login for that service with signed_out: true and browser: \"chrome\". If more than one Chrome profile is connected, call browsers and pick with use_browser. For web search use your own search tool, not a search site.";
 
 /// What a project tab or a Terminal session is told (`sessions`): no agent
 /// tools there, so a sign-in is the user's to do in the tab.
-const SESSION_INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card in the app. Never type a password or a code. If a page asks you to sign in, stop and ask the user to sign in in that tab, then carry on. If more than one Chrome profile is connected, call browsers and pick with use_browser.";
+const SESSION_INSTRUCTIONS: &str = "The user's own Google Chrome on this Mac, through the app's extension: the sites they're signed in to, as them. Your tabs open in a tab group of yours; you see and act only in tabs you opened. Read with read_page or find (refs) before you click or type; reading is free. Forms: select for dropdowns, type with enter for tags and list items, upload for file fields; menus open with a click, then read again and click the item. Before anything that sends, posts, publishes, pays, deletes or shares, say exactly what will go and from which account: that click or key asks the user on a card in the app. Never type a password or a code. If a page asks you to sign in, stop and ask the user to sign in in that tab, then carry on. If more than one Chrome profile is connected, call browsers and pick with use_browser.";
 
 /* ------------------------------------------------- per-agent state */
 
@@ -988,7 +1005,15 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             to_front(&conn, agent, &tab)?;
             let p = page(&conn, agent, &tab);
             let (x, y) = match args.get("ref").and_then(Value::as_str) {
-                Some(r) => p.center_of(ref_of(agent, tab.tab_id, r)?.backend_node_id)?,
+                Some(r) => {
+                    let node = ref_of(agent, tab.tab_id, r)?;
+                    if name == "click" {
+                        if let Some(answer) = native_dropdown_click(&conn, &p, r, &node)? {
+                            return Ok(vec![text(answer)]);
+                        }
+                    }
+                    p.center_of(node.backend_node_id)?
+                }
                 None => xy(args).ok_or(if name == "click" {
                     "Click takes a ref, or x and y."
                 } else {
@@ -1036,7 +1061,94 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 Focus::Unknown => return Err(crate::agent_browser::tools::CANT_TELL.into()),
             }
             p.insert_text(t)?;
-            Ok(vec![text("Typed.")])
+            if args.get("enter").and_then(Value::as_bool) != Some(true) {
+                return Ok(vec![text("Typed.")]);
+            }
+            // Enter only where it can't send (the gate judged the label as
+            // adding a value; the page says whether a form would submit).
+            let safe = if super::older(&conn.extension_version, FORMS_SINCE) {
+                Err("old".to_string())
+            } else {
+                p.enter_safe()
+            };
+            match safe {
+                Ok(()) => {
+                    p.key(Key::Enter)?;
+                    p.settle(Duration::from_secs(2));
+                    clear_refs(agent, tab.tab_id);
+                    Ok(vec![text(
+                        "Typed and pressed Enter. Read the page to check it was added.",
+                    )])
+                }
+                Err(why) => Ok(vec![text(enter_not_pressed(&why, &conn.extension_version))]),
+            }
+        }
+        "select" => {
+            if super::older(&conn.extension_version, FORMS_SINCE) {
+                return Err(forms_need_update(
+                    &conn.extension_version,
+                    "choose from a dropdown",
+                ));
+            }
+            let r = args
+                .get("ref")
+                .and_then(Value::as_str)
+                .ok_or("Which dropdown? Give its ref.")?;
+            let want = args
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if want.chars().count() > 300 {
+                return Err("That's longer than any option.".into());
+            }
+            let tab = tab_for(agent, &conn, tab_arg(args))?;
+            let p = page(&conn, agent, &tab);
+            let node = ref_of(agent, tab.tab_id, r)?;
+            let got = p.select_option(node.backend_node_id, want).map_err(|e| {
+                refused_means_update(e, &conn.extension_version, "choose from a dropdown")
+            })?;
+            selected_answer(got, want)
+        }
+        "upload" => {
+            if super::older(&conn.extension_version, FORMS_SINCE) {
+                return Err(forms_need_update(&conn.extension_version, "upload a file"));
+            }
+            let home = crate::agents::store::agent_home(agent)
+                .map_err(|_| "Couldn't find your folder.".to_string())?;
+            let roots = tauri::async_runtime::block_on(crate::agents::mcp::share_roots(&home));
+            let path = uploadable(
+                args.get("path").and_then(Value::as_str).unwrap_or(""),
+                &home,
+                &roots,
+            )?;
+            let r = args.get("ref").and_then(Value::as_str).ok_or(
+                "Give the ref of the field's upload button, drop area or the field itself.",
+            )?;
+            let tab = tab_for(agent, &conn, tab_arg(args))?;
+            let p = page(&conn, agent, &tab);
+            let node = ref_of(agent, tab.tab_id, r)?;
+            let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "file".into());
+            let got = p
+                .upload_file(node.backend_node_id, &bytes, &name, file_mime(&name))
+                .map_err(|e| refused_means_update(e, &conn.extension_version, "upload a file"))?;
+            use crate::agent_browser::page::Uploaded;
+            match got {
+                Uploaded::Input | Uploaded::Dropped => {
+                    p.settle(Duration::from_secs(3));
+                    clear_refs(agent, tab.tab_id);
+                    Ok(vec![text(format!(
+                        "{} {name}. Read the page or take a screenshot to check it shows (an upload can take a moment) before you go on.",
+                        if got == Uploaded::Input { "Put on the field's file input:" } else { "Dropped on that control:" }
+                    ))])
+                }
+                Uploaded::WrongType => Err(format!("The file inputs there don't take {name} (the site asks for another type). Nothing was uploaded.")),
+                Uploaded::Nothing => Err("Nothing near that control takes a file. Read the page and use the ref of the field's upload button or drop area.".into()),
+            }
         }
         "attach_image" => {
             let path = attachable(
@@ -1228,6 +1340,215 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
         }
         other => Err(format!("Unknown tool: {other}")),
     }
+}
+
+/* ------------------------------------------------------------- forms */
+
+/// The first extension that runs `select`, `upload` and `type … enter`.
+pub const FORMS_SINCE: &str = "0.1.4";
+
+/// What an agent is told when this Chrome's extension is too old for a step.
+pub fn forms_need_update(have: &str, what: &str) -> String {
+    format!("The app's extension in this Chrome ({have}) can't {what} yet: that needs version {FORMS_SINCE} or later. Nothing was done. Ask the user to update it (chrome://extensions, Update, or wait for Chrome to update it from the Web Store); meanwhile text fields, clicks and keys still work.")
+}
+
+/// An extension that refused one of the new functions is an older one.
+fn refused_means_update(e: String, have: &str, what: &str) -> String {
+    if e.starts_with("The extension refused") {
+        forms_need_update(have, what)
+    } else {
+        e
+    }
+}
+
+/// `type … enter` that didn't press: why, in plain words.
+pub fn enter_not_pressed(why: &str, have: &str) -> String {
+    let reason = match why {
+        "form" => "in this box Enter would submit its form".to_string(),
+        "multiline" => "this is a multi-line box, where Enter makes a new line".to_string(),
+        "rich" => "this is an editor, where Enter can send what's written".to_string(),
+        "old" => format!("the app's extension in this Chrome ({have}) is older than {FORMS_SINCE}, which checks the box first; ask the user to update it"),
+        w if w.starts_with("The extension refused") => format!("the app's extension in this Chrome ({have}) is older than {FORMS_SINCE}, which checks the box first; ask the user to update it"),
+        _ => "the cursor isn't in a plain one-line field".to_string(),
+    };
+    format!("Typed, but didn't press Enter: {reason}. If Enter there only adds the value, use press Enter (it may ask the user first).")
+}
+
+/// `select`'s answer.
+fn selected_answer(
+    got: crate::agent_browser::page::Selected,
+    want: &str,
+) -> Result<Vec<Value>, String> {
+    use crate::agent_browser::page::Selected;
+    match got {
+        Selected::Chosen(t) => Ok(vec![text(format!("Selected “{t}”. Read the page to see what changed."))]),
+        Selected::Options(list) if want.is_empty() => Err(format!("Say which option. Its options: {}", options_line(&list))),
+        Selected::Options(list) => Err(format!("No option there matches “{want}”. Its options: {}", options_line(&list))),
+        Selected::Disabled => Err("That dropdown, or that option, is disabled: it can't be chosen now.".into()),
+        Selected::NotSelect => Err("That isn't a native dropdown. Click it to open its list, read the page (or find the option's words), then click the option's ref.".into()),
+    }
+}
+
+fn options_line(list: &[String]) -> String {
+    if list.is_empty() {
+        return "(none)".into();
+    }
+    list.iter()
+        .map(|o| format!("“{o}”"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What a click by ref on a native dropdown is: Chrome's own menu would
+/// open outside the page, where nothing here reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dropdown {
+    /// Not one: click as usual.
+    No,
+    /// The `<select>` itself.
+    Select,
+    /// One of its options.
+    Option,
+}
+
+/// Which it is, from the node as Chrome described it. A select shown as a
+/// list (`multiple`, `size` over 1) is clicked as usual. Pure.
+pub fn dropdown_kind(described: &Value) -> Dropdown {
+    let node = &described["node"];
+    let attrs: Vec<String> = node["attributes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_ascii_lowercase)
+                .collect()
+        })
+        .unwrap_or_default();
+    let listbox = attrs.chunks(2).any(|kv| match kv {
+        [k, v] => k == "multiple" || (k == "size" && v.parse::<u32>().is_ok_and(|n| n > 1)),
+        _ => false,
+    });
+    match crate::agent_browser::page::node_name_of(described).as_str() {
+        "SELECT" if !listbox => Dropdown::Select,
+        "OPTION" => Dropdown::Option,
+        _ => Dropdown::No,
+    }
+}
+
+/// The roles a native dropdown or its option reads as.
+fn maybe_dropdown(label: &str) -> bool {
+    matches!(
+        label.split_whitespace().next().unwrap_or(""),
+        "combobox" | "option" | "MenuListOption" | "menuitem" | "listbox"
+    )
+}
+
+/// A click by ref on a native dropdown: an option is chosen the way `select`
+/// chooses it; the dropdown itself isn't opened (its menu is Chrome's own),
+/// and the agent is told to use `select`, with the options. `None`: an
+/// ordinary click.
+fn native_dropdown_click(
+    conn: &Conn,
+    p: &ExtPage,
+    r: &str,
+    node: &RefTarget,
+) -> Result<Option<String>, String> {
+    if !maybe_dropdown(&node.label) {
+        return Ok(None);
+    }
+    let Ok(described) = p.cdp(
+        "DOM.describeNode",
+        json!({ "backendNodeId": node.backend_node_id }),
+    ) else {
+        return Ok(None);
+    };
+    let old = super::older(&conn.extension_version, FORMS_SINCE);
+    match dropdown_kind(&described) {
+        Dropdown::No => Ok(None),
+        Dropdown::Select => {
+            let options = if old {
+                String::new()
+            } else {
+                match p.select_option(node.backend_node_id, "") {
+                    Ok(crate::agent_browser::page::Selected::Options(list)) => {
+                        format!(" Its options: {}.", options_line(&list))
+                    }
+                    _ => String::new(),
+                }
+            };
+            Err(format!("Nothing was clicked: {r} is a dropdown whose menu is Chrome's own, outside the page, so a click can't choose from it. Use select with ref {r} and the option's text.{options}"))
+        }
+        Dropdown::Option if old => Err(forms_need_update(
+            &conn.extension_version,
+            "choose from a dropdown",
+        )),
+        Dropdown::Option => {
+            let got = p.select_option(node.backend_node_id, "").map_err(|e| {
+                refused_means_update(e, &conn.extension_version, "choose from a dropdown")
+            })?;
+            selected_answer(got, "").map(|v| v[0]["text"].as_str().map(str::to_string))
+        }
+    }
+}
+
+/// Files an agent may upload: a file in its own folder or one of the user's
+/// projects, never one that holds secrets (`agents::files::shareable`, the
+/// rules `share_result` uses), at most [`MAX_UPLOAD`].
+pub fn uploadable(
+    raw: &str,
+    home: &std::path::Path,
+    roots: &[std::path::PathBuf],
+) -> Result<std::path::PathBuf, String> {
+    let path = crate::agents::files::shareable(raw, home, roots).map_err(|e| {
+        e.replace("You can only share files", "You can only upload files")
+            .replace("isn't copied into the chat, where it would also reach the user's phone. Nothing was shared.", "isn't uploaded anywhere. Nothing was uploaded.")
+    })?;
+    let size = std::fs::metadata(&path)
+        .map(|m| m.len())
+        .unwrap_or(u64::MAX);
+    if size > MAX_UPLOAD {
+        return Err(format!(
+            "That file is over {} MB.",
+            MAX_UPLOAD / (1024 * 1024)
+        ));
+    }
+    Ok(path)
+}
+
+/// The largest file `upload` takes (it goes to the page in 512 KB pieces).
+pub const MAX_UPLOAD: u64 = 30 * 1024 * 1024;
+
+/// A file's media type, by its extension, for the page's `accept` check.
+pub fn file_mime(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "avif" => "image/avif",
+        "tif" | "tiff" => "image/tiff",
+        _ => crate::agents::attachments::mime_for(name),
+    }
+}
+
+/// Arguments that can't work, refused before anything is judged or asked.
+pub fn precheck(name: &str, args: &Value) -> Result<(), String> {
+    if name == "type"
+        && args.get("enter").and_then(Value::as_bool) == Some(true)
+        && args.get("ref").and_then(Value::as_str).is_none()
+    {
+        return Err("`enter` needs the field's ref: read the page and type into it by ref, so the app can tell a tag box from a message box.".into());
+    }
+    Ok(())
 }
 
 /* ------------------------------------------------- console and requests */
@@ -1541,6 +1862,9 @@ pub async fn dispatch_as(
                 .unwrap_or_else(|| json!({}));
             if !TOOLS.iter().any(|t| t.name == name) {
                 return fail(-32602, &format!("Unknown tool: {name}"));
+            }
+            if let Err(why) = precheck(&name, &args) {
+                return ok(result(vec![text(why)], true));
             }
             let tool = format!("{USER_CHROME_SERVER}{name}");
             // A session is the user at the keyboard: never outside text.

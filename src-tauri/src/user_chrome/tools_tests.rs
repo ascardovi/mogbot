@@ -21,15 +21,16 @@ fn the_agents_browser_tools_are_all_here_with_the_same_arguments() {
             .iter()
             .find(|o| o.name == t.name)
             .unwrap_or_else(|| panic!("{} is missing", t.name));
-        assert_eq!(
-            (ours.schema)(),
-            (t.schema)(),
-            "{}'s arguments differ",
-            t.name
-        );
+        // The same arguments; the user's Chrome may take more (`type`'s
+        // `enter`), never fewer or different ones.
+        let (o, a) = ((ours.schema)(), (t.schema)());
+        assert_eq!(o["required"], a["required"], "{}'s required differ", t.name);
+        for (k, v) in a["properties"].as_object().unwrap() {
+            assert_eq!(&o["properties"][k], v, "{}'s {k} differs", t.name);
+        }
     }
     let names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
-    for extra in ["hover", "browsers", "use_browser"] {
+    for extra in ["hover", "browsers", "use_browser", "select", "upload"] {
         assert!(names.contains(&extra));
     }
     let mut sorted = names.clone();
@@ -215,9 +216,11 @@ fn the_extension_relays_exactly_the_page_logics_methods_and_expressions() {
         assert!(js.contains(&double), "cdp.js doesn't allow {double}");
     }
     // Nothing else: every quoted CDP method in the file is one of ours, a
-    // domain the extension switches on itself, or an event it keeps for
-    // read_console / read_network.
+    // domain the extension switches on itself (and the focus it pretends
+    // the agents' window has), or an event it keeps for read_console /
+    // read_network.
     let own = [
+        "Emulation.setFocusEmulationEnabled",
         "Page.enable",
         "DOM.enable",
         "Accessibility.enable",
@@ -441,4 +444,148 @@ fn the_logs_op_has_the_shape_the_extension_reads() {
         json!({ "kind": "tab_logs", "agent": "ops", "tab_id": 3, "log": "network", "since": null, "limit": 200 })
     );
     assert_eq!(op.agent(), Some("ops"));
+}
+
+#[test]
+fn a_click_on_a_native_dropdown_is_told_apart_from_a_list() {
+    let d = |name: &str, attrs: Value| json!({ "node": { "nodeName": name, "attributes": attrs } });
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["id", "status"]))),
+        Dropdown::Select
+    );
+    assert_eq!(dropdown_kind(&d("select", json!([]))), Dropdown::Select);
+    assert_eq!(
+        dropdown_kind(&d("OPTION", json!(["value", "pub"]))),
+        Dropdown::Option
+    );
+    // Shown as a list: its options are on the page, clicked as usual.
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["multiple", ""]))),
+        Dropdown::No
+    );
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["size", "5"]))),
+        Dropdown::No
+    );
+    assert_eq!(
+        dropdown_kind(&d("SELECT", json!(["size", "1"]))),
+        Dropdown::Select
+    );
+    assert_eq!(
+        dropdown_kind(&d("DIV", json!(["role", "combobox"]))),
+        Dropdown::No
+    );
+    assert_eq!(dropdown_kind(&json!({})), Dropdown::No);
+    assert!(maybe_dropdown("combobox \"Status\""));
+    assert!(maybe_dropdown("option \"Draft\""));
+    assert!(!maybe_dropdown("button \"Publish\""));
+}
+
+#[test]
+fn enter_with_type_needs_a_ref_and_says_why_it_was_not_pressed() {
+    assert!(precheck("type", &json!({"text": "a", "enter": true})).is_err());
+    assert!(precheck("type", &json!({"text": "a", "enter": true, "ref": "ref_1"})).is_ok());
+    assert!(precheck("type", &json!({"text": "a"})).is_ok());
+    assert!(precheck("click", &json!({"enter": true})).is_ok());
+    assert!(enter_not_pressed("form", "0.1.4").contains("submit its form"));
+    assert!(enter_not_pressed("rich", "0.1.4").contains("editor"));
+    let old = enter_not_pressed("old", "0.1.3");
+    assert!(old.contains("0.1.3") && old.contains(FORMS_SINCE), "{old}");
+    assert!(enter_not_pressed("other", "0.1.4").contains("press Enter"));
+}
+
+#[test]
+fn an_older_extension_is_named_for_the_form_tools() {
+    assert!(crate::user_chrome::older("0.1.3", FORMS_SINCE));
+    assert!(!crate::user_chrome::older("0.1.4", FORMS_SINCE));
+    let line = forms_need_update("0.1.3", "upload a file");
+    assert!(
+        line.contains("0.1.3") && line.contains(FORMS_SINCE) && line.contains("Nothing was done")
+    );
+    // A refusal from the extension reads as that, other errors as they are.
+    assert_eq!(
+        refused_means_update(
+            "The extension refused that (x).".into(),
+            "0.1.3",
+            "upload a file"
+        ),
+        line
+    );
+    assert_eq!(refused_means_update("Other".into(), "0.1.3", "x"), "Other");
+    // This build ships an extension new enough.
+    let manifest: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../chrome-extension/extension/manifest.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(!crate::user_chrome::older(
+        manifest["version"].as_str().unwrap(),
+        FORMS_SINCE
+    ));
+}
+
+#[test]
+fn select_answers_say_what_happened() {
+    use crate::agent_browser::page::Selected;
+    let ok = selected_answer(Selected::Chosen("Published".into()), "pub").unwrap();
+    assert!(ok[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Selected “Published”"));
+    let e = selected_answer(
+        Selected::Options(vec!["Draft".into(), "Published".into()]),
+        "Gone",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("“Gone”") && e.contains("“Draft”, “Published”"),
+        "{e}"
+    );
+    let e = selected_answer(Selected::Options(vec!["A".into()]), "").unwrap_err();
+    assert!(e.starts_with("Say which option"), "{e}");
+    assert!(selected_answer(Selected::NotSelect, "x")
+        .unwrap_err()
+        .contains("Click it to open"));
+}
+
+#[test]
+fn uploads_come_only_from_the_agents_folder_or_a_project_and_never_a_secret() {
+    let base = std::env::temp_dir().join(format!("uc-upload-{}", std::process::id()));
+    let home = base.join("home");
+    let project = base.join("project");
+    let elsewhere = base.join("elsewhere");
+    for d in [&home, &project, &elsewhere] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(home.join("report.pdf"), b"%PDF").unwrap();
+    std::fs::write(project.join("hero.png"), b"png").unwrap();
+    std::fs::write(project.join(".env"), b"KEY=1").unwrap();
+    std::fs::write(elsewhere.join("x.png"), b"png").unwrap();
+    let roots = vec![home.clone(), project.clone()];
+    assert!(
+        uploadable("report.pdf", &home, &roots).is_ok(),
+        "relative to its home"
+    );
+    assert!(uploadable(project.join("hero.png").to_str().unwrap(), &home, &roots).is_ok());
+    let e = uploadable(elsewhere.join("x.png").to_str().unwrap(), &home, &roots).unwrap_err();
+    assert!(e.contains("only upload files"), "{e}");
+    let e = uploadable(project.join(".env").to_str().unwrap(), &home, &roots).unwrap_err();
+    assert!(e.contains("Nothing was uploaded"), "{e}");
+    // Through a link, judged where it lands.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(elsewhere.join("x.png"), home.join("link.png")).unwrap();
+        assert!(uploadable("link.png", &home, &roots).is_err());
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(file_mime("a.PDF"), "application/pdf");
+    assert_eq!(file_mime("clip.mov"), "video/quicktime");
+    assert_eq!(
+        file_mime("x.docx"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert_eq!(file_mime("noext"), "application/octet-stream");
 }

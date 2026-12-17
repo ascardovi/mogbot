@@ -257,6 +257,55 @@ const SEARCH_BOXES: &[&str] = &[
     "combobox",
 ];
 
+/// Words in a box's label that mean what's typed there goes to people: a
+/// message, a reply, a comment, a post. Enter in such a box is a send, even
+/// when an agent says it only adds a value (`type` with `enter`).
+const MESSAGE_BOXES: &[&str] = &[
+    "message",
+    "messages",
+    "reply",
+    "comment",
+    "comments",
+    "chat",
+    "post",
+    "tweet",
+    "compose",
+    "write",
+    "send",
+    "dm",
+    "mail",
+    "email",
+    "to",
+    "cc",
+    "bcc",
+    "recipient",
+    "recipients",
+    "caption",
+    "status",
+    "say",
+    "note",
+    "answer",
+    "review",
+];
+
+/// A one-line box where Enter after typing adds a value (a tag, a keyword,
+/// a list item) rather than sending: a text field or combobox whose label
+/// names no send and no message (`type` with `enter`). The page checks the
+/// rest when it runs (`agent_browser::page::ENTER_SAFE_JS`: no form Enter
+/// would submit, not an editor). Pure.
+pub fn adds_value(label: &str) -> bool {
+    let role = label.split_whitespace().next().unwrap_or("");
+    // Named: a box with no name can't be told from a message box.
+    let named = label.contains('"') && !name_in(label).is_empty();
+    matches!(role, "textbox" | "searchbox" | "combobox")
+        && named
+        && sends(label).is_none()
+        && !password_field(label)
+        && !words(&name_in(label))
+            .iter()
+            .any(|w| MESSAGE_BOXES.contains(&w.as_str()))
+}
+
 /* ------------------------------------------------------- page memory */
 
 /// What the agent's browser showed, from its own calls' answers: which
@@ -334,7 +383,10 @@ fn on_typed(page: &mut Page, name: &str, input: &Value) {
 /// An agents' browser call about to run: what it types, for the send card.
 pub fn note_typed_agents(agent_id: &str, name: &str, input: &Value) {
     let (n, i) = agents_equivalent(name, input);
-    note_agents_page(agent_id, |p| on_typed(p, &n, &i));
+    note_agents_page(agent_id, |p| {
+        on_typed(p, &n, &i);
+        on_target(p, &n, &i);
+    });
 }
 
 static PAGES: Mutex<Option<HashMap<String, Page>>> = Mutex::new(None);
@@ -419,6 +471,7 @@ fn on_call(page: &mut Page, name: &str, input: &Value) {
         return;
     }
     on_typed(page, name, input);
+    on_target(page, name, input);
     match name {
         "navigate" | "tabs_create_mcp" => {
             if let Some(url) = input.get("url").and_then(Value::as_str) {
@@ -432,6 +485,13 @@ fn on_call(page: &mut Page, name: &str, input: &Value) {
                 }
             }
         }
+        _ => {}
+    }
+}
+
+/// The control a fill or a click acts on becomes the one Enter goes to.
+fn on_target(page: &mut Page, name: &str, input: &Value) {
+    match name {
         "form_input" => page.last_target = target_of(page, input),
         "computer" => {
             let action = input.get("action").and_then(Value::as_str).unwrap_or("");
@@ -867,13 +927,29 @@ fn interaction_may_go(level: Level, page: &Page, name: &str, input: &Value) -> b
         }
     };
     match name {
-        "form_input" => match target_of(page, input) {
-            Some(label) if hard && password_field(&label) => false,
-            // Filling in a field doesn't send; pressing its button does.
-            Some(label) if hard => final_submit(&label, level).is_none() || is_field(&label),
-            Some(label) => sends(&label).is_none() || is_field(&label),
-            None => !unsure(url),
-        },
+        "form_input" => {
+            let filled = match target_of(page, input) {
+                Some(label) if hard && password_field(&label) => false,
+                // Filling in a field doesn't send; pressing its button does.
+                Some(label) if hard => final_submit(&label, level).is_none() || is_field(&label),
+                Some(label) => sends(&label).is_none() || is_field(&label),
+                None => !unsure(url),
+            };
+            if input.get("enter").and_then(Value::as_bool) != Some(true) {
+                return filled;
+            }
+            // Typed, then Enter (`type` with `enter`): free where Enter adds
+            // a value (a tag box) or searches; elsewhere judged as Enter.
+            filled
+                && match target_of(page, input) {
+                    Some(label) => {
+                        (adds_value(&label) && !money_page(url))
+                            || (search_box(&label) && !sensitive_page(url))
+                            || (full && !money_page(url) && !password_field(&label))
+                    }
+                    None => false,
+                }
+        }
         "computer" => {
             let action = input.get("action").and_then(Value::as_str).unwrap_or("");
             if CLICKS.contains(&action) {
@@ -1865,6 +1941,16 @@ pub fn agents_equivalent(name: &str, input: &Value) -> (String, Value) {
         "close_tab" => ("tabs_close_mcp".into(), i),
         // A picture pasted from this Mac is an upload: the same rules.
         "attach_image" => ("upload_image".into(), i),
+        // A file from this Mac put on a form: an upload, judged as one.
+        "upload" => ("file_upload".into(), i),
+        // Choosing in a dropdown is filling in a field.
+        "select" => (
+            "form_input".into(),
+            with(
+                json!({}),
+                &[("value", input.get("value").cloned().unwrap_or(Value::Null))],
+            ),
+        ),
         "browsers" => ("list_connected_browsers".into(), i),
         "use_browser" => ("select_browser".into(), i),
         "hover" => {
@@ -1949,7 +2035,13 @@ pub fn note_user_chrome_page(agent_id: &str, f: impl FnOnce(&mut Page)) {
 /// A user's-Chrome call about to run: what it types, for the send card.
 pub fn note_typed_user_chrome(agent_id: &str, name: &str, input: &Value) {
     let (n, i) = agents_equivalent(name, input);
-    note_user_chrome_page(agent_id, |p| on_typed(p, &n, &i));
+    note_user_chrome_page(agent_id, |p| {
+        on_typed(p, &n, &i);
+        // Its `type {ref}` and `click {ref}` name the box a later Enter goes
+        // to: without this, Enter after typing into a search box by ref was
+        // judged as Enter in an unknown box and refused or asked.
+        on_target(p, &n, &i);
+    });
 }
 
 /// One of the app's own browser servers: the agents' browser, or the
@@ -2162,6 +2254,17 @@ pub fn describe(tool: &str, input: &Value, page: &Page) -> (String, String) {
             "A shortcut can do anything in your Chrome.".into(),
         ),
         "gif_creator" => ("Save a recording".into(), "A GIF of what it did.".into()),
+        "form_input" if input.get("enter").and_then(Value::as_bool) == Some(true) => {
+            let what = target.clone().unwrap_or_else(|| "a field".into());
+            (
+                format!(
+                    "Fill in “{}” and press Enter {}",
+                    clip(&what, 40),
+                    on(&site)
+                ),
+                "This could send what it typed.".into(),
+            )
+        }
         "form_input" => {
             let what = target.clone().unwrap_or_else(|| "a field".into());
             (

@@ -3027,6 +3027,23 @@ Linux the link is a Unix socket; on Windows a named pipe only this user can
 open, the host registered under `HKCU` (Chrome, Edge, Chromium). Design, trust,
 install routes and what's verified: docs/design/own-browser-layer.md.
 
+**Forms in your Chrome** (extension 0.1.4). `select` chooses in a native
+dropdown by the option's text or value (a click can't: its menu is Chrome's
+own); a click on an option's ref does the same, and a click on the dropdown
+itself answers its options. `type` with `enter` adds a tag or list item. It is
+judged as typing only in a named one-line box whose label names no send and
+no message (`browser_gate::adds_value`), and the page presses Enter only where
+it can't submit a form or send from an editor; anywhere else Enter asks as
+before. `upload` puts any file (30 MB, from the agent's own folder or a
+project, never a secret file: `share_result`'s rules) on the file input
+nearest the ref, hidden ones behind a drop zone too, and is judged as an
+upload: a card below Bold, the agent's own media free at Bold, everything but
+secrets at Unleashed, never under a plan. Choosing in a dropdown is judged as
+filling in a field. An older extension is named with the version to update
+to. The page memory now notes the box each `type` and `click` by ref names,
+so Enter after typing into a search box by ref runs on its own instead of
+being refused as "clicked by position".
+
 **Set up once, checked by the app.** ⌘K "Let agents use your browser…", the
 setup checklist and "What it can reach" open one guided card: Claude Code
 signed in (`claude auth status`), the extension in a Chrome profile, and a

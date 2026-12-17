@@ -1740,3 +1740,193 @@ fn three_position_clicks_in_your_chrome_are_one_card() {
         assert!(same_send_allowed(&a, &tool, &labelled), "labelled {l}");
     }
 }
+
+/// A CMS form in the user's Chrome (a Sanity Studio, 2026-12-17): fields
+/// that only add or choose, a comment box, and Publish.
+fn cms_form() -> Page {
+    let mut p = Page {
+        url: Some("https://acme.sanity.studio/structure/post;abc".into()),
+        ..Page::default()
+    };
+    for (r, l) in [
+        ("ref_1", "textbox \"Tags\""),
+        ("ref_2", "combobox \"Status\""),
+        ("ref_3", "option \"Published\""),
+        ("ref_4", "textbox \"Add a comment\""),
+        ("ref_5", "button \"Publish\""),
+        ("ref_6", "button \"Drop hero image here\""),
+        ("ref_7", "textbox"),
+        ("ref_8", "searchbox \"Search\""),
+    ] {
+        p.refs.insert(r.into(), l.into());
+    }
+    p
+}
+
+#[test]
+fn a_tag_typed_with_enter_is_typing_but_enter_in_a_message_box_still_asks() {
+    let p = cms_form();
+    let ty = |r: &str| json!({"ref": r, "text": "launch", "enter": true});
+    for level in [Level::Judgement, Level::GoHard] {
+        let g = |r: &str| gate_user_chrome_with(true, level, &agent(), "type", &ty(r), false, &p);
+        assert_eq!(g("ref_1"), Gate::Allow, "a tag box, {level:?}");
+        assert_eq!(g("ref_8"), Gate::Allow, "a search box, {level:?}");
+        assert_eq!(g("ref_4"), Gate::Ask, "a comment box, {level:?}");
+        // A box with no name can't be told from a message box.
+        assert_eq!(g("ref_7"), Gate::Ask, "an unnamed box, {level:?}");
+        // The same typing without Enter is free anywhere it was before.
+        let plain = json!({"ref": "ref_4", "text": "launch"});
+        assert_eq!(
+            gate_user_chrome_with(true, level, &agent(), "type", &plain, false, &p),
+            Gate::Allow
+        );
+    }
+    // "Check with me often" asks for every interaction, as before.
+    assert_eq!(
+        gate_user_chrome_with(
+            true,
+            Level::Often,
+            &agent(),
+            "type",
+            &ty("ref_1"),
+            false,
+            &p
+        ),
+        Gate::Ask
+    );
+    // A send in the exact-text sense only where Enter could send.
+    assert!(!outward_step_on(
+        &agent(),
+        "form_input",
+        &agents_equivalent("type", &ty("ref_1")).1,
+        &p
+    ));
+    assert!(outward_step_on(
+        &agent(),
+        "form_input",
+        &agents_equivalent("type", &ty("ref_4")).1,
+        &p
+    ));
+    // The card says Enter.
+    let (title, said) = describe_agents(&format!("{USER_CHROME_SERVER}type"), &ty("ref_4"), &p);
+    assert!(title.contains("press Enter"), "{title}");
+    assert_eq!(said, "This could send what it typed.");
+}
+
+#[test]
+fn adds_value_only_for_named_one_line_boxes_that_send_nothing() {
+    assert!(adds_value("textbox \"Tags\""));
+    assert!(adds_value("combobox \"Keywords\""));
+    for no in [
+        "textbox",
+        "textbox \"Message\"",
+        "textbox \"Write a reply…\"",
+        "textbox \"To recipients\"",
+        "button \"Add tag\"",
+        "textbox \"Password\"",
+        "textbox \"Post\"",
+    ] {
+        assert!(!adds_value(no), "{no}");
+    }
+}
+
+#[test]
+fn choosing_in_a_dropdown_is_filling_in_a_field() {
+    let p = cms_form();
+    for (r, v) in [("ref_2", "Published"), ("ref_3", "")] {
+        let input = json!({"ref": r, "value": v});
+        for level in [Level::Judgement, Level::GoHard, Level::FullSend] {
+            assert_eq!(
+                gate_user_chrome_with(true, level, &agent(), "select", &input, false, &p),
+                Gate::Allow,
+                "{r} {level:?}"
+            );
+        }
+        assert_eq!(
+            gate_user_chrome_with(true, Level::Often, &agent(), "select", &input, false, &p),
+            Gate::Ask
+        );
+    }
+    let (n, i) = agents_equivalent(
+        "select",
+        &json!({"ref": "ref_2", "value": "Draft", "tab": 3}),
+    );
+    assert_eq!(n, "form_input");
+    assert_eq!(i["value"], "Draft");
+    assert_eq!(i["tabId"], 3);
+}
+
+#[test]
+fn an_upload_to_a_form_is_judged_as_an_upload() {
+    let p = cms_form();
+    let input = json!({"ref": "ref_6", "path": "/Users/someone/Desktop/hero.png"});
+    assert_eq!(agents_equivalent("upload", &input).0, "file_upload");
+    // Below Bold every upload asks; at Bold one that isn't the agent's own
+    // media asks; Unleashed asks only for secrets.
+    for level in [Level::Often, Level::Judgement, Level::GoHard] {
+        assert_eq!(
+            gate_user_chrome_with(true, level, &agent(), "upload", &input, false, &p),
+            Gate::Ask,
+            "{level:?}"
+        );
+    }
+    assert_eq!(
+        gate_user_chrome_with(true, Level::FullSend, &agent(), "upload", &input, false, &p),
+        Gate::Allow
+    );
+    let key = json!({"ref": "ref_6", "path": "/Users/someone/.ssh/id_ed25519"});
+    assert_eq!(
+        gate_user_chrome_with(true, Level::FullSend, &agent(), "upload", &key, false, &p),
+        Gate::Ask
+    );
+    // Never under a plan: uploads stay off plan grants, as before.
+    let a = agent();
+    note_user_chrome_page(&a.id, |pg| *pg = cms_form());
+    assert_eq!(
+        plan_step(&a, &format!("{USER_CHROME_SERVER}upload"), &input),
+        None
+    );
+    let (title, _) = describe_agents(&format!("{USER_CHROME_SERVER}upload"), &input, &p);
+    assert!(title.starts_with("Upload a file"), "{title}");
+}
+
+/// Found 2026-12-17: Enter after typing into a box by ref was judged as
+/// Enter in a box clicked by position ("Nothing ran"), because the user's
+/// Chrome never noted which box its `type` and `click` named.
+#[test]
+fn enter_goes_to_the_box_the_last_type_or_click_named() {
+    let id = "enter-target-test";
+    note_user_chrome_page(id, |pg| *pg = cms_form());
+    note_typed_user_chrome(id, "type", &json!({"ref": "ref_8", "text": "launch"}));
+    let p = page_of(&user_chrome_key(id));
+    assert_eq!(p.last_target.as_deref(), Some("searchbox \"Search\""));
+    let enter = json!({"key": "Enter"});
+    assert_eq!(
+        gate_user_chrome_with(true, Level::Judgement, &agent(), "press", &enter, false, &p),
+        Gate::Allow
+    );
+    assert!(!only_unlabelled_enter(
+        Level::Judgement,
+        &agent(),
+        false,
+        "computer",
+        &agents_equivalent("press", &enter).1,
+        &p
+    ));
+    // Into a tag box, a bare Enter still asks (it could submit a form): the
+    // free way is type with enter, which the page checks.
+    note_typed_user_chrome(id, "click", &json!({"ref": "ref_1"}));
+    let p = page_of(&user_chrome_key(id));
+    assert_eq!(p.last_target.as_deref(), Some("textbox \"Tags\""));
+    assert_eq!(
+        gate_user_chrome_with(true, Level::Judgement, &agent(), "press", &enter, false, &p),
+        Gate::Ask
+    );
+    // The agents' own browser notes it too.
+    note_agents_page(id, |pg| *pg = cms_form());
+    note_typed_agents(id, "type", &json!({"ref": "ref_8", "text": "x"}));
+    assert_eq!(
+        page_of(&agents_key(id)).last_target.as_deref(),
+        Some("searchbox \"Search\"")
+    );
+}

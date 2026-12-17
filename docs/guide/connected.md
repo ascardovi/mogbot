@@ -39,6 +39,11 @@ which requests it made, with their status. That is reading, so it never asks. It
 time since the agent first read or used that tab, and needs Mogbot for Chrome 0.1.3 or later; with
 an older one the agent says which version to update to.
 
+Agents can fill in forms there too: choose from dropdowns, add tags, and upload a file from their
+own folder or a project (never one holding secrets). An upload asks you first, as below Bold any
+upload does; choosing and typing don't. These need Mogbot for Chrome 0.1.4 or later; with an older
+one the agent says which version to update to.
+
 ### In project tabs and your own Terminal
 
 Project tabs you open here (Claude Code or Codex) get the same Chrome tools while Mogbot for Chrome
