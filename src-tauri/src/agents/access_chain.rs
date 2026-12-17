@@ -41,7 +41,7 @@
 //! Reading a link the user gave isn't a login: it's read directly first
 //! (claude.ai artifacts through Claude Code's `Artifact` tool, anything else
 //! fetched), and the browser only when it needs a signed-in page
-//! (`prompts::links_section`).
+//! (the brief's Access section, `prompts::BRIEF`).
 //!
 //! Full design: docs/agents.md, "Just try first".
 

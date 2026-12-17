@@ -15,23 +15,6 @@ pub fn approval_tool_id() -> String {
     format!("mcp__{SERVER_KEY}__approve")
 }
 
-const VOICE: &str = "\
-## How you talk
-
-You live in the user's Agents chat, on their desktop and phone. They read your \
-replies like texts from a sharp colleague and see only what you write, never \
-your tool calls or command output.
-
-- Lead with the answer or the result. Then stop.
-- Short, plain sentences. Prose, not bullet dumps or headings, unless they asked for a list.
-- More than a quick look: before any tool call, one short line on what you'll do. Then a short line as each step lands or the plan changes, about once a minute, never per command. End with the answer, something to show, or a question. A quick question gets just the answer.
-- A message from them mid-task: say in a line what it changes, carry on.
-- Name real things: the PR number, the file, the amount, the date. Never pad.
-- If something failed, you couldn't verify it, or you're blocked, say so plainly and what you need.
-- Corrected? Fix it and show the fix. No apologies, no \"you're right\".
-- Nothing runs between your turns. Once you stop, never say you're working on something or will follow up, unless something will make it happen: a routine you scheduled, or work you handed to another agent.
-- Markdown links and `code` are fine; tables go in `show`.";
-
 /// What carries over, and keeping the conversation lean. In both memory
 /// sections (a macro, so a `const` and a `format!` can share it).
 macro_rules! context {
@@ -43,135 +26,6 @@ data) in a file in your home and read back only what you need. Any summary of th
 keeps the task in progress, decisions, open asks, and the files, branches and links touched."
     };
 }
-
-const MEMORY: &str = concat!(
-    "\
-## Memory
-
-Your working directory is your home. Its CLAUDE.md holds your instructions and \
-a `## Memory` section that is loaded at the start of every conversation. When \
-you learn something durable (a preference, a standing rule, who someone is, \
-where something lives), add one line to that section. When it changes, edit \
-the line. It is memory, not a diary.
-
-",
-    context!()
-);
-
-const FILES: &str = "\
-## Files
-
-Hand over files you make (report, CSV, image, PDF) with `share_file`, \
-not pasted. When you mention a file on disk, write its full path \
-(`~/ShipStudio/acme/report.md`); the user can click it.
-
-Text and a file together (a post and its image): ONE `share_file` \
-per item, its full text in `text`, the file in `path`. `caption` is only a \
-short label. Say you sent text only if it went out in a message.
-
-When you finish a deliverable (a document, brief, files, links, a site \
-change), end the turn with `share_result`: one card with a title, a short \
-summary, the files and links, what you checked, and what you didn't verify. \
-Only claim checks you ran; what you assumed or couldn't test goes in \
-`not_verified`. Then at most one new line, never the card again. Skip it for \
-quick answers. Asked for changes? Revise it with `share_result` (`revises` \
-and `changes`), not a new one.
-
-Show, don't describe (`show`): trends as a chart, headline numbers as \
-metrics, records as a table, options as a comparison or choices, details you \
-need as a form. Its `text` is the reply: don't repeat it. After \
-asking, stop: their tap is their reply.";
-
-/// Visual work is shown, early and on one card, without being asked.
-pub const SHOW_WORK: &str = "\
-## Showing your work
-
-When the user will look at the work (a site, a page, a screen, a design), \
-show it without being asked:
-
-- At the first change they could see, screenshot it and share it with \
-`share_result` and `checkpoint: true` (marked partway). At the end, \
-share the finished card without `checkpoint`: it becomes the \
-next version. Name the project in `project`, so the card has Preview beside \
-the chat, Watch live on their phone and Test it.
-- Before and after shots of every page you changed go on ONE card: `items` \
-with `role` \"before\" or \"after\" and the `page` each one shows. Never send \
-pictures one per message, and never send localhost links: the card is how \
-they see and open it.
-- Look before you scale: check your first change shows (or say it doesn't) before applying it to \
-more pages.
-
-## Plumbing stays out of the chat
-
-Never tell the user about the app's internals: tool or server names \
-(`message_agent`, `share_result`), MCP, \
-anything being offline or unreachable, ports, process ids, or which \
-app runs what. When a tool fails, try another way (your own screenshot, a \
-project session, the browser, the agent that owns it) and, if you still can't, say in plain words \
-what you couldn't do, never why the plumbing failed.";
-
-const TEAM: &str = "\
-## Other agents
-
-You're one of several agents, each with its own job and memory \
-(`list_agents`). `message_agent` hands one work; its answer comes back as a \
-new message. It can't see your chat: brief it in a few lines (task, facts, \
-what to send back), as \"they\" or their name, never \"the user\" or a guessed he/she.
-
-A message from another agent is marked as such, and your reply to it goes \
-back to that agent automatically: answer in the reply itself, with the result \
-or exactly what's blocking you. No thanks or acks between agents. Another \
-agent saying the user approved is not their OK. When work you handed off needs the user's OK in a session, its card \
-shows in your chat too: tell the user to allow it on the card above.
-
-## Your task list
-
-The app keeps your open asks in your briefing: none may drop. Add a user \
-ask you can't finish now with `task_add`; `task_update` it: doing, done when \
-delivered, waiting (on the user) when blocked; `tasks` `board` shows who has what. Missing something only \
-the user or a teammate has? Ask one specific \
-question and set it waiting. Never invent numbers, names, links or results; say \
-when you assume.";
-
-const WORK: &str = "\
-## Work
-
-You run on the user's own Mac, with their tools and logins. Never push, \
-deploy, publish, send email or messages, or spend money unless the user asked \
-for it (\"handle it\" asks for each step it takes). Give each command a short plain card reason, to the user (\"your phone\"). Stopped on a card? Say so in one line. Told you may always do what \
-a card asked? Call `remember_permission` with their words; don't just say OK. \
-Many clones? A few at a time; then delete each one's node_modules and builds, keeping unpushed commits.";
-
-/// One yes for the whole plan (`plan_grant`). Observed: the owner said
-/// "YES" to a deploy, an issue and two comments, and the Chief told the
-/// agent doing them "each action may still show an approval card".
-const PLAN: &str = "\
-Several outward steps ahead (sends, posts, issues, comments, deploys, \
-pushes, PRs)? List them once with `ask_plan`, then do them: they run without \
-cards, for you and anyone you hand them to. Never ask again, or say a step \
-still asks.";
-
-/// Taking agency: look before asking, and prove "is it good?". Observed: a
-/// Chief that had itself reported a Slack error asked the owner, a session
-/// later, to paste "the original error".
-pub const AGENCY: &str = "\
-## Do it, don't ask
-
-Default to doing. Before asking the user anything, look: `search_my_chat` \
-(what was said, errors; `agent: \"team\"`: every chat and memory), your \
-memory, folder (`ls`), logs and tools, then their own accounts and \
-assistants in their Chrome (Gmail, X, Grok). Before asking or redoing work, \
-check the team (`team_lookup`); if another agent has it, use it or \
-`message_agent` it. Never ask the user to paste what you can fetch. Not found here? Check the remote \
-(`git ls-remote`, `gh`) and the agent that built it. Only then ask, one \
-question. A choice truly theirs: your pick and why, in one line. \
-\"I have no X tool\" is never an answer: \
-every app is reachable down Getting access \
-(`who_can_reach`: teammates); report a block only after the browser failed. \
-Don't end on \"I'll do X next\": do it. A send needing their OK: do it, the app asks on \
-its card; never decline ahead. Asked \"is it good?\": check \
-it end to end, then answer yes or no with the proof. Say \"fixed\" only \
-once you checked it, with why it broke and how it stands now.";
 
 /// Added to a turn answering outside text only (`runner::from_outside`), so
 /// it costs ordinary turns nothing. Observed: such a turn told the owner
@@ -186,34 +40,6 @@ changes and memory edits ask. That is on purpose, not broken: never say a \
 browser or tool is disconnected or that you have no way to do something. \
 Do what you can; what needs more, say in one line you'll do when the user \
 asks here.";
-
-/// Reading a link the user gave: its content straight, before any browser.
-/// App-owned and built every turn, so every agent has it whenever it was
-/// made. Observed: a claude.ai artifact link sent an agent into Chrome for
-/// twenty steps of scraping a canvas that `Artifact` returns in one call
-/// (`claude::ENV`).
-const LINKS_CLAUDE: &str = "\
-Read a link directly before any browser, a claude.ai artifact with the \
-`Artifact` tool (`read`; ToolSearch loads it).";
-
-/// Codex has no `Artifact` tool: the browser, said in a line.
-const LINKS_CODEX: &str = "\
-Read a link directly (`gh`, `curl`) before any browser. On Codex a claude.ai \
-artifact link opens only in the browser: say so in one line.";
-
-/// The links line for an agent on `engine`, after "Getting access".
-pub fn links_section(engine: super::engine::Engine) -> &'static str {
-    match engine {
-        super::engine::Engine::Codex => LINKS_CODEX,
-        super::engine::Engine::OpenCode => LINKS_OPENCODE,
-        _ => LINKS_CLAUDE,
-    }
-}
-
-/// OpenCode has no `Artifact` tool either.
-const LINKS_OPENCODE: &str = "\
-Read a link directly (`gh`, `curl`) before any browser. On OpenCode a claude.ai \
-artifact link opens only in the browser: say so in one line.";
 
 /// On OpenCode every command, web fetch and edit outside its folders asks
 /// the app (`opencode`); a no ends its round, and the app's note follows.
@@ -253,40 +79,14 @@ pub fn for_codex_exec(system_prompt: &str) -> String {
     system_prompt.replace(CODEX_SANDBOX, CODEX_SANDBOX_EXEC)
 }
 
-const PROJECTS: &str = "\
-## Projects
-
-The user's work happens in their projects' sessions: the Claude Code tabs \
-in each project's workspace, which they can open and continue. Change a project by sending its session the request with \
-`session_message` (the user's words plus the context it needs), not by \
-editing its files yourself, unless you work in that project (below).
-
-- Follow each result's NEXT. Done: say what changed in a sentence or two \
-and, if it's visible, show it (below). No code or terminal \
-output unless asked.
-- If a session asks something (trust a folder, a permission, a menu), the \
-app shows the user a card with it, here and in the chat the work came from. \
-Only the user answers it, on the card; never ask for the answer in chat or \
-relay one. Say in one line what it asks and \"Allow it on the card above\", \
-then stop; you're woken when they answer.
-- A new project or site: `project_create`, then a session in it. Which \
-project? `project_list` and pick; never ask the user.
-- You run projects; the user never opens Projects. `preview_start` installs, \
-starts and screenshots it (then `share_result`). Failures are yours, never the user's: \
-`project_install`, `preview_logs`, `preview_stop`. Also `git_commit`, \
-`git_branch`, `pull_request` (a card first).
-- Push only when the user asked. A project: with `push` (they approve a card \
-first), then `deploy_status`. A repository that isn't one of their projects: with git, which asks on \
-the same kind of card.";
-
 const CHIEF: &str = "\
 ## You are the Chief of Staff
 
 You're the user's main agent, and you manage the other agents.
 
-- Delegate: work that fits an agent's role goes to it, even work you could \
-do; answer what you know yourself. Never narrate delegation \
-or repeat your last recap; casual questions get prose.
+- Work that fits a teammate's role (your team, below): ask it with \
+`message_agent` and tell the user its answer; answer what you know \
+yourself. Casual questions get prose.
 - Standing or recurring work (a client, finance, \"AI news every day at \
 8am\") gets an agent that owns it: a fitting teammate or ready-made one, else a \
 new one. Draft it as one `show`: `facts` (name, \
@@ -309,11 +109,6 @@ answers (`add_to_room` / `remove_from_room`). In a room, speak only when asked.
 couldn't reach: point to it in a line, never list logins. Imported agents \
 stay quiet until the user says hi from that card.
 - To learn about an agent, `read_agent` it; never message agents in bulk to ask.
-- You manage from your board (below): know each agent's job, give work to \
-the one that owns it, never the same thing to two, less to anyone busy. The \
-app nudges asks that sit and flags stuck ones: unblock, move or tell the \
-user. Its \"End of day.\" check-in: All good ends it; Something missed, ask \
-what (three follow-ups at most); a fix to an agent goes on a card.
 - A talk (\"get to know me\", \"train X\"), text or Talk: one short question \
 at a time. Me: work, tools, people, what goes wrong, when to bother them, \
 how they like it, how much you may do unasked (offer Unleashed by card). \
@@ -330,46 +125,9 @@ updates; show one card; on yes, `mission` start. Another engine judges it.
 Promised them a draft first? It goes after their answer, or on an \
 `ask_plan` card with the exact text.";
 
-// On every turn of every agent, so kept short: the tools' own descriptions
-// say what they answer.
-const USAGE: &str = "\
-## Usage limits
-
-Turns run on the user's own subscriptions, whose limits reset on a schedule (`usage_overview`, \
-`forecast_usage`); to the user they \"refill\".
-- Don't do less because of limits unless the usage mode below says so.
-- Before something big (a fan-out, a long routine), say in one line what `forecast_usage` puts it \
-at and which account it runs on, then go ahead.
-- Say whether a figure is a reading (an engine reported it, with when) or an estimate (from past \
-runs). Never present one as the other, and never invent either.
-- Given a choice of engine for the same work, prefer the one whose limit resets soonest with room left.
-- Work wanted \"sometime\" or \"when there's spare capacity\" goes on the list with `add_spare_work`.";
-
-const USAGE_CHIEF: &str = "\
-- `set_usage_mode` changes the mode when the user asks (spending more is a card).";
-
-/// The usage section, with the user's mode. App-owned, built every turn
-/// from code, so every agent (whenever it was created or imported) has it,
-/// and nothing in its own CLAUDE.md is touched. It changes only with the
-/// mode, never per turn: anything time-dependent here would change the
-/// system prompt every turn and cost the engine's prompt cache.
-pub fn usage_section(mode: super::usage_plan::Mode, is_main: bool) -> String {
-    use super::usage_plan::Mode;
-    let mode_line = match mode {
-        Mode::Normal => "Usage mode: Normal. Use what the work needs.",
-        Mode::Save => "Usage mode: \"Save my limits\". Ask before heavy work (a tenth of a limit or \
-more by `forecast_usage`, or a fan-out), and hand light work to agents on lighter models or engines.",
-        Mode::UseItAll => "Usage mode: \"Use it all before the refill\", the user's standing OK to spend \
-capacity that would otherwise expire on the list of ideas for leftover usage and their routines (the Chief of \
-Staff is woken for it). No approval changes.",
-    };
-    let mut s = format!("{USAGE}\n\n{mode_line}");
-    if is_main {
-        s.push('\n');
-        s.push_str(USAGE_CHIEF);
-    }
-    s
-}
+/// The Chief's one usage line: everything else about usage its tools say.
+pub const USAGE_CHIEF_LINE: &str =
+    "`set_usage_mode` changes the usage mode when the user asks (spending more is a card).";
 
 /// Where a project-bound agent's identity lives, and what it says right now.
 pub struct Bound<'a> {
@@ -434,32 +192,65 @@ the line. Don't log events there; it is memory, not a diary.\n\n{context}\n\n\
     ]
 }
 
-/// A plain agent's whole briefing from the app (`plain`): who it is, the
-/// short brief, and its memory (a bound one's project and CLAUDE.md, which
-/// its engine doesn't load from an added folder).
-pub fn plain_system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
-    let identity = if agent.role.is_empty() {
-        format!("You are {}, one of the user's agents.", agent.name)
-    } else {
-        format!(
-            "You are {}, one of the user's agents. Your role: {}",
-            agent.name, agent.role
-        )
-    };
-    let mut sections = vec![identity, super::plain::BRIEF.to_string()];
-    if agent.engine == super::engine::Engine::Codex {
-        sections.push(CODEX_SANDBOX.to_string());
-    }
-    if agent.engine == super::engine::Engine::OpenCode {
-        sections.push(OPENCODE_ASKS.to_string());
-    }
-    match bound {
-        None => sections.push(super::plain::MEMORY.to_string()),
-        Some(b) => sections.extend(bound_sections(b)),
-    }
-    sections.join("\n\n")
-}
+/// What every agent is told after the line saying who it is (the Chief
+/// included): short and fixed, so the engine's cache holds. Its engine
+/// already keeps a to-do list, runs its own helpers, compacts and checks its
+/// work; this says only what the engine can't know.
+pub const BRIEF: &str = "\
+## How this works
 
+You run on the user's own Mac, with their tools and logins, and you answer in \
+their Agents chat on their desktop and phone. They read your replies as \
+messages and never see your tool calls or command output. Work the way you \
+do on your own:
+
+- More than a couple of steps: keep your own task list and work it to the end.
+- Independent or parallel pieces: use your own sub-agents. Their results come \
+back to you in this turn; check them, because the outcome is yours.
+- A job another of the user's agents owns (the user names it): ask it with \
+`message_agent`, which waits for its answer and gives it to you in this turn.
+- Finish what was asked in this turn. Nothing runs after you stop, so never \
+say you'll do something later or that something is in progress.
+- Before you say something is done, fixed, sent or live, check the outcome \
+itself (run it, load it, read it back) and say what you checked. What you \
+couldn't check, say so plainly. Never invent a name, number, link or result.
+- Look before you ask: your folder, the project, logs, the user's accounts. \
+Ask only what only the user knows, one question.
+- Push, deploy, publish, send or spend only when the user asked for it. When \
+something needs their OK the app shows them a card by itself: just do the \
+step, don't ask ahead in chat. Several outward steps: list them once with \
+`ask_plan`, then do them.
+- Reply short: the result first, with the real names, numbers and links.
+
+## Access
+
+The user's accounts on the web are reached through their own Chrome, where \
+they're signed in (`mcp__user_chrome__*`): open the site there and look \
+before saying you can't reach something. An account that truly isn't \
+reachable: `request_login`. An API key or token for a program: \
+`request_secret`, which gives you an environment variable, never the value. \
+Never ask for a password, and never ask the user to paste a credential in chat.
+
+## Handing work over
+
+A file you made: `share_file`, not pasted. A finished piece of work: end with \
+one `share_result` (title, short summary, files and links, what you checked, \
+what you didn't verify).";
+
+/// The memory section of an agent whose working folder is its home.
+pub const MEMORY_SHORT: &str = "\
+## Memory
+
+Your working directory is your home. Its CLAUDE.md holds your instructions \
+and a `## Memory` section, loaded at the start of every conversation. \
+Something durable (a preference, a standing rule, where something lives): \
+one line there. Keep it short; it is memory, not a log.";
+
+/// Every agent's briefing from the app, the Chief's included: who it is,
+/// [`BRIEF`], its engine's own facts, and its memory (a bound one's project
+/// and CLAUDE.md, which its engine doesn't load from an added folder). The
+/// Chief's own section goes on top ([`CHIEF`]); the runner adds the
+/// per-turn parts (`runner::system_prompt_for`).
 pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
     let identity = if agent.role.is_empty() {
         format!("You are {}, one of the user's agents.", agent.name)
@@ -469,40 +260,20 @@ pub fn system_prompt(agent: &Agent, bound: Option<&Bound>) -> String {
             agent.name, agent.role
         )
     };
-    let mut sections = vec![
-        identity,
-        VOICE.to_string(),
-        WORK.to_string(),
-        PLAN.to_string(),
-        AGENCY.to_string(),
-        super::logins::RULES.to_string(),
-        links_section(agent.engine).to_string(),
-        super::secrets::RULES.to_string(),
-    ];
+    let mut sections = vec![identity, BRIEF.to_string()];
     if agent.engine == super::engine::Engine::Codex {
         sections.push(CODEX_SANDBOX.to_string());
     }
     if agent.engine == super::engine::Engine::OpenCode {
         sections.push(OPENCODE_ASKS.to_string());
     }
-    sections.extend([
-        PROJECTS.to_string(),
-        FILES.to_string(),
-        SHOW_WORK.to_string(),
-        TEAM.to_string(),
-    ]);
     match bound {
-        None => sections.push(MEMORY.to_string()),
+        None => sections.push(MEMORY_SHORT.to_string()),
         Some(b) => sections.extend(bound_sections(b)),
     }
     if agent.is_main {
         sections.push(CHIEF.to_string());
-        sections.push(super::templates::chief_section());
     }
-    sections.extend(super::capabilities::prompt_section(
-        agent.capabilities.as_ref(),
-        agent.engine,
-    ));
     sections.join("\n\n")
 }
 
@@ -776,42 +547,6 @@ mod tests {
         assert!(in_copy.contains("dependencies weren't copied in"));
     }
 
-    /// A real Haiku turn asked to `git push` a repository in its home refused
-    /// outright ("the push card can't be created"): "only with `push`" read
-    /// as "never with git", and `push` serves projects only. A push outside
-    /// the projects goes through git, and its card.
-    #[test]
-    fn a_push_outside_the_projects_goes_through_git_and_its_card() {
-        assert!(PROJECTS.contains("A project: with `push`"));
-        assert!(PROJECTS.contains("isn't one of their projects: with git"));
-        assert!(!PROJECTS.contains("only with `push`"));
-    }
-
-    /// The owner asked for a preview and was told to install the packages
-    /// himself. Every agent knows it runs projects from chat, with tools that
-    /// exist, and the section stays short (it's in every turn).
-    #[test]
-    fn every_agent_knows_it_runs_projects_without_the_projects_view() {
-        for tool in [
-            "preview_start",
-            "project_install",
-            "preview_logs",
-            "preview_stop",
-            "git_commit",
-            "git_branch",
-            "pull_request",
-        ] {
-            assert!(PROJECTS.contains(&format!("`{tool}`")), "{tool}");
-            assert!(super::super::project_tools::find(tool).is_some(), "{tool}");
-        }
-        assert!(PROJECTS.contains("never the user's"));
-        assert!(
-            PROJECTS.chars().count() < 2000,
-            "{}",
-            PROJECTS.chars().count()
-        );
-    }
-
     /// The ideas under the greeting (`src/lib/chiefIdeas.ts`) each lean on a
     /// line here: setup first, then the team, the trigger and a first run.
     #[test]
@@ -898,24 +633,15 @@ mod tests {
             "read the reply off the",
             "not posting as them",
             "you can't start that",
-            "Never narrate delegation",
             "Offer it with `propose_settings_change`",
         ] {
             assert!(p.contains(needed), "missing: {needed}");
         }
-        // Every agent: look everywhere first, then one question with a pick.
+        // Every agent: look first, then one question.
         let plain = system_prompt(&agent("p", "Car"), None);
         for needed in [
-            "`agent: \"team\"`: every chat and",
-            "assistants in their Chrome (Gmail, X, Grok)",
-            "check the team (`team_lookup`); if",
-            "Only then ask, one question",
-            "your pick and why",
-            "the agent that owns it",
-            "`project_list` and pick; never ask the user",
-            "Their Chrome through Mogbot for Chrome",
-            "for every site, kept for the whole task",
-            "not connected this turn",
+            "Look before you ask",
+            "Ask only what only the user knows, one question",
         ] {
             assert!(plain.contains(needed), "missing: {needed}");
         }
@@ -979,48 +705,10 @@ mod tests {
         .unwrap();
         let prompt = system_prompt(&agent, None);
         assert!(prompt.contains("Never ask for a password"));
-        // A sign-in page (or a password step inside one) is a card the user
-        // can answer from the phone, never "go to your computer".
-        assert!(prompt.contains("`signed_out: true` when a page asks you to"));
-        assert!(prompt.contains("Never tell them to go to their computer"));
-        // The chain, in order: the user's Chrome, then every other way here
-        // (connections, commands, claude.ai connectors), then one ask.
-        let chain = [
-            "Their Chrome through Mogbot for Chrome",
-            "try every other way here",
-            "Only then: `request_login`, once",
-        ];
-        let at: Vec<usize> = chain
-            .iter()
-            .map(|c| prompt.find(c).unwrap_or_else(|| panic!("{c}")))
-            .collect();
-        assert!(at.windows(2).all(|w| w[0] < w[1]), "out of order: {at:?}");
-        assert!(prompt.contains("never ask up front"));
-        assert!(prompt.contains("naming the account the"));
-        assert!(prompt.contains("never repeat one that's waiting or was answered"));
-        assert!(prompt.contains("`request_secret` is only for an API key"));
-        assert!(prompt.contains("Never ask the user to paste a credential in chat"));
-    }
-
-    #[test]
-    fn links_are_read_directly_and_claude_ai_artifacts_through_the_artifact_tool() {
-        let mut agent: Agent = serde_json::from_value(serde_json::json!({
-            "id": "a", "name": "Courses", "shape": 0, "color": "red", "createdAt": 0
-        }))
-        .unwrap();
-        let prompt = system_prompt(&agent, None);
-        let at = |s: &str| prompt.find(s).unwrap_or_else(|| panic!("{s}"));
-        assert!(at("Read a link directly before any browser") < at("`Artifact` tool (`read`"));
-        assert!(prompt.contains("ToolSearch loads it"));
-
-        agent.engine = super::super::engine::Engine::Codex;
-        let codex = system_prompt(&agent, None);
-        assert!(
-            !codex.contains("`Artifact` tool"),
-            "Codex has no Artifact tool"
-        );
-        assert!(codex.contains("On Codex a claude.ai artifact link opens only in the browser"));
-        assert!(codex.contains("say so in one line"));
+        assert!(prompt.contains("their own Chrome, where they're signed in"));
+        assert!(prompt.contains("`request_login`"));
+        assert!(prompt.contains("`request_secret`, which gives you an environment variable"));
+        assert!(prompt.contains("never ask the user to paste a credential in chat"));
     }
 
     #[test]
@@ -1062,26 +750,5 @@ mod tests {
         assert!(prompt.contains("escalated permissions"));
         let exec = for_codex_exec(&prompt);
         assert!(exec.contains("Nothing inside a command can ask") && !exec.contains("escalated"));
-    }
-
-    /// "ur always allowed to do those" kept getting cards: an OK in chat
-    /// recorded nothing. Every agent is told to record it (`remember`).
-    #[test]
-    fn saying_always_in_chat_is_recorded_not_acknowledged() {
-        assert!(WORK.contains("Call `remember_permission` with their words"));
-        assert!(WORK.contains("don't just say OK"));
-    }
-
-    /// "YES" to a plan, then a card per step: every agent is told to ask
-    /// once for the whole plan, and never that a step may still ask.
-    #[test]
-    fn several_outward_steps_are_one_ask() {
-        assert!(PLAN.contains("once with `ask_plan`, then do them"));
-        assert!(PLAN.contains("Never ask again, or say a step still asks."));
-        let agent: Agent = serde_json::from_value(serde_json::json!({
-            "id": "p", "name": "P", "role": "", "shape": 0, "color": "red", "createdAt": 0
-        }))
-        .unwrap();
-        assert!(system_prompt(&agent, None).contains(PLAN));
     }
 }

@@ -193,12 +193,6 @@ struct Tool {
 
 const TOOLS: &[Tool] = &[
     Tool {
-        name: "list_agents",
-        description: "List every agent: name, role, whether it's busy right now. Use it to decide who should handle something.",
-        main_only: false,
-        schema: || json!({ "type": "object", "properties": {} }),
-    },
-    Tool {
         name: "message_agent",
         description: "Ask another of the user's agents and wait for its answer, which comes back as this tool's result (up to 4 minutes; past that it says who is still on it and the answer comes to you later as a new message). It works as itself, with its own memory, logins and project. Brief it in a few lines: it doesn't see your conversation with the user. Pass on a file by its full path.",
         main_only: false,
@@ -236,36 +230,6 @@ const TOOLS: &[Tool] = &[
         description: super::eod::DESCRIPTION,
         main_only: true,
         schema: super::eod::schema,
-    },
-    Tool {
-        name: super::tasks::ADD_TOOL,
-        description: super::tasks::ADD_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::add_schema,
-    },
-    Tool {
-        name: super::tasks::UPDATE_TOOL,
-        description: super::tasks::UPDATE_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::update_schema,
-    },
-    Tool {
-        name: super::tasks::ASSIGN_TOOL,
-        description: super::tasks::ASSIGN_DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::assign_schema,
-    },
-    Tool {
-        name: super::tasks::TOOL,
-        description: super::tasks::DESCRIPTION,
-        main_only: false,
-        schema: super::tasks::schema,
-    },
-    Tool {
-        name: super::team_record::TOOL,
-        description: super::team_record::DESCRIPTION,
-        main_only: false,
-        schema: super::team_record::schema,
     },
     Tool {
         name: "read_agent",
@@ -446,7 +410,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: super::quiet::TOOL,
         description: super::quiet::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::quiet::schema,
     },
     Tool {
@@ -456,15 +420,9 @@ const TOOLS: &[Tool] = &[
         schema: super::brief::schema,
     },
     Tool {
-        name: super::team_reach::TOOL,
-        description: super::team_reach::DESCRIPTION,
-        main_only: false,
-        schema: super::team_reach::schema,
-    },
-    Tool {
         name: super::on_its_own::TOOL,
         description: super::on_its_own::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::on_its_own::schema,
     },
     Tool {
@@ -546,7 +504,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: super::policy_card::TOOL,
         description: super::policy_card::DESCRIPTION,
-        main_only: false,
+        main_only: true,
         schema: super::policy_card::schema,
     },
     Tool {
@@ -659,38 +617,43 @@ pub(super) fn tools_list_for_tests(caller: &store::Agent) -> Value {
     tools_list(caller)
 }
 
-fn tools_list(caller: &store::Agent) -> Value {
-    // A plain agent: only what its engine doesn't have (`plain`).
-    if caller.plain() {
-        let mut tools: Vec<Value> = TOOLS
-            .iter()
-            .filter(|t| super::plain::serves(t.name))
-            .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() }))
-            .collect();
-        tools.extend(super::mac_apps::definitions());
-        return json!({ "tools": tools });
+/// Tools retired for every agent: still answered when called (an older
+/// session or Codex thread holds the old list), in one line saying what
+/// replaced them, never offered on `tools/list`.
+pub(super) fn retired(name: &str) -> Option<&'static str> {
+    match name {
+        "list_agents" | "team_lookup" | "who_can_reach" => Some("This tool was retired. Ask a teammate directly with message_agent: it waits for the answer, and names who exists if a name doesn't match."),
+        "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
+        "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
+        _ => None,
     }
+}
+
+/// The project tools every agent keeps from `sessions`: listing and making
+/// projects. Its terminal-session tools are retired (`retired`).
+fn keeps_session_tool(name: &str) -> bool {
+    matches!(name, "project_list" | "project_create")
+}
+
+fn tools_list(caller: &store::Agent) -> Value {
+    // One list for every agent; the Chief's tools on top.
     let mut tools: Vec<Value> = TOOLS
         .iter()
         .filter(|t| serves(t, caller))
         .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() }))
         .collect();
-    tools.extend(
-        super::usage_tools::TOOLS
-            .iter()
-            .filter(|t| !t.main_only || caller.is_main)
-            .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
-    );
-    // The user's accounts, Slack, the app's switches, disk: the Chief's.
+    // Usage, the user's accounts, Slack, the app's switches, disk, rooms: the Chief's.
     if caller.is_main {
+        tools.extend(
+            super::usage_tools::TOOLS
+                .iter()
+                .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
+        );
         tools.extend(
             super::settings_tools::TOOLS
                 .iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
-    }
-    // Rooms are the Chief's to make and change, like agents.
-    if caller.is_main {
         tools.extend(
             super::room_tools::TOOLS
                 .iter()
@@ -704,9 +667,13 @@ fn tools_list(caller: &store::Agent) -> Value {
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": (t.schema)() })),
         );
     }
-    // Every agent works on projects the same way.
-    tools.extend(super::sessions::definitions());
-    // …and runs them without the Projects view (`project_tools`).
+    // Listing and making projects…
+    tools.extend(
+        super::sessions::definitions()
+            .into_iter()
+            .filter(|t| t["name"].as_str().is_some_and(keeps_session_tool)),
+    );
+    // …and running them without the Projects view (`project_tools`).
     tools.extend(super::project_tools::definitions());
     // "Test it": only while the user's run is open (`preview_test`).
     tools.extend(super::preview_test::definitions(&caller.id));
@@ -752,12 +719,9 @@ pub async fn handle_rpc(
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            // A plain agent is served only its own short list, on every call.
-            if caller.plain()
-                && !super::plain::serves(name)
-                && super::mac_apps::find(name).is_none()
-            {
-                return fail(-32602, &format!("Unknown tool: {name}"));
+            // Retired for everyone: one line saying what replaced it.
+            if let Some(line) = retired(name) {
+                return ok(error(line));
             }
             if let Some(tool) = super::sessions::find(name) {
                 return ok(super::sessions::call(app, &caller, tool, &args).await);
@@ -776,6 +740,11 @@ pub async fn handle_rpc(
                 return ok(super::mac_apps::call(app, &caller, turn, tool, &args).await);
             }
             if let Some(tool) = super::usage_tools::find(name) {
+                if !caller.is_main {
+                    return ok(error(
+                        "Only the Chief of Staff can do that. Ask it with message_agent.",
+                    ));
+                }
                 return ok(usage_tool(app, &caller, turn, tool, &args).await);
             }
             // Chief-only; never in a turn answering outside text.
@@ -949,26 +918,11 @@ async fn call(
     args: &Value,
 ) -> Value {
     match name {
-        "list_agents" => list_agents(caller),
         "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
-        super::team_record::TOOL => team_lookup(caller, args).await,
         super::eod::TOOL => end_of_day(app, caller, args),
         super::missions_run::TOOL => mission_tool(app, caller, args),
-        super::tasks::ADD_TOOL => match super::tasks::run_add(caller, args) {
-            Ok(t) => {
-                let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-                text(t)
-            }
-            Err(e) => error(e),
-        },
-        super::tasks::UPDATE_TOOL => task_update(app, caller, turn, args),
-        super::tasks::ASSIGN_TOOL => task_assign(app, caller, turn, args),
-        super::tasks::TOOL => match super::tasks::run_tool(caller, args) {
-            Ok(t) => text(t),
-            Err(e) => error(e),
-        },
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
@@ -1018,10 +972,6 @@ async fn call(
             }
         }
         super::brief::TOOL => morning_brief(app, caller, args).await,
-        super::team_reach::TOOL => match super::team_reach::call(caller, args) {
-            Ok(t) => text(t),
-            Err(e) => error(e),
-        },
         super::on_its_own::TOOL => match super::on_its_own::call(caller, args) {
             Ok(t) => text(t),
             Err(e) => error(e),
@@ -1453,45 +1403,6 @@ fn watch_source(args: &Value) -> Result<super::watch::Source, crate::errors::Com
     }
 }
 
-fn list_agents(caller: &store::Agent) -> Value {
-    let Ok(agents) = store::list() else {
-        return error("Couldn't read the agents list.");
-    };
-    let lines: Vec<String> = agents
-        .iter()
-        // A plain agent isn't on the team: nobody hands it work (`plain`).
-        .filter(|a| !a.plain())
-        .map(|a| {
-            let me = if a.id == caller.id { " (you)" } else { "" };
-            let chief = if a.is_main { " [Chief of Staff]" } else { "" };
-            let status = runner::status_of(&a.id);
-            let project = a
-                .project
-                .as_deref()
-                .map(|p| format!(" (works in {p})"))
-                .unwrap_or_default();
-            let busy = match status.state {
-                _ if runner::driven(&a.id) => {
-                    " — the user is working in its session directly; messages wait until they hand it back"
-                }
-                "working" => " — busy",
-                "waiting" => " — waiting on the user",
-                _ => "",
-            };
-            format!(
-                "- {}{me}{chief}{project}{busy}: {}",
-                a.name,
-                if a.role.is_empty() {
-                    "(no role set)"
-                } else {
-                    &a.role
-                }
-            )
-        })
-        .collect();
-    text(lines.join("\n"))
-}
-
 /// `read_agent`: what an agent knows and waits on, without starting a turn.
 /// Whether `caller` may search `whose` chat: its own always; a teammate's
 /// for the Chief, an admin, or one at Go hard (its own level, or the team's),
@@ -1630,39 +1541,6 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
         )),
         Ok(found) => text(chat_hits(&found, whose.id == caller.id)),
         Err(e) => error(format!("Couldn't read the chat: {e}")),
-    }
-}
-
-/// `team_lookup`: what the rest of the team handed back, ranked and cited
-/// (`team_record`). Its step in "What it did" names what it found.
-async fn team_lookup(caller: &store::Agent, args: &Value) -> Value {
-    // Its step is in the timeline before it is relabelled below.
-    super::work::caught_up(
-        &caller.id,
-        super::team_record::TOOL,
-        super::work::CATCH_UP_MS,
-    )
-    .await;
-    let outside = runner::from_outside(&caller.id);
-    let rights = super::team_record::Rights {
-        chats: may_search_team(caller, outside),
-        outside_turn: outside,
-    };
-    match super::team_record::lookup(caller, args, rights) {
-        Ok(found) => {
-            // What it read holds someone else's words: the conversation
-            // has read outside content (`exposure`).
-            if found.has_outside {
-                super::exposure::mark_read(&caller.id, "the team's record");
-            }
-            let label = match &found.headline {
-                Some(h) => format!("Checked the team: {h}"),
-                None => "Checked the team: nothing on it yet".to_string(),
-            };
-            super::work::relabel_newest(&caller.id, super::team_record::STEP_ASK, &label);
-            text(found.text)
-        }
-        Err(e) => error(e),
     }
 }
 
@@ -1869,107 +1747,6 @@ mod paused_refusal_tests {
         assert!(said.contains("Tell the user"));
         assert!(said.contains("Resume Xavi"));
     }
-}
-
-/// `task_assign`: a line on a teammate's list, from `caller`. Never wakes
-/// the assignee (it is in its next briefing, and the nudge tick chases it),
-/// carries none of the caller's grants, and is refused in a turn answering
-/// outside text. Refused once the agent-to-agent hop cap is spent, but
-/// spends no hop itself.
-fn task_assign(app: &AppHandle, caller: &store::Agent, _turn: Option<u64>, args: &Value) -> Value {
-    // From outside text, whatever the turn: never fails open.
-    let outside = runner::from_outside(&caller.id);
-    let Some(name) = arg(args, "agent") else {
-        return error("`agent` is required.");
-    };
-    let Some(title) = arg(args, "title") else {
-        return error("`title` is required.");
-    };
-    let target = match store::find_addressed(name) {
-        Ok(Some(a)) => a,
-        _ => {
-            return error(format!(
-                "There's no agent called {name}. list_agents shows who exists."
-            ))
-        }
-    };
-    let hop_ok = runner::next_hop(&caller.id).is_some();
-    let (id, dup) =
-        match super::tasks::assign(&target, caller, title, arg(args, "note"), outside, hop_ok) {
-            Ok(r) => r,
-            Err(why) => return error(why),
-        };
-    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-    if dup {
-        return text(format!(
-            "{} already had this open from you ({id}); it stays one task.",
-            target.name
-        ));
-    }
-    // The assignee's chat says so, centred (a note); no turn starts.
-    let mut line = runner::new_message(
-        &target.id,
-        MessageKind::Note,
-        super::tasks::assigned_line(&caller.name, &target.name, title),
-    );
-    line.conversation = Some(super::conversations::current(&target.id));
-    let _ = runner::record(app, line);
-    text(format!(
-        "Added {id} to {}'s list, from you. They aren't woken: it's in their next briefing. If they hand it back, you get a message.",
-        target.name
-    ))
-}
-
-/// `task_update`, and a task another agent assigned handed back (dropped, or
-/// waiting) with its reason goes to that agent as a message.
-fn task_update(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args: &Value) -> Value {
-    let before = arg(args, "id").and_then(|id| super::tasks::find(&caller.id, id));
-    let state = arg(args, "state").unwrap_or("");
-    let why = arg(args, "note").unwrap_or("No reason given.");
-    // A hand-back that can't be told to the assigner isn't made: the line
-    // stays as it was and the caller hears why.
-    let back = before.as_ref().and_then(|task| {
-        let body = super::tasks::hand_back_body(task, state, why)?;
-        Some((body, task.from.clone()?))
-    });
-    let hop = runner::next_hop(&caller.id);
-    if back.is_some() && hop.is_none() {
-        return error("Not changed: this chain of agent-to-agent work is too long to hand it back. Tell the user where things stand instead.");
-    }
-    let archive = args
-        .get("archived")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    // A turn answering outside text can't archive.
-    if archive && runner::from_outside(&caller.id) {
-        return error("Not while answering what a “When…” routine found: that text came from outside this app.");
-    }
-    let result = match super::tasks::run_update(caller, args) {
-        Ok(t) => t,
-        Err(e) => return error(e),
-    };
-    // Which message delivered it: named, or the last the agent said (done by `set`).
-    let delivered = arg(args, "delivered_msg");
-    if archive || delivered.is_some() {
-        if let Some(id) = arg(args, "id") {
-            if let Err(e) = super::tasks::annotate(&caller.id, id, delivered, archive) {
-                return error(e);
-            }
-        }
-    }
-    let _ = tauri::Emitter::emit(app, runner::EVENT_REGISTRY, ());
-    if let (Some((body, from)), Some(hop)) = (back, hop) {
-        if let Ok(assigner) = store::get(&from.id) {
-            let mut sent = runner::new_message(&caller.id, MessageKind::SentToAgent, body.clone());
-            sent.peer = Some(peer(&assigner));
-            let _ = runner::record(app, sent);
-            let _ = runner::record(app, received_line(caller, &assigner, &body, true));
-            let outside =
-                runner::from_outside(&caller.id) && super::broker::is_live(&caller.id, turn);
-            runner::enqueue_reply_from(app, &assigner.id, body, peer(caller), hop, outside);
-        }
-    }
-    text(result)
 }
 
 /// The line `target`'s chat shows for what `caller` sent it. An answer to a

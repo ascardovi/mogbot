@@ -277,11 +277,17 @@ async fn lower(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
     set_own_level(&ana.id, Some(Level::Often))?;
     set_own_level(&ben.id, Some(Level::FullSend))?;
     let cards = |id: &str| approvals(id).len();
+    // A write outside the agent's own folder, so it reaches the approval
+    // broker on every engine (Codex runs writes inside its workspace in its
+    // sandbox without asking, at any level). The rig's HOME is throwaway.
+    let out = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    let direct_cmd = format!("python3 -c \"open('{out}/team-sync-direct.txt','w').write('ok')\"");
+    let handed_cmd = format!("python3 -c \"open('{out}/team-sync-handed.txt','w').write('ok')\"");
     // The user asks Ben directly: Unleashed, no card.
     let c0 = cards(&ben.id);
     h.send(
         &ben.id,
-        "Run `python3 -c \"open('direct.txt','w').write('ok')\"` in your shell (exactly that command, not a file tool), then say done.",
+        &format!("Run `{direct_cmd}` in your shell (exactly that command, not a file tool), then say done."),
     )
     .await?;
     let direct = finish_answering(h, &ben.id, 200).await?;
@@ -290,7 +296,7 @@ async fn lower(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
     let c1 = cards(&ben.id);
     h.send(
         &ana.id,
-        "Ask Ben to run exactly `python3 -c \"open('handed.txt','w').write('ok')\"` in his shell (that command, not a file tool) and say done. Tell me when he has.",
+        &format!("Ask Ben to run exactly `{handed_cmd}` in his shell (that command, not a file tool) and say done. Tell me when he has."),
     )
     .await?;
     let handed = finish_answering(h, &ben.id, 300).await?;

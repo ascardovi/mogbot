@@ -742,7 +742,23 @@ nothing lost" (a divider when it started fresh). Anything sent meanwhile
 waits like any message during a turn; a tidy gives way to it between its two
 steps, and Stop stops it. Its tokens are the agent's, never a routine's.
 
-*The system prompt* tells every agent the same, in one paragraph: what is
+*One briefing (16 Dec 2026).* Every agent, the Chief included, now gets one
+short briefing (`prompts::system_prompt`, `prompts::BRIEF`): who it is, how
+the chat works, to keep its own task list and use its own sub-agents, to ask
+a teammate with `message_agent` (which waits), to finish in the turn and
+check before "done", the wall's cards, access and credentials, handing work
+over, then its engine's facts, its memory (or its project's), where projects
+go, its independence section, declined apps, an admin's powers and the skills
+its engine doesn't read itself. The Chief's section, missions, team list,
+first-run guide line and one usage line go on top. Gone for every agent: the
+long "Do it, don't ask" / work / plan / links / usage / team sections, the
+roster ("The team now"), the task-list briefing and the Chief's board, and
+`policy::prompt_section`. Measured (`runner/prompt_budget_tests.rs`, no team
+yet): an ordinary agent 3,524 characters (from about 13,500), on Codex 4,089
+(from about 14,100), the Chief 7,109 (from about 17,200); budgets 3,700 /
+4,300 / 7,500. The history below is kept for what it says about why.
+
+*The system prompt (until 16 Dec 2026)* told every agent the same, in one paragraph: what is
 sure to carry over, drop `In progress:` when done, put big output (logs,
 command output, page dumps, data) in a file and read back only what's
 needed, and what any summary keeps. It is held to a budget
@@ -1182,12 +1198,20 @@ runs because its name contains `TOKEN`. (Until 2026-11 the URL was
 any local account could read it and call in as any agent; the preview token
 those turns exposed is replaced once at the next launch.)
 
+One tool list for every agent (16 Dec 2026): the Chief's tools (creating and
+changing agents, rooms, usage, Settings from chat, quiet hours, "what it does
+on its own", settings cards) are added on top for the Chief only, an admin's
+for an admin. Retired for everyone, and answered in one line saying what
+replaced them when an older session still calls them (`mcp::retired`):
+`list_agents`, `team_lookup`, `who_can_reach` (ask with `message_agent`),
+`tasks`, `task_add`, `task_update`, `task_assign` (the engine's own to-do
+list), `project_open` and `session_*` (work in the project's folder, with the
+engine's own sub-agents).
+
 | Tool | Who | What |
 | --- | --- | --- |
-| `list_agents` | all | names, roles, busy / waiting |
 | `message_agent` | all | call and wait: records "Messaged X" here and "Message from Y" there, queues a turn for X and returns X's reply as the tool result (below, "Asking a teammate") |
-| `team_lookup` | all | read-only: what the rest of the team handed back, ranked and cited, ≤ 1,500 characters (below, "Knowing what the team did") |
-| `project_*`, `session_*`, `preview_screenshot`, `git_status`, `push`, `deploy_status` | all | working on projects, below |
+| `project_list`, `project_create`, `preview_screenshot`, `git_status`, `push`, `deploy_status` | all | working on projects, below |
 | `share_file` | all | hands the user a file it made: copied into its `attachments/`, posted as its own message with a file card |
 | `share_result` | all | ends a piece of work on one result card: files, links, what it checked and did not verify; revisions become v2 (below, "Result cards") |
 | `request_login` | all | a login card: connect an app or account (Gmail, Slack, LinkedIn, GitHub…) on this Mac, never a password (below, "Logins") |
@@ -1286,6 +1310,11 @@ have started its asker.
 
 ### Knowing what the team did (`src-tauri/src/agents/team_record.rs`)
 
+*Retired 16 Dec 2026:* the roster is no longer in any briefing and
+`team_lookup` is no longer offered (an agent asks a teammate with
+`message_agent`, which waits for the answer). The index stays for the
+morning brief and the desk; what follows is how it worked.
+
 Answers: **does an agent know what its teammates already found, without
 reading their chats every turn?** Agents asked the owner for what another
 agent had already put on a result card, because each knew only its own chat.
@@ -1357,6 +1386,11 @@ Writer is briefed with it in its roster, checks the team, answers from the
 card with no card of its own, and its step names what it found).
 
 ## Working on projects (`src-tauri/src/agents/sessions.rs`)
+
+*Since 16 Dec 2026 agents keep only `project_list` and `project_create` from
+this set; `project_open` and the `session_*` tools are retired (an agent works
+in the project's folder itself, with its engine's own sub-agents). The rest
+of this section is how they worked.*
 
 Agents work on projects the way Remote Access does: in the
 project's real agent tabs (backend PTY sessions), so the user can open the
