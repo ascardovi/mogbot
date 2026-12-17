@@ -90,7 +90,7 @@ fn grant_once_at(agent_id: &str, tool: &str, input: &Value, at: SystemTime) {
 /// followed by a new card for the very same command, none with the same
 /// description, so the user's Allow went unused and they were asked again.
 /// The card shows the command, and only the command runs.
-fn what_runs(tool: &str, input: &Value) -> Value {
+pub(super) fn what_runs(tool: &str, input: &Value) -> Value {
     let mut input = input.clone();
     if tool == "Bash" {
         if let Some(fields) = input.as_object_mut() {
@@ -3149,20 +3149,9 @@ async fn ask_inner(
     // A card stays up until it's answered (`expiry::verdict`): the same ask
     // made again while it's up is no second card. The call waits on the one
     // already there; if another call already does, it's told it's waiting.
-    // Asked again by another route (the same push through the API): the
-    // same plain line joins the card already up, never a second one.
-    let plain = summary
-        .clone()
-        .or_else(|| call.and_then(|(tool, input)| super::admin::summary_for(tool, input, None)));
-    let plain = match (plain, call) {
-        (Some(p), Some(("Bash", _))) => Some(command_said(&title, &p)),
-        (p, _) => p,
-    };
-    let existing = open_card_id_for(&caller.id, &key).or_else(|| {
-        plain
-            .as_deref()
-            .and_then(|p| open_card_saying(&caller.id, p))
-    });
+    // Only the same request, by its exact inputs, may wait on the user's
+    // answer to that card: two different actions can share a summary line.
+    let existing = open_card_id_for(&caller.id, &key);
     if existing.as_deref().is_some_and(is_waited_on) {
         return Answer::NotYet;
     }
@@ -3278,35 +3267,6 @@ pub(super) fn open_card_id_for(agent_id: &str, key: &str) -> Option<String> {
         .into_iter()
         .find(|a| super::expiry::key_for(a) == key)
         .map(|a| a.request_id)
-}
-
-/// The open card whose plain line is exactly `summary`, if any (not a plan,
-/// a sign-in or a secret: those are their own asks).
-pub(super) fn open_card_saying(agent_id: &str, summary: &str) -> Option<String> {
-    let summary = summary.trim();
-    if summary.is_empty() {
-        return None;
-    }
-    store::pending_approvals(agent_id)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|a| a.plan.is_none() && a.secret.is_none() && a.login.is_none())
-        .find(|a| {
-            let line = a.summary.as_deref().unwrap_or_default();
-            let said = match a.tool.as_deref() {
-                Some("Bash") => command_said(&a.title, line),
-                _ => line.to_string(),
-            };
-            said.trim() == summary
-        })
-        .map(|a| a.request_id)
-}
-
-/// A command card's words for [`open_card_saying`]: its line is only why it
-/// asks ("Runs on this Mac."), shared by unrelated commands, so the step's
-/// own title goes with it.
-fn command_said(title: &str, line: &str) -> String {
-    format!("{} — {}", title.trim(), line.trim())
 }
 
 /// The answer already written on a card, if it's no longer pending.

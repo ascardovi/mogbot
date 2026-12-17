@@ -2418,9 +2418,10 @@ push or the app's own "OK?" blocks on stays up through the wait running out,
 its turn ending and a restart. The engine's call can't wait that long (Claude
 Code gives up on a permission prompt at 300s), so when the wait runs out the
 call is answered with `expiry::STILL_WAITING`: the card stays, don't retry or
-work around it, carry on with what doesn't need it. The same ask (kind +
-target, or the same plain line by another route, `mcp::open_card_saying`)
-made again while the card is up waits on that card, never a second one.
+work around it, carry on with what doesn't need it. The same call (its exact
+inputs, `expiry::tool_key`; a Bash call's reworded `description` aside) made
+again while the card is up waits on that card, never a second one. Two calls
+with different inputs get separate cards even when their summaries match.
 
 **A card never stops the work** (`mcp::PARK_GRACE_SECS`, `runner/parked.rs`).
 The owner, 17 Dec 2026: "when I ask Mogbot, it just runs into a card and then

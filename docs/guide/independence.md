@@ -146,7 +146,8 @@ far back it is. **Review** on the "needs your OK" bar does the same.
 - A card waits for you, even after the agent's turn ends or the app restarts. Allow it later and
   the agent picks that exact step back up on its own, with a line saying so, and doesn't ask you
   for it a second time. Pressing Stop withdraws
-  an agent's open cards; one left unanswered for three days closes by itself.
+  an agent's open cards; one left unanswered for a day closes by itself. Two different actions
+  can have the same short description, so check the details before allowing each one.
 - To stop accidental clicks, Allow is inactive for a moment after a card appears, and typing in the
   message box never answers a card.
 

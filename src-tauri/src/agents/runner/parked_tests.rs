@@ -196,29 +196,33 @@ fn a_parked_card_remembers_its_conversation() {
     });
 }
 
-/// The same ask by another route (the same plain line) joins the card that
-/// is up rather than raising a second one.
+/// Only the same request, by its exact inputs, waits on an open card: a
+/// Bash call's reworded `description` doesn't make it another ask, a
+/// different command with the same summary line does.
 #[test]
-fn the_same_ask_by_another_route_joins_the_open_card() {
+fn only_the_same_action_can_wait_on_a_parked_card() {
     with_root(|| {
         let b = agent("Ops");
-        post(
-            &b.id,
-            card("r1", "Bash", json!({ "command": "git push" })),
-            store::now_ms(),
-        );
-        // A command card is matched on its step and its line together.
-        assert_eq!(
-            mcp::open_card_saying(&b.id, "Run a command — Publish the experts (r1)").as_deref(),
-            Some("r1")
-        );
-        assert_eq!(
-            mcp::open_card_saying(&b.id, "Publish the experts (r1)"),
-            None
-        );
-        assert_eq!(mcp::open_card_saying(&b.id, "Something else"), None);
-        assert_eq!(mcp::open_card_saying(&b.id, "  "), None);
+        let push = card("r1", "Bash", json!({ "command": "git push" }));
+        post(&b.id, push, store::now_ms());
+        let lookup = |command: &str| {
+            let input = json!({ "command": command, "description": "Try again" });
+            let retry = card("r1", "Bash", input);
+            mcp::open_card_id_for(&b.id, &expiry::key_for(&retry))
+        };
+        assert_eq!(lookup("git push").as_deref(), Some("r1"));
+        assert_eq!(lookup("git push --force"), None);
     });
+}
+
+/// Two long messages that share the start the card shows are two asks.
+#[test]
+fn a_shared_display_prefix_does_not_make_two_messages_the_same() {
+    let key = |end: &str| {
+        let body = "x".repeat(1300) + end;
+        expiry::tool_key("mcp__mail__send", &json!({ "body": body }))
+    };
+    assert_ne!(key("a"), key("b"));
 }
 
 /// Unanswered for a day, a card expires, and the agent is told.

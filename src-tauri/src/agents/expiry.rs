@@ -160,11 +160,11 @@ pub fn key_for(a: &Approval) -> String {
     }
 }
 
+/// Keyed on the exact inputs (without a Bash call's reworded `description`),
+/// never the display text, which can omit arguments or cut a long message
+/// short: two calls that differ anywhere are two asks.
 pub fn tool_key(tool: &str, input: &serde_json::Value) -> String {
-    format!(
-        "tool:{tool}:{}",
-        super::mcp::describe_request(tool, input).1
-    )
+    format!("tool:{tool}:{}", super::mcp::what_runs(tool, input))
 }
 
 pub fn ask_key(title: &str, detail: &str) -> String {
