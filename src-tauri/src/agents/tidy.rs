@@ -2,10 +2,16 @@
 //! tuned for every turn, and the app's tidy between turns.
 //!
 //! **Every turn.** Claude Code gets `autoCompactEnabled: true` through
-//! `--settings` (command-line settings outrank the user's own files), its
-//! threshold lowered to [`ENGINE_PERCENT`] of the window with
-//! `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (which can only lower it), and neither
-//! `DISABLE_AUTO_COMPACT` nor `DISABLE_COMPACT` from this app's environment.
+//! `--settings` (command-line settings outrank the user's own files), and
+//! neither `DISABLE_AUTO_COMPACT` nor `DISABLE_COMPACT` from this app's
+//! environment; when it compacts is the engine's own default (on 1M models
+//! `auto`, near 400k). It is not given `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`:
+//! 53441fb5b (2026-11-05) set it to 85 when Claude Code's 1M models
+//! compacted at about 967k by default, so 85% (850k) was earlier. Claude
+//! Code then made `auto` (near 400k) the 1M default, and the percentage,
+//! which on a 1M model makes the window 1M, pinned compaction at 850k, more
+//! than twice as late. Following the default restores the intent; the
+//! app's tidy at [`TIDY_TOKENS`] is the main mechanism.
 //! Codex gets `compact_prompt` (what its summary keeps) and, once a reading
 //! has told us the model's window, `model_auto_compact_token_limit` at the
 //! same share of it. These are the safety net mid-turn.
@@ -37,8 +43,8 @@ pub const TIDY_PERCENT: u64 = 70;
 /// at 70% would re-read ~700k tokens on every resume.
 pub const TIDY_TOKENS: u64 = 200_000;
 
-/// The share at which the engine compacts on its own, mid-turn: the safety
-/// net under the app's tidy.
+/// The share of the window at which Codex compacts on its own, mid-turn:
+/// the safety net under the app's tidy. (Claude Code keeps its own default.)
 pub const ENGINE_PERCENT: u64 = 85;
 
 /// The chat's line for a tidy.
@@ -140,14 +146,6 @@ pub fn claude_settings() -> String {
 
 /// Variables of this app's environment that would turn compaction off.
 pub const CLAUDE_ENV_OFF: [&str; 2] = ["DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"];
-
-/// The variables a Claude Code turn gets.
-pub fn claude_env() -> [(&'static str, String); 1] {
-    [(
-        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
-        ENGINE_PERCENT.to_string(),
-    )]
-}
 
 /// The `-c` overrides a Codex turn gets. `window`: the model's context
 /// window from the agent's last reading, when there is one.
@@ -330,12 +328,27 @@ mod tests {
     #[test]
     fn engines_are_told_to_compact_whatever_the_users_config_says() {
         assert_eq!(claude_settings(), r#"{"autoCompactEnabled":true}"#);
-        assert_eq!(claude_env()[0].1, "85");
         let codex = codex_config(Some(200_000));
         assert!(codex[0].starts_with("compact_prompt=\"You are compacting"));
         assert_eq!(codex[1], "model_auto_compact_token_limit=170000");
         // No reading yet: Codex's own threshold, with our instructions.
         assert_eq!(codex_config(None).len(), 1);
+    }
+
+    /// Claude Code turns follow the engine's own compaction default: no
+    /// `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, which on a 1M model pinned it at
+    /// 850k (53441fb5b set it when that default was about 967k). Compaction
+    /// stays on: the settings, and this app's variables that would turn it off
+    /// removed from the turn. Codex keeps its 85%.
+    #[test]
+    fn claude_turns_keep_the_engines_own_compaction_threshold() {
+        let turn = include_str!("runner/turn.rs");
+        assert!(!turn.contains("AUTOCOMPACT_PCT_OVERRIDE"));
+        assert!(!turn.contains("AUTO_COMPACT_WINDOW"));
+        assert!(turn.contains("super::tidy::CLAUDE_ENV_OFF"));
+        assert!(!claude_settings().contains("autoCompactWindow"));
+        assert_eq!(CLAUDE_ENV_OFF, ["DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"]);
+        assert_eq!(ENGINE_PERCENT, 85);
     }
 
     /// The `compact_boundary` a real `/compact` in `--print` printed on

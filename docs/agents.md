@@ -702,9 +702,15 @@ grown past 70% of its window or 200k tokens, whichever comes first, at a
 moment nothing else needs the agent.
 
 *Every turn.* Claude Code gets `--settings '{"autoCompactEnabled":true}'`
-(command-line settings outrank the user's files), `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=85`
-(it can only lower the threshold), and this app's own `DISABLE_AUTO_COMPACT`
-/ `DISABLE_COMPACT` are removed from the turn's environment. Codex gets
+(command-line settings outrank the user's files), and this app's own `DISABLE_AUTO_COMPACT`
+/ `DISABLE_COMPACT` are removed from the turn's environment. When it compacts is Claude
+Code's own default: on 1M models `auto`, near 400k (about 367k); on 200k models its usual
+default. It gets no `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. 53441fb5b (2026-11-05) set that to 85
+when Claude Code's docs said native-1M models auto-compact at about 967k by default, so 85%
+(850k) really was earlier. Claude Code later made `auto` (near 400k) the 1M default, and since
+the percentage makes the window 1M on a 1M model, it pinned compaction at 850k, more than
+twice as late (requests of 833k tokens were seen in real usage). Without it the engine's
+default applies again, and the tidy at 200k between turns is the main mechanism. Codex gets
 `-c compact_prompt=…` (our summary instructions) and, once a reading has
 named the model's window, `-c model_auto_compact_token_limit=<85% of it>`;
 on its first turn, Codex's own default threshold. These also reach a
@@ -779,12 +785,13 @@ Codex 0.166 on this Mac):
 - Documented ([context-window](https://code.claude.com/docs/en/context-window.md),
   [memory](https://code.claude.com/docs/en/memory.md)): after compaction the
   system prompt still applies and the project-root CLAUDE.md is re-read from
-  disk (an unbound agent's home is its cwd). `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`,
-  `DISABLE_AUTO_COMPACT`, `DISABLE_COMPACT`
+  disk (an unbound agent's home is its cwd). `DISABLE_AUTO_COMPACT`,
+  `DISABLE_COMPACT`
   ([env-vars](https://code.claude.com/docs/en/env-vars.md));
   `autoCompactEnabled` is a settings.json key
   ([settings-reference](https://code.claude.com/docs/en/settings-reference.md));
-  native-1M models auto-compact at about 967K by default
+  native-1M models compact "near 400K tokens by default" on `auto`, "at about
+  367K tokens" (as of 2026-12; it read about 967K when 53441fb5b was written)
   ([model-config](https://code.claude.com/docs/en/model-config.md)); a
   PreCompact hook can block but not add instructions, and SessionStart
   `compact` re-injects context ([hooks](https://code.claude.com/docs/en/hooks.md)).
