@@ -217,10 +217,30 @@ fn with_its_context_local_work_is_exactly_what_go_hard_answers() {
 
 #[test]
 fn a_command_reads_as_what_it_does_and_why() {
-    let input = json!({ "command": "ls -la ~/Downloads/KiteExport", "description": "To see if the download finished." });
+    // The card: the agent's own words as the title, why it asks under it.
+    let input = json!({ "command": "ls -la ~/Downloads/KiteExport", "description": "to see if the download finished." });
+    assert_eq!(command_title(&input), "To see if the download finished");
     assert_eq!(
         summary_for("Bash", &input, None).unwrap(),
-        "Look inside your KiteExport folder — to see if the download finished"
+        "Runs on this Mac."
+    );
+    let input = json!({ "command": "rm -rf build", "description": "Clear the build" });
+    assert_eq!(
+        summary_for("Bash", &input, None).unwrap(),
+        "Deletes build for good."
+    );
+    // No words from the agent: the reason is the title, and isn't said twice.
+    let input = json!({ "command": "rm -rf build" });
+    assert_eq!(command_title(&input), "Deletes build for good");
+    assert_eq!(summary_for("Bash", &input, None), None);
+    // Neither: what it does, never a pattern or a flag taken for a program.
+    assert_eq!(
+        command_title(&json!({ "command": "echo hi; ls ~/Kite" })),
+        "Look inside your Kite folder"
+    );
+    assert_eq!(
+        command_summary("echo start; grep '^SANITY_API_TOKEN=' .env; ls docs"),
+        "Search its files, then 1 more step"
     );
     assert_eq!(
         command_summary("cd ~/Kite && ls"),
@@ -283,7 +303,8 @@ fn old_cards_get_their_line_when_read_and_login_cards_dont() {
     let mut old = bash("ls ~/Kite");
     assert!(old.summary.is_none());
     fill_summary(&mut old);
-    assert_eq!(old.summary.as_deref(), Some("Look inside your Kite folder"));
+    assert_eq!(old.title, "Look inside your Kite folder");
+    assert_eq!(old.summary.as_deref(), Some("Runs on this Mac."));
     // A line already there is kept.
     let mut push = bash("git push");
     push.summary = Some("Push main to GitHub".into());

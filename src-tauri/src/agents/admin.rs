@@ -355,8 +355,14 @@ fn step(words: &[String], cwd: Option<&str>) -> String {
         }
         "grep" | "rg" | "ag" => {
             let place = args.get(1).copied().or(cwd).map(folder);
-            // A pattern in a variable can't be read: not shown as one.
-            match (args.first().filter(|p| !p.contains(['$', '`'])), place) {
+            // Only a pattern of plain words is shown: never a regex or a variable.
+            let plain = |p: &&&str| {
+                p.chars().all(|c| {
+                    c.is_alphanumeric()
+                        || matches!(c, ' ' | '-' | '_' | '.' | '@' | '/' | ':' | '\'')
+                })
+            };
+            match (args.first().filter(plain), place) {
                 (Some(p), Some(place)) => format!("Search {place} for {}", quoted(p)),
                 (Some(p), None) => format!("Search its files for {}", quoted(p)),
                 _ => "Search its files".into(),
@@ -873,6 +879,10 @@ pub fn fill_summary(card: &mut Approval) {
         return;
     }
     if let (Some(tool), Some(input)) = (card.tool.as_deref(), card.input.as_ref()) {
+        // Its line is why it asks, so its title says the step.
+        if tool == "Bash" && card.title == "Run a command" {
+            card.title = command_title(input);
+        }
         card.summary = summary_for(tool, input, None);
     }
 }

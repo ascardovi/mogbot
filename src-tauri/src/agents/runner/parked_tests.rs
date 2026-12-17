@@ -207,9 +207,14 @@ fn the_same_ask_by_another_route_joins_the_open_card() {
             card("r1", "Bash", json!({ "command": "git push" })),
             store::now_ms(),
         );
+        // A command card is matched on its step and its line together.
         assert_eq!(
-            mcp::open_card_saying(&b.id, "Publish the experts (r1)").as_deref(),
+            mcp::open_card_saying(&b.id, "Run a command — Publish the experts (r1)").as_deref(),
             Some("r1")
+        );
+        assert_eq!(
+            mcp::open_card_saying(&b.id, "Publish the experts (r1)"),
+            None
         );
         assert_eq!(mcp::open_card_saying(&b.id, "Something else"), None);
         assert_eq!(mcp::open_card_saying(&b.id, "  "), None);
