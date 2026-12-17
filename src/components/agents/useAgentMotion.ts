@@ -122,6 +122,13 @@ export function useRecently(value: boolean, ms: number): boolean {
 /** How long a glide to a new line is given before it counts as over. */
 const GLIDE_MS = 500;
 
+/**
+ * When, after a chat opens, it checks again that it is still on its newest
+ * line: timers, not frames or observers, which WebKit holds in a window
+ * that's behind others.
+ */
+export const OPEN_SETTLE_MS = [100, 300, 700, 1500, 3000];
+
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** A key that scrolls the chat: a scrolling key, not typed into a field or pressed on a button. */
@@ -233,9 +240,10 @@ export function useFollowBottom(
     const landed = () => {
       if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) glideUntil.current = 0;
     };
-    const observer = new ResizeObserver(() => {
+    const pinned = () => {
       if (atBottomRef.current) follow(false);
-    });
+    };
+    const observer = new ResizeObserver(pinned);
     observer.observe(content);
     // The scroller itself shrinks when a bar appears over the composer (an
     // import's, a take-over's): the newest card would slide under it, its
@@ -247,7 +255,21 @@ export function useFollowBottom(
     el.addEventListener('keydown', key);
     // The scrollbar, and a middle-click autoscroll.
     el.addEventListener('pointerdown', press, { passive: true });
+    // Growth the observer can miss: the Chief's chat opened part-way up, on
+    // an old result card, as its images and rows settled after first paint.
+    // An image finishing (a load event, delivered in a background window
+    // too), the window coming back, and a few timers after opening each put
+    // a chat that is still following back on its newest line. Only the
+    // reader's own scroll lets go (`readerScrolled`).
+    content.addEventListener('load', pinned, true);
+    document.addEventListener('visibilitychange', pinned);
+    window.addEventListener('focus', pinned);
+    const timers = OPEN_SETTLE_MS.map((ms) => setTimeout(pinned, ms));
     return () => {
+      timers.forEach(clearTimeout);
+      content.removeEventListener('load', pinned, true);
+      document.removeEventListener('visibilitychange', pinned);
+      window.removeEventListener('focus', pinned);
       observer.disconnect();
       el.removeEventListener('scroll', landed);
       el.removeEventListener('wheel', stop);

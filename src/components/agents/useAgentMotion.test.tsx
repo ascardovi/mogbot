@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { scrollsTheChat, useFollowBottom } from './useAgentMotion';
+import { OPEN_SETTLE_MS, scrollsTheChat, useFollowBottom } from './useAgentMotion';
 import { useRowAnchoring } from './useRowAnchoring';
 
 afterEach(() => {
@@ -27,7 +27,14 @@ function scroller(height = 2000) {
   });
   // A smooth scroll that never arrives: WebKit dropping it mid-way.
   el.scrollTo = vi.fn() as unknown as typeof el.scrollTo;
-  return { el, content, away: () => height - 400 - top, setTop: (v: number) => (top = v) };
+  return {
+    el,
+    content,
+    away: () => height - 400 - top,
+    setTop: (v: number) => (top = v),
+    /** The content grows (or shrinks) to `v`, as a late image or row does. */
+    grow: (v: number) => (height = v),
+  };
 }
 
 describe('useFollowBottom', () => {
@@ -78,6 +85,41 @@ describe('useFollowBottom', () => {
     atBottom.current = false;
     vi.advanceTimersByTime(600);
     expect(s.away()).toBe(400);
+  });
+
+  // Observed: the Chief's chat opened part-way up on an old result card, as
+  // its images and rows grew after first paint, with no frame or observer
+  // to catch it (a window behind others).
+  it('stays on the newest line through growth after opening, until the reader scrolls', () => {
+    vi.useFakeTimers();
+    const s = scroller();
+    const atBottom = { current: true };
+    const { result } = renderHook(() =>
+      useFollowBottom({ current: s.el }, { current: s.content }, atBottom)
+    );
+    result.current.follow(false);
+    expect(s.el.scrollTop).toBe(1600);
+    // A result card's image finishes: its load event, no observer.
+    s.grow(2600);
+    const img = document.createElement('img');
+    s.content.append(img);
+    img.dispatchEvent(new Event('load'));
+    expect(s.el.scrollTop).toBe(2200);
+    // Rows drawn at their real height a moment later: the timers catch it.
+    s.grow(3100);
+    vi.advanceTimersByTime(OPEN_SETTLE_MS[OPEN_SETTLE_MS.length - 1]);
+    expect(s.el.scrollTop).toBe(2700);
+    // The window comes back to the front after more grew.
+    s.grow(3300);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(s.el.scrollTop).toBe(2900);
+    // The reader scrolled up: what grows after that leaves them there.
+    atBottom.current = false;
+    s.setTop(500);
+    s.grow(4000);
+    img.dispatchEvent(new Event('load'));
+    window.dispatchEvent(new Event('focus'));
+    expect(s.el.scrollTop).toBe(500);
   });
 
   it('counts a press on a card’s button as no scroll, the scrollbar as one', () => {
