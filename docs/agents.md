@@ -4557,6 +4557,21 @@ which are in and which are still out. Observed: the Chief handed three asks
 out, said it would tell the user when all three were in place, then read
 each answer as "nothing new" and never did.
 
+**Never an empty bubble.** The marker is never drawn: where neither quiet
+path applies, a reply that opens or ends with it posts the words around it,
+and the marker alone posts nothing; if the user was waiting on that turn
+(their own message, or work asked for them) it ends on one plain line, "Had
+nothing to add." (`turn_end::NOTHING_TO_ADD_LINE`), and otherwise writes
+nothing. A cut-off draft with no words isn't kept, and `runner::record`
+refuses any agent line with no words (or only the marker) and nothing else to
+draw (`runner::empty_bubble`). Desk and phone hide such lines already in a
+chat (`isEmptyAgentLine`, companion-protocol), and an admin's copy of other
+agents' cards with no words shows just the cards. Observed on one Mac in
+three weeks: 177 "[nothing new]" bubbles (96 right after a teammate's answer,
+the rest after the agent's own lines, sends and approvals, on Claude Code and
+Codex alike) and 254 blank ones, every one of them such a copy, written by an
+older build that drew them without a bubble.
+
 **When a run fails** (`agents/runs.rs`). A firing leaves a ticket with the
 exact prompt it queued; the turn that carried that prompt settles it by how it
 ended (its newest line an error, or not). A temporary failure (the usage

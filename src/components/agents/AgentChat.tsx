@@ -116,7 +116,9 @@ import { AgentTasksPanel } from './AgentTasksPanel';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
+  isEmptyAgentLine,
   keyLookFor,
+  wordsSayNothing,
 } from '../../../packages/companion-protocol/src';
 import { replyTargetOf, type ReplyRef } from '../../lib/replyTo';
 import { useCommands } from '../../commands/useCommands';
@@ -2050,16 +2052,21 @@ export const AgentChat = memo(function AgentChat({
             if (m.decide?.length) {
               return (
                 <div key={m.id} className="agent-decide-message">
-                  <AgentBubble
-                    message={m}
-                    arrived={arrived}
-                    agent={rowAgent}
-                    onRemember={setRemembering}
-                  />
+                  {/* A copy with no words of its own: just the cards. */}
+                  {!wordsSayNothing(m.text) && (
+                    <AgentBubble
+                      message={m}
+                      arrived={arrived}
+                      agent={rowAgent}
+                      onRemember={setRemembering}
+                    />
+                  )}
                   <DecideCards message={m} />
                 </div>
               );
             }
+            // An old blank or "[nothing new]" line: never an empty bubble.
+            if (isEmptyAgentLine(m)) return null;
             return (
               <AgentBubble
                 key={m.id}

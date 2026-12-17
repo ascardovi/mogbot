@@ -103,12 +103,37 @@ pub fn record_quietly(
     record_as(app, message, false, Tag::Own)
 }
 
+/// An agent bubble with nothing in it: no words (or only the no-reply
+/// marker, `schedule::NOTHING_NEW`) and nothing else to draw (a card, files,
+/// blocks, a result, changes). Never written: a turn with nothing to say
+/// writes nothing. Observed: 177 "[nothing new]" bubbles in three weeks.
+pub fn empty_bubble(m: &AgentMessage) -> bool {
+    m.kind == MessageKind::Agent
+        && (m.text.trim().is_empty() || super::schedule::is_bare_nothing_new(&m.text))
+        && m.approval.is_none()
+        && m.attachments.is_empty()
+        && m.failure.is_none()
+        && m.changes.is_none()
+        && m.session.is_none()
+        && m.result.is_none()
+        && m.revises.is_none()
+        && m.decide.is_empty()
+        && m.blocks.is_none()
+        && m.check_in.is_none()
+}
+
 pub(super) fn record_as(
     app: &AppHandle,
     message: AgentMessage,
     alert: bool,
     tag: Tag,
 ) -> Result<AgentMessage, CommandError> {
+    if empty_bubble(&message) {
+        tracing::info!(agent = %message.agent_id, "[Agents] an empty reply was not written to the chat");
+        // A draft streamed under its id goes too.
+        emit_draft(app, &message.agent_id, &message.id, "");
+        return Ok(message);
+    }
     let mut message = store::localized(super::secrets::redact_message(message));
     tag_room(&mut message, tag);
     // Which conversation it was said in, so the UI that's told places it

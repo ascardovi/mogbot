@@ -829,6 +829,9 @@ pub(super) async fn run_turn(
     let mut turn_end = super::turn_end::TurnEnd::default();
     let mut tally = super::usage::TurnTally::default();
     let mut said_anything = false;
+    // It replied with the no-reply marker alone where a bubble would have
+    // shown it (see `Step::Reply`).
+    let mut nothing_to_add = false;
     let mut result_error: Option<String> = None;
     // What the engine said along the way, for a turn that ends without a result.
     let mut last_detail: Option<String> = None;
@@ -1046,6 +1049,25 @@ pub(super) async fn run_turn(
                                 );
                                 continue;
                             }
+                            // The marker anywhere else is never a bubble: the
+                            // words around it are the reply, and the marker
+                            // alone is said by the turn's closing line, if the
+                            // user waits on it (`turn_end::closing_line`).
+                            // Observed: 177 "[nothing new]" bubbles in three
+                            // weeks, 96 of them right after a teammate's answer.
+                            let text = if !quiet && super::schedule::is_nothing_new(&text) {
+                                let rest = super::schedule::without_marker(&text);
+                                if rest.is_empty() {
+                                    if let Some(id) = &draft_id {
+                                        emit_draft(app, agent_id, id, "");
+                                    }
+                                    nothing_to_add = true;
+                                    continue;
+                                }
+                                rest
+                            } else {
+                                text
+                            };
                             // Asked with blocks: the question is the last word.
                             // Shown without asking: a line only restating it.
                             if !text.is_empty()
@@ -1396,13 +1418,19 @@ pub(super) async fn run_turn(
         .unwrap_or_default();
 
     // A reply cut off mid-sentence keeps what it had said, marked as stopped.
-    let cut_off = drafts.take().filter(|_| !quiet).map(|(id, text)| {
-        let mut message = new_message(agent_id, MessageKind::Agent, text);
-        message.id = id;
-        message.stopped = true;
-        said_anything = true;
-        let _ = record(app, message);
-    });
+    // Never a blank bubble, nor the marker alone (`schedule::is_bare_nothing_new`).
+    let cut_off = drafts
+        .take()
+        .filter(|(_, text)| {
+            !quiet && !text.trim().is_empty() && !super::schedule::is_bare_nothing_new(text)
+        })
+        .map(|(id, text)| {
+            let mut message = new_message(agent_id, MessageKind::Agent, text);
+            message.id = id;
+            message.stopped = true;
+            said_anything = true;
+            let _ = record(app, message);
+        });
 
     if let Some(note) = stopped {
         // Helpers it started went with it: said, so nobody waits on them.
@@ -1541,10 +1569,22 @@ pub(super) async fn run_turn(
             super::turn_end::Left {
                 silent: !said_anything,
                 helpers: turn_end.waiting_on(),
+                nothing_to_add,
+                user_waits: user_waits(agent_id),
             },
         );
     }
     Ok(Ended::Finished)
+}
+
+/// Whether the user waits on what the turn in progress says: it answers
+/// their own message, or an answer to work asked for them (`FOR_USER`).
+fn user_waits(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_some_and(|r| r.user_asked || r.for_user)
 }
 
 /// Whether a turn that ended on `err` runs once more by itself

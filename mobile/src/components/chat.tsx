@@ -18,6 +18,8 @@ import {
   draftOf,
   attachmentsOutsideBlocks,
   readBlocks,
+  isEmptyAgentLine,
+  wordsSayNothing,
   STEP_IN_RETIRED_LINE,
   type Agent,
   type AgentMessage,
@@ -257,9 +259,13 @@ const MessageRowBody = memo(function MessageRowBody({
         </View>
       );
     case 'agent': {
+      // An old blank or "[nothing new]" line: never an empty bubble.
+      if (isEmptyAgentLine(message)) return null;
       // Blocks (`show`): drawn from data; the text is their plain version.
       const set = readBlocks(message);
       const files = attachmentsOutsideBlocks(message.attachments, set);
+      // A copy of other agents' cards with no words of its own: just the cards.
+      const cardsOnly = !!message.decide?.length && wordsSayNothing(message.text);
       return (
         <Pressable
           onLongPress={hold}
@@ -279,7 +285,7 @@ const MessageRowBody = memo(function MessageRowBody({
         >
           {set ? (
             <Blocks message={message} set={set} />
-          ) : (
+          ) : cardsOnly ? null : (
             // A bubble, as yours is, on the other side: a quieter fill and the
             // small corner toward the agent.
             // Paths in it are checked on the Mac: images drawn under it,

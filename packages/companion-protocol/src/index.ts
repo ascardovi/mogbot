@@ -67,6 +67,7 @@ export * from './whenComposer';
 export * from './draftCard';
 export * from './workIndicator';
 export * from './bubbleInk';
+export * from './emptyLine';
 export * from './replyWords';
 export * from './motion';
 export * from './taskWords';

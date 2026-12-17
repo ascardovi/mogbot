@@ -1224,6 +1224,40 @@ pub fn is_nothing_new(text: &str) -> bool {
     t == NOTHING_NEW || t == "nothing new" || t.ends_with(NOTHING_NEW) || t.starts_with(NOTHING_NEW)
 }
 
+/// Whether a reply is the marker alone ([`is_nothing_new`] without words
+/// around it): what may never be drawn as a bubble.
+pub fn is_bare_nothing_new(text: &str) -> bool {
+    let t = text
+        .trim()
+        .trim_matches(|c: char| c == '.' || c == '`' || c == '"' || c.is_whitespace())
+        .to_ascii_lowercase();
+    t == NOTHING_NEW || t == "nothing new"
+}
+
+/// A reply with the marker taken off its start or end, for a turn that may
+/// not go quiet (the user waits on it): the words around it are its answer.
+/// Empty when the marker was all it said.
+pub fn without_marker(text: &str) -> String {
+    if is_bare_nothing_new(text) {
+        return String::new();
+    }
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let n = NOTHING_NEW.len();
+    let rest = if lower.starts_with(NOTHING_NEW) {
+        &t[n..]
+    } else if let Some(at) = lower.rfind(NOTHING_NEW).filter(|at| {
+        lower[at + n..]
+            .chars()
+            .all(|c| c == '.' || c == '`' || c == '"' || c.is_whitespace())
+    }) {
+        &t[..at]
+    } else {
+        t
+    };
+    rest.trim().to_string()
+}
+
 /// The questions the agent put to the user that are still unanswered: its
 /// lines asking something (ending in "?") since the user last wrote, newest
 /// last, at most three. A check-in is told them, so a routine that has
@@ -2721,6 +2755,29 @@ mod tests {
         assert!(prompt.contains("Mon 2 Nov 2026, 9:00 AM (UTC-05:00)"));
         assert!(prompt.contains("late"));
         assert!(prompt.contains("[Also missed, due Mon 2 Nov 2026, 10:00 AM (UTC-05:00): note x2]"));
+    }
+
+    /// The marker alone is never a bubble; the words around it are.
+    #[test]
+    fn the_marker_comes_off_and_the_words_stay() {
+        assert!(is_bare_nothing_new("[nothing new]"));
+        assert!(is_bare_nothing_new(" `[Nothing new]`. "));
+        assert!(!is_bare_nothing_new(
+            "[nothing new] Quiet hours, holding until 7."
+        ));
+        assert_eq!(without_marker("[nothing new]"), "");
+        assert_eq!(
+            without_marker("[Nothing new] Quiet hours, holding until 7."),
+            "Quiet hours, holding until 7."
+        );
+        assert_eq!(
+            without_marker("Holding until morning. [nothing new]."),
+            "Holding until morning."
+        );
+        assert_eq!(
+            without_marker("The invoice bounced; [nothing new] otherwise."),
+            "The invoice bounced; [nothing new] otherwise."
+        );
     }
 
     /// The hourly sweep: nothing new may end with no post, and a question

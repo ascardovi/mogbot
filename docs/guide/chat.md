@@ -67,6 +67,8 @@ One row at the end of the chat shows your agent's key and one phrase about what 
 
 If the engine hits an error of its own along the way (for example, an image in the conversation it can't use), that is not shown as the agent's answer: it is a failed step in "What it did", and the agent carries on. If the error was all that happened, the app sends your message to it again once by itself and says so in one line. If that fails too, or it's an error a second try can't fix, the chat says in one line that the request wasn't done and what to do, usually to send it again.
 
+An agent never leaves an empty bubble. When it has nothing to add to what you said, one plain line says so ("Had nothing to add."); when nobody was waiting on it, nothing is posted. Older empty or "[nothing new]" bubbles in a chat are hidden.
+
 
 ## Reply to a message
 
