@@ -20,6 +20,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -199,8 +200,56 @@ pub enum RelayError {
     UnknownDevice,
     /// The installation secret was refused (the relay forgot this Mac).
     Unauthorized,
-    /// Anything else: offline, rate limited, not configured, a provider error.
+    /// The push service said slow down (HTTP 429).
+    RateLimited(String),
+    /// Anything else: offline, not configured, a provider error.
     Unavailable(String),
+}
+
+/// Reply and message pushes one phone may attempt in a rolling hour. The relay allows
+/// 60 sends per phone per clock hour, approvals included
+/// (services/push-relay/src/index.ts, SEND_PER_DEVICE), and counts a send before it
+/// tries Apple or Google, so a reply that fails still uses one. Capping replies at 20
+/// leaves at least 40 for approvals, which never count against this cap. Ported from
+/// fc6bbe965 / 34c98f3ce, which never reached this branch.
+pub const REPLY_PUSHES_PER_HOUR: usize = 20;
+
+/// The per-phone hourly budget for reply and message pushes: the ones attempted, sent or
+/// refused, in the last hour.
+#[derive(Default)]
+pub struct PhoneBudget {
+    attempted: HashMap<String, Vec<Instant>>,
+}
+
+impl PhoneBudget {
+    fn recent(&mut self, device: &str, now: Instant) -> &mut Vec<Instant> {
+        let hour = Duration::from_secs(3600);
+        let times = self.attempted.entry(device.to_string()).or_default();
+        times.retain(|t| now.saturating_duration_since(*t) < hour);
+        times
+    }
+
+    /// Takes one of this phone's reply attempts for the hour if one is left, and counts
+    /// it, under one lock. An attempt that then fails still counts (the relay counted it).
+    pub fn take(&mut self, device: &str, now: Instant) -> bool {
+        let times = self.recent(device, now);
+        if times.len() < REPLY_PUSHES_PER_HOUR {
+            times.push(now);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// When this phone next has room, if it has none now.
+    pub fn free_in(&mut self, device: &str, now: Instant) -> Option<Duration> {
+        let times = self.recent(device, now);
+        if times.len() < REPLY_PUSHES_PER_HOUR {
+            return None;
+        }
+        let oldest = *times.first()?;
+        Some(Duration::from_secs(3600).saturating_sub(now.saturating_duration_since(oldest)))
+    }
 }
 
 /// The relay's HTTP API, as a seam for tests.
@@ -261,11 +310,15 @@ impl Notifier for ApnsPush<'_> {
             agent: opaque(&alert.agent_id),
             badge: alert.badge,
         };
-        match self.relay.send(self.installation, &body).await {
+        let result = self.relay.send(self.installation, &body).await;
+        if let (Err(RelayError::RateLimited(why)), PushKind::NeedsYou) = (&result, alert.kind) {
+            tracing::warn!(device = %device.id, "[Companion] an approval was refused with 429: {why}");
+        }
+        match result {
             Ok(()) => Delivery::Sent,
             Err(RelayError::Gone | RelayError::UnknownDevice) => Delivery::TokenGone,
             Err(RelayError::Unauthorized) => Delivery::Forgotten,
-            Err(RelayError::Unavailable(why)) => {
+            Err(RelayError::RateLimited(why) | RelayError::Unavailable(why)) => {
                 tracing::info!("[Companion] push not delivered: {why}");
                 Delivery::NotReachable
             }
@@ -279,6 +332,10 @@ fn classify(code: u16, body: &str) -> RelayError {
         401 => RelayError::Unauthorized,
         404 => RelayError::UnknownDevice,
         410 => RelayError::Gone,
+        429 => RelayError::RateLimited(format!(
+            "push service answered {}",
+            refusal_words(code, body)
+        )),
         _ => RelayError::Unavailable(format!(
             "push service answered {}",
             refusal_words(code, body)
@@ -471,6 +528,48 @@ pub struct Push {
     relay: Mutex<Option<Arc<dyn Relay>>>,
     /// Bursts across agents, as at the desk: a few pushes, then quiet a while.
     limiter: Mutex<Limiter>,
+    /// Reply and message pushes per phone per hour (approvals are not counted).
+    budget: Mutex<PhoneBudget>,
+    /// The latest reply push a cap held back, sent once there is room again.
+    trailing: Mutex<Trailing>,
+}
+
+/// A held reply push is never just dropped: the latest one held is kept,
+/// and one push goes when the cap that held it has room again, with the
+/// badge as it is then. The relay's words are fixed and carry no count, so
+/// "and N more" is said only in the log.
+#[derive(Default)]
+pub struct Trailing {
+    alert: Option<PushAlert>,
+    held: u32,
+    wait: Duration,
+    armed: bool,
+}
+
+impl Trailing {
+    /// Keep `alert` (the newest replaces the last) to send in `wait`.
+    pub fn hold(&mut self, alert: &PushAlert, wait: Duration) {
+        self.alert = Some(alert.clone());
+        self.held += 1;
+        self.wait = self.wait.max(wait);
+    }
+
+    /// How long to wait before sending what is held, once: `None` when
+    /// nothing is held or a send is already waiting.
+    pub fn arm(&mut self) -> Option<Duration> {
+        if self.alert.is_none() || self.armed {
+            return None;
+        }
+        self.armed = true;
+        Some(std::mem::take(&mut self.wait))
+    }
+
+    /// What to send now, and how many pushes it stands for.
+    pub fn take(&mut self) -> Option<(PushAlert, u32)> {
+        self.armed = false;
+        let alert = self.alert.take()?;
+        Some((alert, std::mem::take(&mut self.held)))
+    }
 }
 
 impl Default for Push {
@@ -480,6 +579,8 @@ impl Default for Push {
                 relay_url().map(|url| Arc::new(HttpRelay::new(url)) as Arc<dyn Relay>),
             ),
             limiter: Mutex::new(Limiter::default()),
+            budget: Mutex::new(PhoneBudget::default()),
+            trailing: Mutex::new(Trailing::default()),
         }
     }
 }
@@ -730,7 +831,12 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
             .unwrap_or_else(|e| e.into_inner())
             .allow(Instant::now())
     {
-        tracing::info!(kind = ?alert.kind, "[Companion] no push: held back (three in 20 seconds)");
+        tracing::info!(kind = ?alert.kind, "[Companion] no push yet: held back (three in 20 seconds); one goes when there is room");
+        c.push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(alert, crate::agents::notify::BURST_WINDOW);
         return Vec::new();
     }
     let mut sent = Vec::new();
@@ -746,6 +852,26 @@ pub async fn deliver_all(c: &Companion, alert: &PushAlert, now: u64) -> Vec<Stri
         let Some(i) = c.registry.read(|s| s.push.installation.clone()) else {
             continue;
         };
+        if alert.kind != PushKind::NeedsYou {
+            let full = {
+                let mut budget = c.push.budget.lock().unwrap_or_else(|e| e.into_inner());
+                let now = Instant::now();
+                (!budget.take(&device.id, now)).then(|| budget.free_in(&device.id, now))
+            };
+            if let Some(free_in) = full {
+                tracing::info!(
+                    device = %device.id,
+                    kind = ?alert.kind,
+                    "[Companion] no push yet: this phone's reply pushes for the hour are used up; one goes when there is room"
+                );
+                c.push
+                    .trailing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .hold(alert, free_in.unwrap_or(Duration::from_secs(60)));
+                continue;
+            }
+        }
         let notifier = ApnsPush {
             relay: relay.as_ref(),
             installation: &i,
@@ -798,7 +924,35 @@ pub fn raise(agent_id: &str, kind: PushKind) {
     };
     tauri::async_runtime::spawn(async move {
         deliver_all(&c, &alert, super::now_ms()).await;
+        send_held(&c, || {
+            crate::agents::store::list()
+                .map(|agents| crate::agents::notify::badge_now(&agents))
+                .ok()
+                .and_then(|b| u32::try_from(b).ok())
+        })
+        .await;
     });
+}
+
+/// What a cap held back goes as one push once there is room (`Trailing`),
+/// with the badge as it is then. One waiter at a time; a push held while it
+/// waits rides on the same one.
+pub async fn send_held(c: &Companion, badge: impl Fn() -> Option<u32>) {
+    loop {
+        let Some(wait) = c.push.trailing.lock().unwrap_or_else(|e| e.into_inner()).arm() else {
+            return;
+        };
+        tokio::time::sleep(wait).await;
+        let Some((mut alert, held)) = c.push.trailing.lock().unwrap_or_else(|e| e.into_inner()).take()
+        else {
+            return;
+        };
+        if let Some(b) = badge() {
+            alert.badge = b;
+        }
+        tracing::info!(held, kind = ?alert.kind, "[Companion] sending one push for what the cap held back");
+        deliver_all(c, &alert, super::now_ms()).await;
+    }
 }
 
 #[cfg(test)]
@@ -1182,5 +1336,110 @@ mod tests {
                 "needs you {i}"
             );
         }
+    }
+
+    #[test]
+    fn a_phone_gets_a_capped_number_of_reply_pushes_an_hour_and_each_phone_its_own() {
+        let mut budget = PhoneBudget::default();
+        let now = Instant::now();
+        for _ in 0..REPLY_PUSHES_PER_HOUR {
+            assert!(budget.take("dev_a", now));
+        }
+        assert!(!budget.take("dev_a", now), "the next reply push is held");
+        assert_eq!(budget.free_in("dev_a", now), Some(Duration::from_secs(3600)));
+        assert!(budget.take("dev_b", now), "another phone has its own budget");
+    }
+
+    #[test]
+    fn replies_leave_the_relays_hourly_room_for_approvals() {
+        // The relay's real limit, read from its source, so a change there fails this.
+        let relay_src = include_str!("../../../services/push-relay/src/index.ts");
+        let relay_per_device: usize = relay_src
+            .lines()
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("export const SEND_PER_DEVICE = ")
+                    .and_then(|rest| rest.trim_end_matches(';').trim().parse().ok())
+            })
+            .expect("services/push-relay/src/index.ts declares SEND_PER_DEVICE");
+        assert!(REPLY_PUSHES_PER_HOUR + 40 <= relay_per_device);
+    }
+
+    #[tokio::test]
+    async fn reply_pushes_stop_at_the_hourly_cap_and_an_approval_still_goes() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        for n in 0..REPLY_PUSHES_PER_HOUR {
+            *c.push.limiter.lock().unwrap() = Limiter::default();
+            assert_eq!(
+                deliver_all(&c, &alert(PushKind::Finished), 10 + n as u64).await,
+                vec![id.clone()]
+            );
+        }
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert!(
+            deliver_all(&c, &alert(PushKind::Finished), 99).await.is_empty(),
+            "the 21st reply push is held"
+        );
+        assert_eq!(
+            deliver_all(&c, &alert(PushKind::NeedsYou), 100).await,
+            vec![id.clone()],
+            "an approval after the cap still goes"
+        );
+        let sends = relay.calls().iter().filter(|x| x.starts_with("send ")).count();
+        assert_eq!(sends, REPLY_PUSHES_PER_HOUR + 1);
+        // The held one is kept to go when the hour has room, not dropped.
+        let wait = c.push.trailing.lock().unwrap().arm();
+        assert!(wait.is_some_and(|w| w > Duration::from_secs(3000)), "{wait:?}");
+    }
+
+    #[test]
+    fn a_429_is_its_own_kind_of_refusal() {
+        assert_eq!(
+            classify(429, r#"{"error":"rate_limited"}"#),
+            RelayError::RateLimited("push service answered 429 rate_limited".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn pushes_a_burst_held_go_as_one_when_there_is_room_with_the_badge_then() {
+        let (c, relay, id) = setup(BuildKind::Official);
+        set_enabled(&c, true).await.unwrap();
+        set_push(&c, &id, Some(TOKEN.into()), PushEnvironment::Production)
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            assert_eq!(deliver_all(&c, &alert(PushKind::Finished), 10).await, vec![id.clone()]);
+        }
+        let mut later = alert(PushKind::Message);
+        later.agent_id = "later".into();
+        assert!(deliver_all(&c, &alert(PushKind::Finished), 10).await.is_empty());
+        assert!(deliver_all(&c, &later, 10).await.is_empty());
+        // The burst window is real time (`Instant`): as if it had passed.
+        *c.push.limiter.lock().unwrap() = Limiter::default();
+        assert_eq!(c.push.trailing.lock().unwrap().wait, crate::agents::notify::BURST_WINDOW);
+        c.push.trailing.lock().unwrap().wait = Duration::ZERO;
+        send_held(&c, || Some(7)).await;
+        let bodies = relay.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 4, "three, then one for the two held");
+        assert_eq!(bodies[3]["agent"], "later", "the newest held");
+        assert_eq!(bodies[3]["badge"], 7, "the badge as it is when it goes");
+        assert!(c.push.trailing.lock().unwrap().arm().is_none(), "nothing left held");
+    }
+
+    #[test]
+    fn one_waiter_at_a_time_and_nothing_held_arms_nothing() {
+        let mut t = Trailing::default();
+        assert!(t.arm().is_none());
+        t.hold(&alert(PushKind::Finished), Duration::from_secs(20));
+        assert_eq!(t.arm(), Some(Duration::from_secs(20)));
+        t.hold(&alert(PushKind::Finished), Duration::from_secs(20));
+        assert!(t.arm().is_none(), "a send is already waiting");
+        let (_, held) = t.take().unwrap();
+        assert_eq!(held, 2);
+        assert!(t.take().is_none());
     }
 }

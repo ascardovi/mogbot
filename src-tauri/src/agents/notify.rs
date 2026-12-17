@@ -69,7 +69,7 @@ static LIMITER: LazyLock<Mutex<Limiter>> = LazyLock::new(|| Mutex::new(Limiter::
 
 /// At most this many notifications per [`BURST_WINDOW`], across all agents.
 const BURST_MAX: usize = 3;
-const BURST_WINDOW: Duration = Duration::from_secs(20);
+pub const BURST_WINDOW: Duration = Duration::from_secs(20);
 
 /// Caps bursts: five agents finishing at once is one glance, not five banners.
 #[derive(Default)]

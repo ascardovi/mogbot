@@ -1726,6 +1726,19 @@ non-approval alerts are capped at 3 per 20 s, as on the desk. An alert carries
 ids, the agent's name and one line through `secrets::redact` and
 `work::scrub`, and the phone runs `redact` again. It is never journaled.
 
+The relay's push (`companion/push.rs`) has two caps on non-approval pushes:
+the same 3 per 20 s, and **20 per phone per rolling hour**
+(`REPLY_PUSHES_PER_HOUR`, ported from fc6bbe965), because the relay allows 60
+sends per phone per hour *approvals included* and counts a refused send too;
+the 20 leave 40 for approvals, which no cap on the Mac holds. A push either cap
+holds is **not dropped**: the newest held is kept (`Trailing`) and one push
+goes when the cap has room again, with the badge as it is then, so the phone
+hears that something finished and its icon badge is right. The relay's words
+are fixed, so "and N more" is only in the log ("sending one push for what the
+cap held back", with the count). Most pushes were "Finished" for turns the
+user never asked for; those no longer notify at all (docs/agents.md,
+"Notifications").
+
 - **Where the user is.** The desk's rule is "on screen": a focused window, or
   a phone in front, showing that agent; then nothing notifies anywhere. On top
   of it, **at the desk** (`notify::at_desk`: any of the app's windows has
