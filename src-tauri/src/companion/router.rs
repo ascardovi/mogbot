@@ -858,11 +858,6 @@ pub trait Backend: Send + Sync + 'static {
         task_id: &str,
         reason: Option<&str>,
     ) -> Result<Value, CommandError>;
-    /// `agents_end_of_day`: the end-of-day check-in, on or off and its time
-    /// (minutes after midnight).
-    async fn end_of_day(&self) -> Result<Value, CommandError>;
-    /// `agents_set_end_of_day`: on or off and its time. Answers as `end_of_day`.
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError>;
     /// `agents_missions`: every mission's record (`agents::missions`).
     async fn missions(&self) -> Result<Value, CommandError>;
     /// `agents_mission_act`: the user's own call on a mission from the phone
@@ -2207,15 +2202,7 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             ),
             _ => "morning brief: off".to_string(),
         },
-        "agents.setEndOfDay" => match params.get("on").and_then(Value::as_bool) {
-            Some(true) => format!(
-                "end-of-day check-in: {}",
-                crate::agents::eod::clock_label(
-                    params.get("at").and_then(Value::as_u64).unwrap_or(0) as u32
-                )
-            ),
-            _ => "end-of-day check-in: off".to_string(),
-        },
+        "agents.setEndOfDay" => "end-of-day check-in: no longer available".to_string(),
         "agents.pause" => format!(
             "{}: {}",
             field("agentId"),
@@ -2981,20 +2968,13 @@ async fn run(
             }
             Ok(b.task_drop(agent_id, task_id, word("reason", 200)).await?)
         }
-        "agents.endOfDay" => Ok(b.end_of_day().await?),
-        "agents.setEndOfDay" => {
-            let on = params.get("on").and_then(Value::as_bool);
-            let at = params
-                .get("at")
-                .and_then(Value::as_u64)
-                .filter(|m| *m < 24 * 60);
-            let (Some(on), Some(at)) = (on, at) else {
-                return Err(bad_params(
-                    "The end-of-day check-in takes `on` (true or false) and `at`, minutes after midnight (0 to 1439).",
-                ));
-            };
-            Ok(b.set_end_of_day(on, at as u32).await?)
-        }
+        // The end-of-day check-in was removed (17 Dec 2026). Older phones
+        // still ask: it reads as off, and setting it says why in one line.
+        "agents.endOfDay" => Ok(json!({ "on": false, "at": 18 * 60 })),
+        "agents.setEndOfDay" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "The end-of-day check-in is no longer available.",
+        )),
         "agents.missions" => Ok(b.missions().await?),
         "agents.missions.act" => {
             let (Some(id), Some(action)) = (

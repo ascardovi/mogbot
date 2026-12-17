@@ -510,12 +510,8 @@ export const agentsTasks = {
 } satisfies Result<'agents.tasks'>;
 export const agentsEndOfDay = {
   "at": 1080,
-  "on": true
+  "on": false
 } satisfies Result<'agents.endOfDay'>;
-export const agentsSetEndOfDay = {
-  "at": 1080,
-  "on": true
-} satisfies Result<'agents.setEndOfDay'>;
 export const agentsMissions = [
   {
     "agents": [

@@ -1713,7 +1713,6 @@ export function createMockServer(opts: MockOptions = {}) {
   let quietWindow: { start: number; end: number } | null = { start: 22 * 60, end: 7 * 60 };
   let morningBrief = { on: true, at: 8 * 60, always: false };
   // The end-of-day check-in (`agents::eod`): on, 18:00.
-  let endOfDay = { on: true, at: 18 * 60 };
   // Missions (`agents.missions`): a running one with something waiting on the
   // user, one paused at its share, one ready for review.
   const H = 3_600_000;
@@ -4649,25 +4648,14 @@ export function createMockServer(opts: MockOptions = {}) {
         stuck: 0,
       };
     },
-    'agents.endOfDay': () => endOfDay,
-    'agents.setEndOfDay': (p) => {
-      const at = p.at;
-      if (
-        typeof p.on !== 'boolean' ||
-        !Number.isInteger(at) ||
-        (at as number) < 0 ||
-        (at as number) >= 1440
-      ) {
-        return fail({
-          type: 'Protocol',
-          code: 'bad_params',
-          message:
-            'The end-of-day check-in takes `on` (true or false) and `at`, minutes after midnight (0 to 1439).',
-        });
-      }
-      endOfDay = { on: p.on, at: at as number };
-      return endOfDay;
-    },
+    // The end-of-day check-in was removed: read as off, set refused (as the Mac).
+    'agents.endOfDay': () => ({ on: false, at: 18 * 60 }),
+    'agents.setEndOfDay': () =>
+      fail({
+        type: 'Protocol',
+        code: 'refused',
+        message: 'The end-of-day check-in is no longer available.',
+      }),
     // As `quiet::checked` does: whole minutes in a day, start ≠ end.
     'agents.setQuietHours': (p) => {
       const w = p.window as { start: number; end: number } | null | undefined;

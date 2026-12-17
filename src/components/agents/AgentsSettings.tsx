@@ -48,7 +48,6 @@ import { AgentPreviewFixSetting } from './AgentPreviewFixSetting';
 import { AgentLowPowerSetting } from './AgentLowPowerSetting';
 import { AgentQuietHoursSetting } from './AgentQuietHoursSetting';
 import { AgentMorningBriefSetting } from './AgentMorningBriefSetting';
-import { AgentEndOfDaySetting } from './AgentEndOfDaySetting';
 import { PhoneSettingsPanel } from '../phone/PhoneModal';
 import { RemoteAccessSettingsPanel } from '../remote/RemoteAccessModal';
 import { useStayOn } from '../../hooks/useStayOn';
@@ -266,7 +265,6 @@ export function NotificationsPage() {
           </SectionBoundary>
           <SectionBoundary name="morning-brief">
             <AgentMorningBriefSetting />
-            <AgentEndOfDaySetting />
           </SectionBoundary>
         </div>
       </section>

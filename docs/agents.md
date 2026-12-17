@@ -7959,8 +7959,8 @@ low-disk note. The card wiring in `mcp::decide_inner` is covered by
 (`tasks::tick`), keeps the list at the end of a turn (`tasks_keep`) or puts
 a board in the Chief's briefing: each engine keeps its own to-do list, and
 what one agent asked another is `<home>/handoffs.jsonl` (`runner::handoffs`,
-"Asking a teammate"), which now feeds the sidebar's subline, the phone's
-tasks and the end-of-day check-in. An old `tasks.jsonl` is read-only: its
+"Asking a teammate"), which now feeds the sidebar's subline and the phone's
+tasks. An old `tasks.jsonl` is read-only: its
 open lines show once in the agent's chat as "N to-dos from before this
 update", collapsed, with **Keep in memory** (one line in its memory) or
 **Clear** (the file is renamed `tasks.before-update.jsonl`, never deleted;
@@ -8004,15 +8004,11 @@ was overloaded.
 - **Honest asking** (every agent's prompt, "Do you have what you need?"): check memory, the team
   record, files and tools first; ask one specific question for what only the user or a teammate has,
   and put the task on `wait`; never fill a gap with invented numbers, names, links or filler.
-- **End-of-day check-in** (`agents/eod.rs`): on by default at 18:00; the scheduler tick posts one
-  message in the Chief's chat composed from the task lists (closed today, still open, stuck,
-  busy) ending in "Did anything today miss the mark?". No model turn. Waits an hour after the user's last message
-  to the Chief, skipped when more than 3 hours late or when nothing ran. One `choices` block: All good /
-  Something missed / Not tonight. `set_end_of_day` (Chief only, never in a turn
-  answering outside text) and Settings → Notifications change it; `agents_end_of_day` /
-  `agents_set_end_of_day`. The phone reads and sets it with `agents.endOfDay` / `agents.setEndOfDay`
-  (Settings → Notifications; audited), and the agent sheet's Open asks reads `agents.tasks`
-  (`tasks::load_of`, read-only; `mobile/src/components/OpenAsks.tsx`). Harness: `settings-agents-brief`, `settings-agents-end-of-day-off`.
+- **End-of-day check-in: removed** (17 Dec 2026, the owner's cut). Nothing is posted; its saved
+  setting is left on disk, unread. An old session calling `set_end_of_day` is answered in one line
+  (`mcp::retired`); an older phone's `agents.endOfDay` reads it as off and `agents.setEndOfDay` is
+  refused in one line. The agent sheet's Open asks still reads `agents.tasks` (`tasks::load_of`,
+  read-only; `mobile/src/components/OpenAsks.tsx`).
 - **Interviews** (Chief prompt, "Interviews"; ⌘K `agents.interviewMe`, `agents.train.<id>`): no new
   engine. A palette command sends the Chief a plain message; its prompt runs one question at a time
   (six at most), summarises, asks for one yes, then saves: "me" into its memory (and offers agents),

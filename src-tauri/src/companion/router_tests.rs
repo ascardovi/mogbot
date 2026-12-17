@@ -980,37 +980,26 @@ async fn a_phone_reads_and_sets_the_morning_brief() {
             && detail == "morning brief: off"));
 }
 
+/// The end-of-day check-in was removed: an older phone still reading it
+/// sees it off, and setting it is refused in one line, never a broken screen.
 #[tokio::test]
-async fn a_phone_reads_and_sets_the_end_of_day_check_in() {
+async fn an_older_phone_reads_the_removed_end_of_day_check_in_as_off() {
     use crate::companion::testkit::Stub;
-    let (c, stub) = Stub::companion();
+    let (c, _stub) = Stub::companion();
     let me = caller("dev_a");
     let read = dispatch(&c, &me, "agents.endOfDay", json!({}))
         .await
         .unwrap();
-    assert_eq!(read["on"], true);
-    assert_eq!(read["at"], 18 * 60);
+    assert_eq!(read["on"], false);
     assert!(READ_ONLY_METHODS.contains(&"agents.endOfDay"));
-    assert!(!READ_ONLY_METHODS.contains(&"agents.setEndOfDay"));
-    let set = |params: Value| dispatch(&c, &me, "agents.setEndOfDay", params);
-    assert!(set(json!({ "on": true })).await.is_err());
-    assert!(set(json!({ "on": true, "at": 1440 })).await.is_err());
-    assert!(set(json!({ "on": "yes", "at": 1080 })).await.is_err());
-    let on = set(json!({ "on": true, "at": 1110 })).await.unwrap();
-    assert_eq!(on["at"], 1110);
-    let off = set(json!({ "on": false, "at": 1110 })).await.unwrap();
-    assert_eq!(off["on"], false);
-    let audited = stub.audited();
-    assert!(audited
-        .iter()
-        .any(|(_, m, detail, ok)| m == "agents.setEndOfDay"
-            && *ok
-            && detail == "end-of-day check-in: 18:30"));
-    assert!(audited
-        .iter()
-        .any(|(_, m, detail, ok)| m == "agents.setEndOfDay"
-            && *ok
-            && detail == "end-of-day check-in: off"));
+    let set = dispatch(
+        &c,
+        &me,
+        "agents.setEndOfDay",
+        json!({ "on": true, "at": 1110 }),
+    )
+    .await;
+    assert!(set.is_err());
 }
 
 #[tokio::test]

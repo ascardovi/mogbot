@@ -2264,14 +2264,6 @@ impl Backend for Stub {
         }))
     }
 
-    async fn end_of_day(&self) -> Result<Value, CommandError> {
-        Ok(json!({ "on": true, "at": 18 * 60 }))
-    }
-
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
-        Ok(json!({ "on": on, "at": at }))
-    }
-
     async fn usage_set_mode(&self, mode: &str) -> Result<Value, CommandError> {
         self.usage_changes
             .lock()

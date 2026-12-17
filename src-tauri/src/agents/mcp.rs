@@ -226,12 +226,6 @@ const TOOLS: &[Tool] = &[
         schema: super::missions_run::schema,
     },
     Tool {
-        name: super::eod::TOOL,
-        description: super::eod::DESCRIPTION,
-        main_only: true,
-        schema: super::eod::schema,
-    },
-    Tool {
         name: "read_agent",
         description: "Read another agent without waking it: its role, instructions and memory, routines, logins and the requests waiting on the user. Use it to find out what an agent does or needs instead of messaging it to ask.",
         main_only: true,
@@ -624,6 +618,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
     match name {
         "list_agents" | "team_lookup" | "who_can_reach" => Some("This tool was retired. Ask a teammate directly with message_agent: it waits for the answer, and names who exists if a name doesn't match."),
         "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
+        "set_end_of_day" => Some("The end-of-day check-in was removed: there is nothing to set. Tell the user in one line."),
         "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
         _ => None,
@@ -922,7 +917,6 @@ async fn call(
         "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
-        super::eod::TOOL => end_of_day(app, caller, args),
         super::missions_run::TOOL => mission_tool(app, caller, args),
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
@@ -3335,29 +3329,6 @@ fn mission_tool(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
             text(t)
         }
         Err(e) => error(e),
-    }
-}
-
-/// `set_end_of_day` (`agents/eod.rs`): the user's setting, applied at once
-/// with a line; never in a turn answering outside text.
-fn end_of_day(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
-    if runner::from_outside(&caller.id) {
-        return error("Not while answering what came from outside this app: the check-in is the user's to set. Tell the user instead.");
-    }
-    let now = super::eod::get();
-    let next = match super::eod::wanted(args, &now) {
-        Ok(n) => n,
-        Err(e) => return error(e),
-    };
-    match super::eod::set(next) {
-        Ok(saved) => {
-            let _ = tauri::Emitter::emit(app, super::eod::EVENT, ());
-            text(format!(
-                "{} Tell the user in one line.",
-                super::eod::describe(&saved)
-            ))
-        }
-        Err(e) => error(e.to_string()),
     }
 }
 

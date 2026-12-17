@@ -872,14 +872,6 @@ impl Backend for DesktopBackend {
         )
     }
 
-    async fn end_of_day(&self) -> Result<Value, CommandError> {
-        json(cmd::agents_end_of_day().await?)
-    }
-
-    async fn set_end_of_day(&self, on: bool, at: u32) -> Result<Value, CommandError> {
-        json(cmd::agents_set_end_of_day(self.app.clone(), on, at).await?)
-    }
-
     async fn missions(&self) -> Result<Value, CommandError> {
         json(cmd::agents_missions().await?)
     }

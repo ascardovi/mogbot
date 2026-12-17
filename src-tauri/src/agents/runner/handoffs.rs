@@ -7,8 +7,8 @@
 //! restart loses nothing: an open hand-off stays open until the teammate's
 //! turn ends, which the inbox carries across a restart.
 //!
-//! It is what the sidebar's "Working on X for {asker}", the phone's open
-//! asks and the end of the day read, in place of the old task list.
+//! It is what the sidebar's "Working on X for {asker}" and the phone's open
+//! asks read, in place of the old task list.
 
 use crate::agents::store::{self, AgentRef};
 use serde::{Deserialize, Serialize};
@@ -240,16 +240,6 @@ pub fn open_with(agent: &str) -> Vec<Handoff> {
     all
 }
 
-/// Hand-offs settled since `since` across the team (end of the day).
-pub fn settled_since(since: i64) -> Vec<Handoff> {
-    store::list()
-        .unwrap_or_default()
-        .iter()
-        .flat_map(|a| read(&a.id))
-        .filter(|h| h.settled_at.is_some_and(|t| t >= since))
-        .collect()
-}
-
 /* ------------------------------------------------ what the UI reads */
 
 use crate::agents::tasks::{Counts, Load, Source, State, Task};
@@ -356,19 +346,6 @@ pub fn all_loads(now: i64) -> Vec<Load> {
         .iter()
         .map(|a| load_of(a, now))
         .collect()
-}
-
-/// (agent, how many) of the hand-offs each answered since `since`, most first.
-pub fn answered_since(since: i64) -> Vec<(String, usize)> {
-    let mut by: std::collections::BTreeMap<String, usize> = Default::default();
-    for h in settled_since(since) {
-        if h.outcome.as_deref() == Some("answered") {
-            *by.entry(h.to.name).or_default() += 1;
-        }
-    }
-    let mut out: Vec<(String, usize)> = by.into_iter().collect();
-    out.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    out
 }
 
 #[cfg(test)]

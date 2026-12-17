@@ -1,21 +1,15 @@
 /**
- * The phone half of Tasks: Settings → Notifications → End-of-day check-in
- * reads the Mac (nothing before it answers), offers the common evenings and
- * Off, writes with `agents.setEndOfDay`, and shows nothing on a Mac that
- * doesn't serve it; the agent sheet's "Open asks" lists what `agents.tasks`
- * returns, in the Mac's states, and is absent on a Mac without it.
+ * The agent sheet's "Open asks" lists what `agents.tasks` returns, in the
+ * Mac's states, and is absent on a Mac without it. (The end-of-day check-in
+ * that shared this file was removed.)
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { endOfDayLabel, taskStateLabel } from '@shipstudio/companion-protocol';
+import { taskStateLabel } from '@shipstudio/companion-protocol';
 import * as real from '../../packages/companion-protocol/src/fixtures.gen';
 
 const mockCall = jest.fn((method: string, params?: Record<string, unknown>) =>
   Promise.resolve(
-    method === 'agents.endOfDay'
-      ? real.agentsEndOfDay
-      : method === 'agents.tasks'
-        ? real.agentsTasks
-        : { on: params?.on, at: params?.at }
+    method === 'agents.tasks' ? real.agentsTasks : { params }
   )
 );
 jest.mock('../src/lib/session', () => ({
@@ -75,69 +69,18 @@ jest.mock('../src/components/ui', () => {
     ),
   };
 });
-const mockMethods = { list: ['agents.endOfDay', 'agents.setEndOfDay', 'agents.tasks'] };
+const mockMethods = { list: ['agents.tasks'] };
 jest.mock('../src/lib/store', () => ({
   useServed: (m: string) => mockMethods.list.includes(m),
   useApp: (select: (s: unknown) => unknown) => select({ link: { kind: 'connected' } }),
 }));
 
-import { EndOfDaySetting } from '../src/components/EndOfDaySetting';
 import { OpenAsks } from '../src/components/OpenAsks';
-
-describe('the end-of-day check-in on the phone', () => {
-  beforeEach(() => {
-    mockCall.mockClear();
-    mockChoose.mockClear();
-    mockMethods.list = ['agents.endOfDay', 'agents.setEndOfDay', 'agents.tasks'];
-  });
-
-  it('shows the Mac’s time, and sets an evening or off from the sheet', async () => {
-    await render(<EndOfDaySetting />);
-    expect(await screen.findByText('6:00 PM')).toBeTruthy();
-    await fireEvent.press(screen.getAllByText('End-of-day check-in')[1]);
-    const [title, choices] = mockChoose.mock.calls[0] as [
-      string,
-      { label: string; run: () => void }[],
-    ];
-    expect(title).toBe('End-of-day check-in');
-    expect(choices.map((c) => c.label)).toEqual([
-      '4:30 PM',
-      '5:00 PM',
-      '5:30 PM',
-      '6:00 PM',
-      '6:30 PM',
-      '7:00 PM',
-      'Turn off',
-    ]);
-    // The one already set writes nothing.
-    choices[3].run();
-    expect(mockCall).not.toHaveBeenCalledWith('agents.setEndOfDay', expect.anything());
-    await act(async () => {
-      choices[4].run();
-    });
-    expect(mockCall).toHaveBeenCalledWith('agents.setEndOfDay', { on: true, at: 1110 });
-    expect(await screen.findByText('6:30 PM')).toBeTruthy();
-  });
-
-  it('is absent on a Mac that doesn’t serve it', async () => {
-    mockMethods.list = [];
-    await render(<EndOfDaySetting />);
-    expect(screen.queryByText('End-of-day check-in')).toBeNull();
-    expect(mockCall).not.toHaveBeenCalled();
-  });
-
-  it('words the time on the 12-hour clock', () => {
-    expect(endOfDayLabel({ on: true, at: 1080 })).toBe('6:00 PM');
-    expect(endOfDayLabel({ on: true, at: 0 })).toBe('12:00 AM');
-    expect(endOfDayLabel({ on: true, at: 750 })).toBe('12:30 PM');
-    expect(endOfDayLabel({ on: false, at: 1080 })).toBe('Off');
-  });
-});
 
 describe('Open asks on the agent sheet', () => {
   beforeEach(() => {
     mockCall.mockClear();
-    mockMethods.list = ['agents.endOfDay', 'agents.setEndOfDay', 'agents.tasks'];
+    mockMethods.list = ['agents.tasks'];
   });
 
   it('lists what the Mac says is open, in its states', async () => {

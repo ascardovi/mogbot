@@ -524,11 +524,6 @@ async fn generate() -> String {
         call("agents.endOfDay", json!({})).await,
     );
     out += &entry(
-        "agentsSetEndOfDay",
-        "Result<'agents.setEndOfDay'>",
-        call("agents.setEndOfDay", json!({ "on": true, "at": 1080 })).await,
-    );
-    out += &entry(
         "agentsMissions",
         "Result<'agents.missions'>",
         call("agents.missions", json!({})).await,

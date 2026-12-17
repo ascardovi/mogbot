@@ -659,13 +659,12 @@ export interface Methods {
   };
   'agents.taskDrop': { params: { agentId: string; taskId: string }; result: boolean };
   /**
-   * `agents_end_of_day`: the end-of-day check-in's settings (Settings →
-   * Notifications). Read-only. Newer Macs only.
+   * Deprecated: the end-of-day check-in was removed (17 Dec 2026). Kept so
+   * older phones still parse: a Mac answers it as off.
    */
   'agents.endOfDay': { params: Record<string, never>; result: EndOfDay };
   /**
-   * `agents_set_end_of_day`: on or off and its time (minutes after
-   * midnight). Audited. Newer Macs only.
+   * Deprecated (removed with the check-in): a Mac refuses it in one line.
    */
   'agents.setEndOfDay': { params: { on: boolean; at: number }; result: EndOfDay };
   /**

@@ -163,7 +163,6 @@ export const baseCommands: CommandMap = {
   agents_set_quiet_hours: null,
   // The morning brief as it starts: on, 08:00, nothing on a quiet day.
   agents_morning_brief: { on: true, at: 8 * 60, always: false },
-  agents_end_of_day: { on: true, at: 18 * 60 },
   agents_set_morning_brief: (args: Record<string, unknown>) => ({
     on: args.on,
     at: args.at,
