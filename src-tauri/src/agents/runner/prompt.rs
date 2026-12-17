@@ -145,7 +145,7 @@ pub(in crate::agents) fn system_prompt_for(
         // Where a new project goes, so it shows in the user's Projects.
         if let Ok(root) = crate::utils::projects_root() {
             prompt.push_str(&format!(
-                "\n\n## Projects\n\nA new site or app is a new folder in `{}` (git init it): there it shows in the user's Projects. Work on an existing project in its own folder.",
+                "\n\n## Projects\n\nEvery new site or app is a new folder directly in `{}` (git init it), even when it goes with a project that lives somewhere else: only there does it show in the user's Projects. Work on an existing project where it already is; offer to move one that sits outside that folder, don't move it unasked.",
                 root.to_string_lossy()
             ));
         }
