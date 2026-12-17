@@ -111,7 +111,15 @@ pub async fn run(h: &H) -> Check {
         .iter()
         .map(|a| (a.id.clone(), snapshot(a)))
         .collect();
-    let before_root = root_files(&root);
+    let mut before_root = root_files(&root);
+    // A retry consumes the pending marker. Check that it used that exact
+    // backup and still flag a pending marker left over after success.
+    let pending = format!("{}.pending", agents_update::MARKER);
+    let original = before_root
+        .remove(&pending)
+        .map(|_| std::fs::read_to_string(root.join(&pending)))
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let follow_ups: usize = before_agents
         .iter()
         .map(|a| a.check_ins.iter().filter(|c| c.follow_up).count())
@@ -132,6 +140,16 @@ pub async fn run(h: &H) -> Check {
         done.paused_holding
     );
     let backup = done.backup.clone().ok_or("no copy")?;
+    if let Some(path) = original {
+        ensure(
+            backup == std::path::Path::new(&path),
+            "retry replaced the original backup",
+        )?;
+    }
+    ensure(
+        root.join(agents_update::MARKER).is_file(),
+        "no completion marker",
+    )?;
     ensure(
         backup.join("MANIFEST.txt").exists(),
         "no manifest in the copy",
