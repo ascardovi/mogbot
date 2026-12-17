@@ -890,7 +890,7 @@ export const NoteLine = memo(function NoteLine({
         <>
           {message.text}
           {/* A tidy: where a chat was summarised, the other length is offered. */}
-          {message.text === TIDY_LINE && <TidyLineChoice />}
+          {message.text === TIDY_LINE && <TidyLineChoice agent={agent} />}
         </>
       ) : (
         <>

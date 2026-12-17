@@ -174,11 +174,14 @@ function Option({
 /**
  * The chat's tidy line, with the other choice beside it: "Use the full 1M"
  * on 400k, so the moment a chat is summarised is where you can say no.
+ * Only where it changes something: a model whose window is over 400k, as
+ * the engine last reported it. On a 200k model, or before a reading, nothing.
  */
-export function TidyLineChoice() {
+export function TidyLineChoice({ agent }: { agent?: Agent }) {
   const length = useConversationLength();
   const choose = useChoose();
-  if (length !== 'standard') return null;
+  const fill = agent?.context;
+  if (length !== 'standard' || !fill || !lengthMatters(fill)) return null;
   return (
     <>
       {' · '}
