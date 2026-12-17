@@ -54,6 +54,9 @@ messaging, emailing, texting, notifying or reminding someone, queueing something
 handing a client over, inviting, sharing, posting or sending. Updating your own records there
 (a deal, a note, a task, a page) runs without a card.
 
+When Codex asks for more access, the card lists the network or file access it needs.
+Allow gives it that access for the current turn.
+
 If an agent runs on Codex, the app asks you itself, whatever Codex's own settings say: Codex's
 automatic reviewer never answers for you there. A Codex turn that would have been answered without
 you stops before it starts, with a line saying so.

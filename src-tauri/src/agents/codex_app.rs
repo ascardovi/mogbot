@@ -749,33 +749,16 @@ impl Conversation {
             }
             "item/permissions/requestApproval" => {
                 let requested = &params["permissions"];
-                let mut lines = Vec::new();
-                if requested
-                    .pointer("/network/enabled")
-                    .and_then(Value::as_bool)
-                    == Some(true)
-                {
-                    lines.push("Use the network".to_string());
-                }
-                for (key, label) in [("write", "Write to"), ("read", "Read")] {
-                    let paths: Vec<&str> = requested
-                        .pointer(&format!("/fileSystem/{key}"))
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    if !paths.is_empty() {
-                        lines.push(format!("{label} {}", paths.join(", ")));
-                    }
-                }
                 let mut granted = json!({});
                 for key in ["network", "fileSystem"] {
                     if !requested[key].is_null() {
                         granted[key] = requested[key].clone();
                     }
                 }
-                let card = ("Allow more access".to_string(), lines.join("\n"));
+                let card = (
+                    "Allow more access this turn".to_string(),
+                    access_detail(&granted),
+                );
                 vec![ask(
                     None,
                     Some(card),
@@ -802,6 +785,75 @@ impl Conversation {
                 "error": { "code": -32601, "message": format!("This app doesn't handle {method}") },
             }))],
         }
+    }
+}
+
+/// Also the late-Allow key. Keep each target on its own line and escape
+/// filenames so one path can't look like two. Codex is replacing read/write
+/// lists with entries, which can also name globs and special roots.
+fn access_detail(profile: &Value) -> String {
+    let mut lines = Vec::new();
+    if profile["network"]["enabled"] == true {
+        lines.push("Use the network".to_string());
+    }
+    let fs = &profile["fileSystem"];
+    for (key, label) in [("write", "Write to"), ("read", "Read")] {
+        for path in fs[key].as_array().into_iter().flatten() {
+            lines.push(format!("{label} {path}"));
+        }
+    }
+    for entry in fs["entries"].as_array().into_iter().flatten() {
+        let label = match entry["access"].as_str() {
+            Some("write") => "Write to",
+            Some("read") => "Read",
+            Some("deny") => "Exclude",
+            _ => {
+                lines.push(format!("Rule {entry}"));
+                continue;
+            }
+        };
+        let path = &entry["path"];
+        match path["type"].as_str() {
+            Some("path") => lines.push(format!("{label} {}", path["path"])),
+            Some("glob_pattern") => lines.push(format!("{label} matching {}", path["pattern"])),
+            _ => lines.push(format!("{label} {path}")),
+        }
+    }
+    if let Some(depth) = fs["globScanMaxDepth"].as_u64() {
+        lines.push(format!("Search depth {depth}"));
+    }
+    lines.join("\n")
+}
+
+#[test]
+fn access_cards_distinguish_targets_and_modes() {
+    let detail = |access: &str, path: &str| {
+        access_detail(&json!({"fileSystem":{"entries":[
+            {"access":access,"path":{"type":"path","path":path}}
+        ]}}))
+    };
+    let read = detail("read", "/a");
+    assert_eq!(read, r#"Read "/a""#);
+    assert_ne!(read, detail("read", "/b"));
+    assert_ne!(read, detail("write", "/a"));
+    assert_eq!(read, access_detail(&json!({"fileSystem":{"read":["/a"]}})));
+    assert_ne!(
+        detail("read", "/a\nRead /b"),
+        access_detail(&json!({"fileSystem":{"read":["/a","/b"]}}))
+    );
+    let mixed = access_detail(&json!({"network":{"enabled":true},"fileSystem":{"entries":[
+        {"access":"write","path":{"type":"special","value":{"kind":"project_roots"}}},
+        {"access":"deny","path":{"type":"glob_pattern","pattern":"**/private"}}
+    ],"globScanMaxDepth":2}}));
+    for part in [
+        "Use the network",
+        "Write to",
+        "project_roots",
+        "Exclude matching",
+        "**/private",
+        "Search depth 2",
+    ] {
+        assert!(mixed.contains(part));
     }
 }
 
