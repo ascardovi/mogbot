@@ -172,7 +172,7 @@ pub fn point_to_card(app: &AppHandle, agent: &store::Agent, title: &str) {
 
 /// The turn in progress was started by another agent's message, with none
 /// of the user's own in it.
-pub(super) fn delegated(agent_id: &str) -> bool {
+pub(crate) fn delegated(agent_id: &str) -> bool {
     RUNTIMES
         .lock()
         .unwrap_or_else(|e| e.into_inner())

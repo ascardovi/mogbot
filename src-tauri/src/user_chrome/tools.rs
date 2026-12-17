@@ -372,6 +372,7 @@ fn to_front(conn: &Conn, agent: &str, tab: &Owned) -> Result<(), String> {
         Op::TabFocus {
             agent: agent.into(),
             tab_id: tab.tab_id,
+            raise: false,
         },
         T,
     )
@@ -970,6 +971,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
                 Op::TabFocus {
                     agent: agent.into(),
                     tab_id: tab.tab_id,
+                    raise: false,
                 },
                 T,
             )
@@ -1351,6 +1353,71 @@ pub fn close_agent(agent: &str) {
         s.chosen.remove(agent);
         s.refs.retain(|(a, _), _| a != agent);
     });
+}
+
+/* --------------------------------------------- a sign-in, for the user */
+
+/// The agent's tabs, as Chrome last said (`agents::chrome_signin`).
+pub fn tabs_of(agent: &str) -> Vec<Owned> {
+    with(|s| s.tabs.get(agent).cloned().unwrap_or_default())
+}
+
+/// One of the agent's tabs as Chrome has it now, and the start of its text:
+/// the app's own look at a sign-in the user is doing there. Reads only, as
+/// no agent. `None`: Chrome isn't connected or the tab is gone.
+pub fn look(agent: &str, tab_id: i64) -> Option<(Owned, String)> {
+    let conn = conn_for(agent).ok()?;
+    let tab = tabs_of(agent).into_iter().find(|t| t.tab_id == tab_id)?;
+    let tab = refreshed(&conn, agent, &tab);
+    let text = ExtPage {
+        conn,
+        agent: agent.into(),
+        tab_id,
+    }
+    .text(4000);
+    Some((tab, text))
+}
+
+/// The agent's tab, brought to the user: the shown tab of its window, and
+/// that window in front ("Open it" on a sign-in card).
+pub fn show_to_user(agent: &str, tab_id: i64) -> Result<(), String> {
+    conn_for(agent)?
+        .call(
+            Op::TabFocus {
+                agent: agent.into(),
+                tab_id,
+                raise: true,
+            },
+            T,
+        )
+        .map(|_| ())
+        .map_err(line_of)
+}
+
+/// A new tab of the agent's on `url`, for the user to sign in there.
+pub fn open_for_user(agent: &str, label: &str, url: &str) -> Result<i64, String> {
+    let conn = conn_for(agent)?;
+    let v = conn
+        .call(
+            Op::TabsOpen {
+                agent: agent.into(),
+                label: label.chars().take(40).collect(),
+                url: url.into(),
+                color: None,
+            },
+            T,
+        )
+        .map_err(line_of)?;
+    let info: TabInfo =
+        serde_json::from_value(v).map_err(|_| "Chrome opened a tab but didn't say which.")?;
+    let tab = Owned {
+        profile: conn.profile_id.clone(),
+        tab_id: info.tab_id,
+        url: info.url,
+        title: info.title,
+    };
+    with(|s| s.tabs.entry(agent.to_string()).or_default().push(tab));
+    Ok(info.tab_id)
 }
 
 /* ------------------------------------------------------------- MCP */

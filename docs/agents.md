@@ -2785,6 +2785,30 @@ no connector agents can sign in to."), instead of a password field. A Codex
 agent is told plainly what it can't use (claude.ai connectors and the
 browser are Claude Code's).
 
+**A sign-in in the user's Chrome** (`agents/chrome_signin.rs`). When the
+agent is working on the site in the user's Chrome (Mogbot for Chrome), or
+Chrome is on and the site has no way in of its own (our OAuth, `gh`), the
+card is only a sign-in: "Sign in to \<site> in your Chrome", the reason, and
+**Open it** / **Not now** (`chromeSignIn`, `site` on the request). No
+abilities line, no key, no Keychain words; Other ways only when the site has
+a connector. Open it focuses the agent's tab and raises its window
+(`tab_focus` with `raise`; an older extension only activates the tab), opens
+a tab on the site when it has none, or has Chrome open the site when the
+extension isn't connected. The button becomes **I'm signed in** (option
+`signed_in`). The app watches that tab every 3 s for up to 30 minutes
+(address, title and the first 4,000 characters of its text) and closes the
+card itself once a sign-in page was seen there and then the site was shown
+twice in a row; the agent's next turn starts "[The user is signed in to
+\<site> in their Chrome now: carry on …]". The site comes from the
+catalogue, a host in the ask ("Sanity Studio (acme.com/studio)"), or the
+agent's own tab whose host the ask names. A key is never offered on such a
+card. Observed (17 Dec 2026): a Sanity Studio's own sign-in in the owner's
+Chrome got a card whose one button was "Enter an API key", because the ask
+named no site the card knew. A teammate working on another agent's request
+raises it in the Chief's chat (`onBehalf`) and waits on it there; other
+login cards from a delegated teammate leave a pointer line in the Chief's
+chat.
+
 ### Connecting before anyone asks: "Apps your agents can use" (`agents/app_connect.rs`)
 
 The apps dialog (agent editor, a chat's "Connect an app…", ⌘K → "Connect an
@@ -2895,6 +2919,14 @@ Answers: **does an agent get on with the job instead of asking for a login?**
 signed-in browser and say which account it's in, and ask only if both fail.
 
 `request_login` runs the chain on the Mac before any card, per task:
+
+0. **Its project has one already**: a variable in the bound project's
+   `.env.local` or `.env` whose name has a word of the service (its id,
+   title or site) and TOKEN, KEY, SECRET or AUTH, with a value
+   (`access_chain::env_credential`): the agent is told "This project already
+   has SANITY_API_TOKEN in .env.local" and no card is raised. The value is
+   never read out. `request_secret` checks the same by its name. Not for
+   outside text.
 
 1. **Said no already**, for anyone on the team (declined, or "Not needed",
    on a card or on the setup checklist, kept after the checklist is put

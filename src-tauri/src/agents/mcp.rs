@@ -478,7 +478,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "request_login",
-        description: "Get access to an app or account you're blocked on for the user's task (Gmail, Google Calendar, Slack, LinkedIn, X, GitHub, Linear, Notion, Figma…). Try first: your own tools for it, then the user's signed-in browser (mcp__claude-in-chrome__*) if you have it. This checks the same on the Mac before asking: it may answer that you can reach it already (and how), that the user already answered, or that someone else's card for it is waiting and you're on it. Only otherwise does one card appear in this chat, on their phone too, with a sign-in button (the app's own sign-in; for a site in their Chrome they can do it from the phone, \"Sign in from here\"; you never see a password). Use it, with signed_out: true, when a page in their browser asks for a sign-in or a password: never tell the user to go to their computer or to finish in a tab you left open. Never ask for a password or a login in chat, never up front, one at a time. When a card was raised, stop and tell the user in one line what it's for; you're woken when they answer.",
+        description: "Get access to an app or account you're blocked on for the user's task (Gmail, Google Calendar, Slack, LinkedIn, X, GitHub, Linear, Notion, Figma…). Try first: your own tools for it, the project's own env file, then the user's Chrome (mcp__user_chrome__*) if you have it. If a site there asks you to sign in, call this with signed_out: true: the user gets one sign-in card for their Chrome and you're woken once they're in; never ask for an API key for a site they can sign in to. This checks the same on the Mac before asking: it may answer that you can reach it already (and how), that the user already answered, or that someone else's card for it is waiting and you're on it. Only otherwise does one card appear in this chat, on their phone too, with a sign-in button (you never see a password). Never tell the user to go to their computer or to finish in a tab you left open. Never ask for a password or a login in chat, never up front, one at a time. When a card was raised, stop and tell the user in one line what it's for; you're woken when they answer.",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -488,7 +488,7 @@ const TOOLS: &[Tool] = &[
                 "scopes": { "type": "array", "items": { "type": "string" }, "description": "What you need: [\"read\"], or also [\"send\"], [\"post\"], [\"write\"]. Ask for the least that does the job." },
                 "why": { "type": "string", "description": "What you'll use it for, in one line. Shown on the card." },
                 "signed_out": { "type": "boolean", "description": "true when you opened it in a browser and the page asked you to sign in (or showed a signed-out product page)." },
-                "browser": { "type": "string", "enum": ["agents", "chrome"], "description": "With signed_out: which browser showed it: the agents' browser (mcp__browser__*) or the user's own Chrome (mcp__claude-in-chrome__*)." }
+                "browser": { "type": "string", "enum": ["agents", "chrome"], "description": "With signed_out: which browser showed it: the agents' browser (mcp__browser__*) or the user's own Chrome (mcp__user_chrome__*)." }
             },
             "required": ["service", "why"]
         }),
@@ -2997,6 +2997,13 @@ fn request_secret_as(app: &AppHandle, caller: &store::Agent, args: &Value, quiet
         Err(e) => return error(e.to_string()),
     };
     request.quiet = quiet;
+    // Its project's env file already holds one: no card (`access_chain`).
+    if let Some(said) = (!runner::from_outside(&caller.id))
+        .then(|| super::access_chain::project_has(caller, &[&request.name]))
+        .flatten()
+    {
+        return text(said);
+    }
     // Asked already in this task and nobody answered: not again.
     if super::expiry::already_expired(&caller.id, &super::expiry::secret_key(&request.name)) {
         return text(super::expiry::told_maybe_later(&request.name));

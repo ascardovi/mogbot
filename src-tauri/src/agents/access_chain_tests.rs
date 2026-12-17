@@ -664,3 +664,32 @@ fn the_chief_hands_work_to_a_teammate_who_has_it_instead_of_asking() {
         ));
     });
 }
+
+/// The owner's live case, 17 Dec 2026: a project already had a
+/// working Sanity token in `.env.local` while a card asked him for a key.
+#[test]
+fn a_credential_in_the_projects_env_file_is_used_before_any_card() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".env.local"),
+        "# Sanity\nNEXT_PUBLIC_SANITY_PROJECT_ID=abc123\nSANITY_API_TOKEN=\"sk-secret\"\nSTUDIO_URL=/studio\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join(".env"), "ACME_SECRET_KEY=\n").unwrap();
+    assert_eq!(
+        env_credential(dir.path(), &["Sanity Studio (acme.com/studio)"]),
+        Some(("SANITY_API_TOKEN".into(), ".env.local".into()))
+    );
+    // An empty value, or a name that isn't a credential, is nothing.
+    assert_eq!(env_credential(dir.path(), &["acme.com"]), None);
+    assert_eq!(env_credential(dir.path(), &["Studio"]), None);
+    with_root(|| {
+        let mut a = agent("Acme");
+        a.project = Some(dir.path().display().to_string());
+        let said = project_has(&a, &["sanity"]).unwrap();
+        assert!(said.contains("SANITY_API_TOKEN in .env.local"), "{said}");
+        assert!(!said.contains("sk-secret"), "the value is never read out");
+        a.project = None;
+        assert_eq!(project_has(&a, &["sanity"]), None);
+    });
+}

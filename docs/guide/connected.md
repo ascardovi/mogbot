@@ -57,3 +57,13 @@ closed, the tools say so.
 From a project tab or your Terminal, anything that sends, posts, pays, deletes or shares asks you
 first on a card in the Chief of Staff's chat (and on your phone). These follow your team's
 Independence, but never past Bold: even on Unleashed, a send from a tab or the Terminal asks.
+
+### When a site asks you to sign in
+
+If an agent working in your Chrome reaches a site's sign-in page, it stops and shows one small
+card: **Sign in to example.com in your Chrome**, with what it needs it for. **Open it** brings that
+tab to the front in Chrome on your Mac; you sign in there yourself (two-step codes included). The
+card closes by itself once the page shows you're in, and the agent carries on; **I'm signed in**
+says so by hand. It never asks for a password, or for an API key for a site you can sign in to.
+Before asking at all, an agent checks what it already has, including a key already saved in its
+project's `.env.local` or `.env`.

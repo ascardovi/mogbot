@@ -5208,6 +5208,7 @@ export const frames = [
             "quiet": true,
             "replaces": "q8",
             "service": "gmail",
+            "site": "mail.google.com",
             "title": "Gmail",
             "why": "Read invoices that arrive by email"
           },

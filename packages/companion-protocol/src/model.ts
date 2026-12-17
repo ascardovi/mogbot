@@ -958,6 +958,17 @@ export interface LoginRequest {
   /** The secret card an older Mac build raised, which this replaced. */
   replaces?: string;
   flow?: LoginFlow;
+  /** The website it signs in to ("memberstack.com"), when it has one. Older Macs never send it. */
+  site?: string;
+  /**
+   * All it needs is the user signed in, in their own Chrome on the Mac:
+   * "Sign in to … in your Chrome", Open it, then I'm signed in (option
+   * `signed_in`). Older Macs never send it; older phones show the title,
+   * Open it and the Mac's own line.
+   */
+  chromeSignIn?: boolean;
+  /** Raised in the Chief's chat for a teammate, who waits on it. */
+  onBehalf?: boolean;
   /** Other agents that asked for the same and joined this card: answering it answers them. */
   alsoFor?: string[];
 }

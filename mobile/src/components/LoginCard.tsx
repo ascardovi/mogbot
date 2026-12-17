@@ -57,6 +57,7 @@ import {
   otherOptions,
   primaryOption,
   saveLoginKey,
+  SIGNED_IN_OPTION,
 } from '../lib/logins';
 import { currentTransport, describeError, secretRouteProblem } from '../lib/session';
 import { useServed } from '../lib/store';
@@ -64,7 +65,15 @@ import { CARD_TITLE_SCALE, fonts, space, type } from '../lib/theme';
 import { makeStyles, useAppearance, useColors } from '../lib/appearance';
 import { Receipt, useArmed, useCardStyles } from './ApprovalCard';
 import { DeclineReceiptLine, useDeclineReceipt, useRecheckWhenBack } from './loginExtras';
-import { ACTION, ACTION_ROW, Card, CardActions, offlineNote, TextAction, useActionShare } from './surfaces';
+import {
+  ACTION,
+  ACTION_ROW,
+  Card,
+  CardActions,
+  offlineNote,
+  TextAction,
+  useActionShare,
+} from './surfaces';
 import { Button, T } from './ui';
 import { useComputer } from '../lib/computer';
 
@@ -176,6 +185,12 @@ export function LoginCard({
       }
     );
   const cancel = () => run('cancel', () => loginCancel(message.agentId, approval.requestId));
+  const signedIn = () =>
+    run(
+      SIGNED_IN_OPTION,
+      () => loginStart(message.agentId, approval.requestId, SIGNED_IN_OPTION),
+      haptic.success
+    );
   const notNeeded = () =>
     run(
       'notNeeded',
@@ -338,6 +353,39 @@ export function LoginCard({
     );
   }
 
+  // A sign-in card's tab is in front in the user's Chrome on the Mac.
+  if (phase === 'opened') {
+    return (
+      <Card icon="lock.fill" title={title} source={source} testID="login-card">
+        {why}
+        {!!flow?.message && (
+          <T variant="small" color={colors.textMuted} testID="login-opened">
+            {flow.message}
+          </T>
+        )}
+        {errorLine}
+        <CardActions>
+          <Button
+            title="Not now"
+            variant="outline"
+            busy={busy === 'decline'}
+            disabled={!connected || !!busy || !armed}
+            onPress={() => void decline()}
+            style={answerShare}
+          />
+          <Button
+            title="I’m signed in"
+            variant="answer"
+            busy={busy === SIGNED_IN_OPTION}
+            disabled={!connected || !!busy || !armed}
+            onPress={() => void signedIn()}
+            style={answerShare}
+          />
+        </CardActions>
+      </Card>
+    );
+  }
+
   const first = primaryOption(login);
   const others = otherOptions(login);
   const key = keyOption(login);
@@ -371,11 +419,12 @@ export function LoginCard({
       style={answerShare}
     />
   ) : null;
-  const hasOtherWays =
-    others.length > 0 ||
-    (!!lead && !!key && !!login.key) ||
-    canDecline ||
-    (!!login.noConnector && !connects);
+  const hasOtherWays = login.chromeSignIn
+    ? others.length > 0
+    : others.length > 0 ||
+      (!!lead && !!key && !!login.key) ||
+      canDecline ||
+      (!!login.noConnector && !connects);
   // A way that failed is shown where its Try again is.
   const showOtherWays =
     otherWays || (failed && !!login.flow && login.flow.option !== lead?.id && hasOtherWays);
@@ -464,13 +513,14 @@ export function LoginCard({
       note={!connected ? offlineNote() : undefined}
     >
       {why}
-      {abilities}
+      {/* A sign-in in the user's Chrome says only what it's for. */}
+      {!login.chromeSignIn && abilities}
       {failed && (
         <T variant="small" color={colors.accentErrorLight} testID="login-failed">
           {login.flow?.message || `That didn’t finish on ${comp.your}.`}
         </T>
       )}
-      {lead && (
+      {lead && !login.chromeSignIn && (
         <T
           variant="small"
           color={colors.textMuted}

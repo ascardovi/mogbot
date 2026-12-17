@@ -25,15 +25,21 @@ export const servesLogins = (
   !!welcome?.features?.includes(MAC_FEATURES.logins) &&
   (welcome.methods as string[]).includes('agents.loginStart');
 
-/** Where a pending card is: choosing, signing in on the Mac, or after a failure. */
-export type LoginPhase = 'choose' | 'onMac' | 'failed' | 'answered';
+/**
+ * Where a pending card is: choosing, signing in on the Mac, a sign-in card's
+ * tab open in the user's Chrome ("I'm signed in"), or after a failure.
+ */
+export type LoginPhase = 'choose' | 'onMac' | 'opened' | 'failed' | 'answered';
+
+/** What a sign-in card's "I'm signed in" sends as its option (`chrome_signin::SIGNED_IN`). */
+export const SIGNED_IN_OPTION = 'signed_in';
 
 export function loginPhase(approval: Pick<Approval, 'status'>, login: LoginRequest): LoginPhase {
   if (approval.status !== 'pending') return 'answered';
   switch (login.flow?.state) {
     case 'starting':
     case 'waiting':
-      return 'onMac';
+      return login.chromeSignIn ? 'opened' : 'onMac';
     case 'failed':
       return 'failed';
     default:

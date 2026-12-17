@@ -154,6 +154,20 @@ test('an agent reaches only the tabs it opened', async () => {
   assert.equal((await handle({ kind: 'tabs_list' }, parts)).length, 0);
 });
 
+test('a sign-in card’s Open it brings the tab’s window to the front; a plain focus doesn’t', async () => {
+  const { chrome } = fakeChrome();
+  const tabs = new Tabs(chrome);
+  const parts = { tabs, cdp: new Cdp(chrome, tabs) };
+  const a = await handle(
+    { kind: 'tabs_open', agent: 'ana', label: 'Ana', url: 'https://example.com/' },
+    parts
+  );
+  await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id }, parts);
+  assert.notEqual((await chrome.windows.get(a.window_id)).focused, true);
+  await handle({ kind: 'tab_focus', agent: 'ana', tab_id: a.tab_id, raise: true }, parts);
+  assert.equal((await chrome.windows.get(a.window_id)).focused, true);
+});
+
 test('a page Chrome protects, or the user’s Cancel, stops driving', async () => {
   const { chrome } = fakeChrome();
   const tabs = new Tabs(chrome);

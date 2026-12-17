@@ -497,7 +497,7 @@ fn on_answer(page: &mut Page, text: &str) {
 
 /* ---------------------------------------------------------- deciding */
 
-fn host_matches(host: &str, site: &str) -> bool {
+pub(crate) fn host_matches(host: &str, site: &str) -> bool {
     let h = host.trim_start_matches("www.").to_ascii_lowercase();
     let s = site.trim_start_matches("www.").to_ascii_lowercase();
     !s.is_empty() && (h == s || h.ends_with(&format!(".{s}")))
