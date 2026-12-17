@@ -190,7 +190,10 @@ these without updating that doc.
   (`agents/exposure.rs`, `agents/installs.rs`; a new package is remembered once allowed). Network
   reads, `gh` reads, local work and scripts (renders, headless Chrome on `file://`), builds,
   project installs, dev servers and here-document scripts carry on without a card
-  (`go_hard_hardening_tests.rs`)
+  (`go_hard_hardening_tests.rs`). A script's code (here-document, `python3 -c`, a file it just
+  wrote) that writes to the network off this Mac asks at Bold like `curl -X POST`
+  (`go_hard::code_sends_off_mac`); quoted text no program runs as shell (`echo`'s text, a commit
+  message, non-spawning inline code) is not read as commands (`go_hard_local_scripts_tests.rs`)
 - **Your Chrome through our own extension** (`user_chrome/`, off by default): a Unix socket, never a port; the native host is the app's own binary and only our extension id starts it; app and host prove a per-launch token to each other; the extension relays only the page logic's CDP methods and expressions, in tabs the agent opened; `browser_gate` decides every call as for Claude in Chrome, any engine ([docs/design/own-browser-layer.md](docs/design/own-browser-layer.md))
 - **Agents never hold an app's token.** A connection made on a login card is reached through the
   bridge's relay (`agents/conn_relay.rs`), which adds the Keychain token and enforces the grant

@@ -1071,10 +1071,21 @@ fn awk_is_text(program: &str) -> bool {
         code.push(c);
         i += 1;
     }
-    !code.contains('>')
-        && !code.contains('|')
-        && !code.contains("system")
-        && !code.contains("getline")
+    // A `>` or `|` sends output to a file or a command only in a `print`
+    // or `printf` statement (`print > "f"`, `print | "sh"`); elsewhere it is
+    // a comparison (`NR>1`) or a logical or (`a || b`). 2026-12-17 replay:
+    // `awk -F, 'NR>1{s+=$3} END{print s}'` was lexed as shell.
+    let redirects = code.char_indices().any(|(i, c)| {
+        let pipe = c == '|' && !code[i + 1..].starts_with('|') && !code[..i].ends_with('|');
+        if c != '>' && !pipe {
+            return false;
+        }
+        let statement = code[..i]
+            .rfind([';', '{', '}', '\n'])
+            .map_or(&code[..i], |s| &code[s + 1..i]);
+        statement.contains("print")
+    });
+    !redirects && !code.contains("system") && !code.contains("getline")
 }
 
 /// A command a `$(…)` or backticks interrupted, waiting for the word the
@@ -1144,6 +1155,8 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
     // Quoted text given to `echo` / `printf` or put in a variable: data,
     // unless this line hands text to a shell (decided once it is read).
     let mut data: Vec<String> = Vec::new();
+    // Quoted text no program here runs as shell ([`inert_text`]).
+    let mut inert: Vec<String> = Vec::new();
     let flush_word = |word: &mut String, started: &mut bool, words: &mut Vec<String>| {
         if *started {
             words.push(std::mem::take(word));
@@ -1225,16 +1238,24 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                     .map(String::as_str)
                     .find(|w| !is_assignment(w) && !KEYWORDS.contains(w));
                 let assigning = is_assignment(&word) && lead.is_none_or(|l| SETTERS.contains(&l));
-                let is_data = text == Text::Data
-                    || assigning
-                    || lead.is_some_and(|l| DATA_TAKERS.contains(&base(l)));
-                if is_data {
+                let is_data = text == Text::Data || assigning;
+                let pattern = !is_data && pattern_text(&words, &inner);
+                if !is_data && !pattern && inert_text(&words, &word, &inner) {
+                    // Text no program on this line runs as shell: what
+                    // `echo` prints, a commit message, a script's code or
+                    // its arguments. Only a `$(…)` in double quotes runs.
+                    // A line that hands text to a shell reads it after all.
+                    if double {
+                        nested.extend(substitutions(&inner));
+                    }
+                    inert.push(inner);
+                } else if is_data {
                     // `$(…)` in double quotes runs, wherever its output goes.
                     if double {
                         nested.extend(substitutions(&inner));
                     }
                     data.push(inner);
-                } else if !pattern_text(&words, &inner) {
+                } else if !pattern {
                     // A `sed` or `grep` pattern is text, not commands it runs
                     // (`'/<script src="/old.js">/d'` isn't a redirect into
                     // `/d`), and so is a `perl` script that starts nothing.
@@ -1245,6 +1266,21 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
             }
             '<' | '>' if text == Text::Data => flush_word(&mut word, &mut started, &mut words),
             ' ' | '\t' => flush_word(&mut word, &mut started, &mut words),
+            // Brace expansion inside a word (`designs/*.{png,md}`,
+            // `option-{A,B}.png`) is one word, not a group: splitting it cut
+            // `cp a/*.{png,md} dest/` down to `cp a/*.`, whose source was then
+            // read as the place it writes (2026-12-17 replay).
+            '{' if started
+                && chars[i + 1..].iter().take_while(|&&x| x != '}').all(|x| {
+                    !x.is_whitespace() && !matches!(x, ';' | '&' | '|' | '(' | ')' | '$' | '`')
+                })
+                && chars[i + 1..].contains(&'}') =>
+            {
+                let close = chars[i..].iter().position(|&x| x == '}').unwrap_or(0);
+                word.extend(&chars[i..=i + close]);
+                i += close + 1;
+                continue;
+            }
             ';' | '&' | '|' | '\n' | '(' | ')' | '{' | '}' => {
                 flush_word(&mut word, &mut started, &mut words);
                 if !words.is_empty() {
@@ -1324,7 +1360,74 @@ fn lex_into(src: &str, out: &mut Vec<Vec<String>>, depth: u8, text: Text) {
                 lex_into(&words_only(&n), out, depth + 1, data_text);
             }
         }
+        if to_shell {
+            for n in inert {
+                if n.chars().any(char::is_whitespace) {
+                    lex_into(&words_only(&n), out, depth + 1, data_text);
+                }
+            }
+        }
     }
+}
+
+/// Quoted text that is never run as shell by the program it is given to,
+/// unless the line hands text to a shell (then [`lex_into`] reads it after
+/// all): what `echo` / `printf` print, a `git` commit or tag message, the
+/// inline code of an interpreter (`python3 -c "…"`, `node -e '…'`) when it
+/// starts no process, and the arguments of a script an interpreter runs
+/// (`python3 check.py 'free until'`, judged by the script's own code).
+/// Observed (2026-12-17): a read-only `python3 -c "…glob.glob('exports/*.xlsx')…"`
+/// was lexed as shell, its string `exports/*.xlsx` read as a program named
+/// by a glob, and an overnight job stopped on a card nobody would answer;
+/// `echo "$x: $(unzip -l "$x")"` read `$x:` as a hidden program the same way.
+/// `words`: the command's words so far; `word`: the one this quote is in.
+fn inert_text(words: &[String], word: &str, inner: &str) -> bool {
+    let mut rest = words
+        .iter()
+        .map(String::as_str)
+        .skip_while(|w| is_assignment(w) || KEYWORDS.contains(w));
+    let Some(lead) = rest.next() else {
+        return false;
+    };
+    let lead = without_exe(base(lead));
+    let args: Vec<&str> = rest.collect();
+    if DATA_TAKERS.contains(&lead) {
+        return true;
+    }
+    // `gh … --jq '.[] | …'` / `-q`, `--template`: a jq or Go template.
+    if lead == "gh"
+        && args
+            .last()
+            .is_some_and(|a| matches!(*a, "--jq" | "-q" | "--template" | "-t"))
+    {
+        return true;
+    }
+    // `git commit -m "…"`, `git tag -a v1 -m "…"`, `--message="…"`.
+    if lead == "git"
+        && (args.last().is_some_and(|a| {
+            *a == "--message" || (a.starts_with('-') && !a.starts_with("--") && a.ends_with('m'))
+        }) || word.starts_with("--message="))
+    {
+        return true;
+    }
+    let name = lead.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if !SCRIPT_INTERPRETERS.contains(&name) && !SCRIPT_INTERPRETERS.contains(&lead) {
+        return false;
+    }
+    // Code that starts a process is read for the commands it spells out.
+    if SPAWNS.iter().any(|s| inner.contains(s)) {
+        return false;
+    }
+    // Inline code: `-c`, `-e`, `-p`, `--eval`, `--print` (or `-ce`).
+    let code_flag = |a: &str| {
+        matches!(a, "-p" | "--eval" | "--print" | "--command")
+            || (a.starts_with('-') && !a.starts_with("--") && (a.contains('e') || a.contains('c')))
+    };
+    if args.last().is_some_and(|a| code_flag(a)) {
+        return true;
+    }
+    // An argument after the script it runs.
+    args.iter().any(|a| !a.starts_with('-'))
 }
 
 /// Interpreters whose inline code (`-c`, `-e`) can run a variable's text.
@@ -1349,9 +1452,17 @@ fn hands_to_shell(words: &[String]) -> bool {
     };
     let prog = base(prog);
     let interpreter = prog.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    // Inline code hands text to a shell only when it starts a process
+    // (`python3 -c "os.system('$X')"`); `python3 -c "print(len(rows))"`
+    // runs nothing but itself.
+    // Code from a variable (`python3 -c "$X"`) can't be read here: it counts.
+    let spawns = args
+        .iter()
+        .any(|a| a.starts_with('$') || SPAWNS.iter().any(|s| a.contains(s)));
     prog == "."
         || matches!(prog, "$SHELL" | "${SHELL}")
         || (INLINE_CODE.contains(&interpreter) || INLINE_CODE.contains(&prog))
+            && spawns
             && args.iter().any(|a| {
                 // Not `python3 - <<EOF`: a here-document script is checked
                 // for the processes it starts (`without_heredoc_data`).
@@ -1962,7 +2073,23 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
         if let Some((&prog, args)) = rest.split_first() {
             let ran = |t: &str| made.contains(&key(t));
             let reader = code_reader(&w).is_some() || matches!(base(prog), "source" | ".");
-            if ran(prog) || (reader && args.iter().any(|a| ran(a))) {
+            // Its own redirects aren't what it runs: `python3 -c "…"
+            // 2>/dev/null` after another `2>/dev/null` read the second
+            // `/dev/null` as a script the line made (2026-12-17 replay).
+            let redirect = |a: &str| a.chars().all(|c| matches!(c, '<' | '>' | '&' | '|'));
+            let mut inputs = Vec::new();
+            let mut skip = false;
+            for a in args {
+                if std::mem::take(&mut skip) {
+                    continue;
+                }
+                if redirect(a) {
+                    skip = true;
+                    continue;
+                }
+                inputs.push(*a);
+            }
+            if ran(prog) || (reader && inputs.iter().any(|a| ran(a))) {
                 return true;
             }
         }
@@ -1970,7 +2097,9 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
             let op =
                 pair[0].starts_with('>') && pair[0].chars().all(|c| matches!(c, '>' | '&' | '|'));
             let target = key(pair[1]);
-            if op && !written.contains_key(&target) && !made.contains(&target) {
+            // `/dev/null`, `/dev/stderr` and `>&2` make no script.
+            let device = target.starts_with("/dev/") || target.chars().all(|c| c.is_ascii_digit());
+            if op && !device && !written.contains_key(&target) && !made.contains(&target) {
                 made.push(target);
             }
         }
@@ -1981,12 +2110,16 @@ fn runs_what_it_wrote(command: &str, written: &std::collections::HashMap<String,
 /// Checks on a line's text as written, before it is split into commands:
 /// for the line, and for any text it hands a shell, nested.
 fn text_asks(command: &str, depth: u8) -> bool {
-    if sets_word_split(command)
-        || brace_program(command)
+    // A here-document kept as data (a script's text: a Python dict that
+    // opens a line with `{"a", …`, `IFS=` in a string) is no shell line.
+    // Bodies a shell runs are kept (`without_heredoc_data`).
+    let line = without_heredoc_data(command);
+    if sets_word_split(&line)
+        || brace_program(&line)
         || pipes_code_in(command)
         || substituted_code(command)
         || heredoc_made_code(command)
-        || xargs_hands_paths(command)
+        || xargs_hands_paths(&line)
         || shell_runs_output(command)
     {
         return true;
@@ -2254,6 +2387,23 @@ fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     // output nobody can read, then ran.
     if runs_what_it_wrote(command, &written) {
         return true;
+    }
+    // A script that writes to the network off this Mac (a POST, mail, a
+    // socket): Bold's "network writes off this Mac", in Python or Node as
+    // much as in `curl`. Scripts that only read and write local files run.
+    if depth == 0 {
+        let codes = script_codes(command, ctx);
+        if !ctx.full_send && codes.iter().any(|c| code_sends_off_mac(c)) {
+            return true;
+        }
+        // What the script itself starts or reaches (a command it spells
+        // out, a key or a shell profile), as for a script file it runs.
+        if codes
+            .iter()
+            .any(|c| script_code_asks(c, ctx, outside, depth))
+        {
+            return true;
+        }
     }
     let mut git_aliases: Vec<(String, String)> = Vec::new();
     for words in commands(command) {
@@ -2663,6 +2813,152 @@ fn script_code_asks(code: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
                 .is_some_and(|cmd| command_asks_at(&cmd, ctx, outside, depth + 1))
         })
     })
+}
+
+/// The code of every script this line runs through an interpreter: a
+/// here-document it reads (`python3 - <<'EOF'`), inline code (`python3 -c
+/// "…"`, `node -e '…'`), and a script it wrote or that was written in the
+/// last [`FRESH_SCRIPT`] ([`interpreter_script`]).
+fn script_codes(command: &str, ctx: &Ctx) -> Vec<String> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = command.split('\n').collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let Some((delim, tabs)) = heredoc_delim(line) else {
+            i += 1;
+            continue;
+        };
+        let mut body = String::new();
+        let mut j = i + 1;
+        while j < lines.len() {
+            let l = lines[j].trim_end_matches('\r');
+            let l = if tabs { l.trim_start_matches('\t') } else { l };
+            if l == delim {
+                break;
+            }
+            body.push_str(lines[j]);
+            body.push('\n');
+            j += 1;
+        }
+        let interpreter = line
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
+            .any(|w| {
+                let b = base(w);
+                let name = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+                SCRIPT_INTERPRETERS.contains(&name) || SCRIPT_INTERPRETERS.contains(&b)
+            });
+        if interpreter && heredoc_target(line).is_none() {
+            out.push(body);
+        }
+        i = j + 1;
+    }
+    let written = written_scripts(command);
+    for words in commands(command) {
+        let w: Vec<&str> = words.iter().map(String::as_str).collect();
+        let rest = unwrapped(&w);
+        if let Some((&prog, args)) = rest.split_first() {
+            let b = base(prog);
+            let name = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            if SCRIPT_INTERPRETERS.contains(&name) || SCRIPT_INTERPRETERS.contains(&b) {
+                for pair in args.windows(2) {
+                    let flag = pair[0];
+                    let code_flag = matches!(flag, "-p" | "--eval" | "--print" | "--command")
+                        || (flag.starts_with('-')
+                            && !flag.starts_with("--")
+                            && (flag.contains('e') || flag.contains('c')));
+                    if code_flag {
+                        out.push(pair[1].to_string());
+                    }
+                }
+            }
+        }
+        if let Some(code) = interpreter_script(&words, &written, ctx) {
+            out.push(code);
+        }
+    }
+    out
+}
+
+/// Whether a script's code writes to the network somewhere other than this
+/// Mac: a POST, PUT, PATCH or DELETE (`requests.post`, `fetch(u, {method:
+/// 'POST'})`, `urlopen(req, data=…)`, `axios.put`), mail (`smtplib`) or a
+/// raw socket send. A write whose every address is this Mac (`localhost`,
+/// `127.0.0.1`) is local work; one whose address isn't written out asks.
+/// A script that only reads files, or reads the web, doesn't.
+pub(super) fn code_sends_off_mac(code: &str) -> bool {
+    let lower = code.to_ascii_lowercase();
+    let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    const NETWORK: &[&str] = &[
+        "requests",
+        "httpx",
+        "aiohttp",
+        "urllib",
+        "http.client",
+        "fetch(",
+        "axios",
+        "node:http",
+        "require('http",
+        "require(\"http",
+        "net/http",
+        "net::http",
+        "smtplib",
+        "socket",
+        "xmlhttprequest",
+        "undici",
+        "got(",
+        "ky.",
+        "websocket",
+    ];
+    if !NETWORK.iter().any(|n| compact.contains(n)) {
+        return false;
+    }
+    let verb_call = [".post(", ".put(", ".patch(", ".delete(", "net::http.post"]
+        .iter()
+        .any(|m| compact.contains(m));
+    let method_literal = ["post", "put", "patch", "delete"].iter().any(|m| {
+        ['\'', '"', '`'].iter().any(|q| {
+            compact.contains(&format!("method={q}{m}{q}"))
+                || compact.contains(&format!("request({q}{m}{q}"))
+                || compact.contains(&format!(".request({q}{m}"))
+        })
+    });
+    let urllib_body = (compact.contains("urlopen(") || compact.contains("request.request("))
+        && (compact.contains("data=") || compact.contains("method="));
+    let fetch_body = (compact.contains("fetch(") || compact.contains("newrequest("))
+        && (compact.contains("body:") || method_not_a_read(&compact));
+    let mail_or_socket = compact.contains("smtplib")
+        || compact.contains("sendmail(")
+        || compact.contains(".sendall(")
+        || (compact.contains("socket") && compact.contains(".send("));
+    if !(verb_call || method_literal || urllib_body || fetch_body || mail_or_socket) {
+        return false;
+    }
+    // Where it goes, when the code spells it out.
+    let mut urls = Vec::new();
+    for scheme in ["https://", "http://", "wss://", "ws://"] {
+        for (at, _) in lower.match_indices(scheme) {
+            let end = lower[at..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ')' | ',' | ']' | '}' | '>')
+                })
+                .map_or(lower.len(), |n| at + n);
+            urls.push(
+                lower[at..end]
+                    .replace("ws://", "http://")
+                    .replace("wss://", "https://"),
+            );
+        }
+    }
+    urls.is_empty() || urls.iter().any(|u| super::autoallow::remote_url(u))
+}
+
+/// Whether a script this line runs ([`script_codes`]) writes to the network
+/// off this Mac ([`code_sends_off_mac`]).
+pub fn scripts_send_off_mac(command: &str, ctx: &Ctx) -> bool {
+    script_codes(command, ctx)
+        .iter()
+        .any(|c| code_sends_off_mac(c))
 }
 
 /// The code of a script an interpreter runs (`python3 p.py`, `node x.js`,
@@ -4266,32 +4562,33 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
 /// Asked for after outside content (`exposure`); here-document bodies stay
 /// data, and requests to this Mac don't count.
 pub fn sends_off_mac(command: &str, ctx: &Ctx) -> bool {
-    commands(command).iter().any(|words| {
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let rest = unwrapped(&words);
-        let Some((&prog, args)) = rest.split_first() else {
-            return false;
-        };
-        let pos = positional(args);
-        let remote = |a: &&str| !local_host(a);
-        match base(prog) {
-            p @ ("curl" | "wget" | "http" | "https" | "xh" | "xhs") => {
-                program(p, args, ctx, false, false)
+    scripts_send_off_mac(command, ctx)
+        || commands(command).iter().any(|words| {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let rest = unwrapped(&words);
+            let Some((&prog, args)) = rest.split_first() else {
+                return false;
+            };
+            let pos = positional(args);
+            let remote = |a: &&str| !local_host(a);
+            match base(prog) {
+                p @ ("curl" | "wget" | "http" | "https" | "xh" | "xhs") => {
+                    program(p, args, ctx, false, false)
+                }
+                "git" => git(args),
+                "gh" => gh(args),
+                "ssh" | "sftp" | "telnet" | "ftp" | "nc" | "ncat" | "netcat" | "socat" => {
+                    pos.first().is_some_and(remote)
+                }
+                "scp" | "rsync" => pos.iter().any(|a| {
+                    a.starts_with("rsync://")
+                        || a.split_once(':').is_some_and(|(host, _)| {
+                            !host.is_empty() && !host.contains('/') && !local_host(host)
+                        })
+                }),
+                _ => false,
             }
-            "git" => git(args),
-            "gh" => gh(args),
-            "ssh" | "sftp" | "telnet" | "ftp" | "nc" | "ncat" | "netcat" | "socat" => {
-                pos.first().is_some_and(remote)
-            }
-            "scp" | "rsync" => pos.iter().any(|a| {
-                a.starts_with("rsync://")
-                    || a.split_once(':').is_some_and(|(host, _)| {
-                        !host.is_empty() && !host.contains('/') && !local_host(host)
-                    })
-            }),
-            _ => false,
-        }
-    })
+        })
 }
 
 /// [`sends_off_mac`] at "Full send": only the tools that move raw data to
@@ -4305,13 +4602,14 @@ pub fn moves_data_off_mac(command: &str, ctx: &Ctx) -> bool {
         full_send: false,
         ..ctx.clone()
     };
-    commands(command).iter().any(|words| {
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let rest = unwrapped(&words);
-        rest.first()
-            .is_some_and(|p| !matches!(base(p), "git" | "gh"))
-            && sends_off_mac(&words.join(" "), ctx)
-    })
+    scripts_send_off_mac(command, ctx)
+        || commands(command).iter().any(|words| {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let rest = unwrapped(&words);
+            rest.first()
+                .is_some_and(|p| !matches!(base(p), "git" | "gh"))
+                && sends_off_mac(&words.join(" "), ctx)
+        })
 }
 
 /// The command a line of words runs, past leading assignments, shell
@@ -4698,8 +4996,13 @@ pub(super) fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
 
 fn program(prog: &str, args: &[&str], ctx: &Ctx, outside: bool, known: bool) -> bool {
     if SYSTEM_TOOLS.contains(&prog) {
-        // `crontab -l` only lists.
-        return !(prog == "crontab" && args == ["-l"]);
+        // `crontab -l` only lists; `pmset -g …` only shows settings, the
+        // sleep log and assertions (`pmset -g log`); `diskutil list` and
+        // `diskutil info` only describe disks.
+        let reads = (prog == "crontab" && args == ["-l"])
+            || (prog == "pmset" && args.first() == Some(&"-g"))
+            || (prog == "diskutil" && matches!(args.first(), Some(&"list" | &"info")));
+        return !reads;
     }
     // Sending as the user is what "Full send" lets through.
     if MESSENGERS.contains(&prog) {
@@ -7058,3 +7361,7 @@ mod gaps_tests;
 #[cfg(test)]
 #[path = "go_hard_security_tests.rs"]
 mod security_tests;
+
+#[cfg(test)]
+#[path = "go_hard_local_scripts_tests.rs"]
+mod local_scripts_tests;

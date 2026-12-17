@@ -1927,7 +1927,9 @@ credential store or the app's data that is there (`cd .. && cat
 from the wrong folder and runs.
 `go_hard_hardening_tests.rs` holds the owner's everyday work (git, builds,
 project installs, dev servers, local scripts, network reads, here-document
-scripts) card-free, after outside content too.
+scripts) card-free, after outside content too, and
+`go_hard_local_scripts_tests.rs` the overnight counting scripts and their
+variants, with scripts that send off this Mac still asking.
 
 Everything else runs: local git (commit, checkout, branch, worktree, merge,
 rebase, stash), builds, installs, dev servers, backgrounding, `pkill` /
@@ -1940,7 +1942,31 @@ given to `echo` / `printf` or kept in a variable are split too, but their
 (`| sh`, `eval`, `bash -c`); a `$(…)` inside them still runs and is judged.
 Before, `echo "<style>$(cat a.css)</style></head>"` building a local page
 read `</head>` as a write into `/head` and asked at Unleashed on every
-render. Relative paths
+render. Text no program on the line runs as shell isn't split into commands
+at all (`go_hard::inert_text`): what `echo` / `printf` print, a `git commit
+-m` message, a `gh --jq` expression, an interpreter's inline code (`python3
+-c "…"`, `node -e '…'`) that starts no process, and the arguments after a
+script (`python3 check.py 'free until'`); a line that hands text to a shell
+reads it after all. Brace expansion inside a word (`cp a/*.{png,md} out/`)
+is one word, an `awk` `>` outside a `print` is a comparison, and `pmset -g`,
+`diskutil list|info` only read. Observed 2026-12-17: an overnight job
+stopped on a card for a read-only row count in its own home, because the
+glob in `python3 -c "…glob.glob('exports/*.xlsx')…"` was read as a hidden
+program and `echo "$x: …"` as one named `$x:`. Replaying the 1,754 recorded
+command cards at Bold, 264 asked only for reasons like these; none of them
+asks now, and none that didn't ask before does.
+
+**Scripts that write to the network ask.** The code of every script a line
+runs through an interpreter (a here-document it reads, inline code, a
+script it wrote or wrote in the last minutes) is read for a network write:
+`requests.post`/`.put`/`.patch`/`.delete`, `urlopen` with `data=`, `fetch`
+with a body or a method other than GET, `axios.post`, `smtplib`, a socket
+send (`go_hard::code_sends_off_mac`). One whose every address is this Mac
+runs; one going elsewhere, or whose address isn't written out, asks at Bold,
+and counts as a network write after outside content. A script that only
+reads and writes local files, or reads the web, runs. Like the other
+script checks it reads text, so a script that hides what it calls isn't
+seen. Relative paths
 are only judged for `rm -r` (against the turn's folder), because the engine's
 shell keeps its folder between calls. What it can't parse runs: the list is
 what has to be right, and `go_hard_tests.rs` holds every item on it and the

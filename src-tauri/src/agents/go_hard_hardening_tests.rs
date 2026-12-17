@@ -63,7 +63,7 @@ const EVERYDAY: &[&str] = &[
     "env NODE_ENV=production pnpm build",
     "ls src | xargs -I{} echo {}",
     "rsync -a dist/ /tmp/fx-out/",
-    "cat > scripts/seed.mjs <<'EOF'\nimport {execSync} from 'node:fs';\nawait fetch('https://api.example.com/x', {method: 'POST', body: '{}'});\n// ssh box && scp a box:/b && git push && npm i some-new-thing\nEOF\nnode scripts/seed.mjs --dry-run",
+    "cat > scripts/seed.mjs <<'EOF'\nimport {execSync} from 'node:fs';\nawait fetch('https://api.example.com/x');\n// ssh box && scp a box:/b && git push && npm i some-new-thing\nEOF\nnode scripts/seed.mjs --dry-run",
     "python3 - <<'EOF'\np='src/app.tsx'\ns=open(p).read()\nopen(p,'w').write(s.replace('curl -X POST https://x', 'y'))\nEOF",
 ];
 

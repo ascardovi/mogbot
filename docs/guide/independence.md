@@ -78,9 +78,12 @@ Allow covers sending data written in the command to that site, nothing more: any
 signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
 payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
 asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
-GET request's query) isn't caught by this. Neither is what a script does once it runs: at Bold,
-running code (`python -c …`, a script file) is work the agent does, and only the commands the app
-can read in it are checked.
+GET request's query) isn't caught by this. A script the agent runs (`python3 -c …`, a here-document,
+a script file it just wrote) runs without a card when it works on files on this computer: counting
+rows, reading spreadsheets, rewriting a file. One whose code posts, uploads or mails somewhere other
+than this computer (`requests.post`, `fetch` with a body, `smtplib`) asks, as `curl -X POST` does.
+Beyond that, what a script does once it runs is work the agent does: only what the app can read in
+its code is checked, so a script that hides what it calls isn't caught.
 
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets
