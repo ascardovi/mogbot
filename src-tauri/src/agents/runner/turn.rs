@@ -1409,8 +1409,9 @@ async fn run_attempt(
     }
 
     // The way in closes with the turn; what it never read waits for the next.
-    // A turn that ended on its own read what Codex took; one cut off may not have.
-    if stopped.is_none() {
+    // A turn that ended on its own read what Codex took; one cut off may not
+    // have, nor one that ended early (the engine gone, an error, no result).
+    if super::steer::turn_read_it(stopped.is_none(), saw_result, result_error.is_none()) {
         super::steer::confirm(agent_id);
     }
     super::steer::close(agent_id);

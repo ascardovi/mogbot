@@ -190,6 +190,14 @@ pub(super) fn refused(agent_id: &str, id: &str) {
     }
 }
 
+/// Whether a turn ended in a way that read what Codex took: on its own (not
+/// stopped), with the engine's result in hand, and that result no error. An
+/// early end of output, an error or a crash read nothing for certain, so
+/// what it was handed stays queued.
+pub(super) fn turn_read_it(ended_on_its_own: bool, saw_result: bool, no_error: bool) -> bool {
+    ended_on_its_own && saw_result && no_error
+}
+
 /// The turn ended on its own: what Codex said it took into the turn was
 /// read (it reads what is pending before it completes). One it never
 /// answered for stays queued: answered twice beats never answered.

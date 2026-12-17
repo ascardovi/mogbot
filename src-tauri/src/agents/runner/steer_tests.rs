@@ -221,3 +221,17 @@ fn a_pause_keeps_what_the_engine_has_not_read_and_never_what_it_has() {
     forget(agent);
     store::set_root_for_tests(None);
 }
+
+/// Only a turn that finished on its own, with a result and no error, read
+/// what Codex took: an early end of output, an error or a crash didn't.
+#[test]
+fn only_a_turn_that_completed_cleanly_reads_its_steers() {
+    assert!(turn_read_it(true, true, true));
+    assert!(!turn_read_it(false, true, true), "stopped");
+    assert!(
+        !turn_read_it(true, false, true),
+        "output ended before a result"
+    );
+    assert!(!turn_read_it(true, true, false), "the result was an error");
+    assert!(!turn_read_it(true, false, false), "crashed");
+}

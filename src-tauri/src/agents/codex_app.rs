@@ -171,7 +171,14 @@ pub fn steer_answer(msg: &Value) -> Option<(&str, bool)> {
         return None;
     }
     let id = msg.get("id")?.as_str()?.strip_prefix("steer-")?;
-    Some((id, msg.get("error").is_none()))
+    // Taken only on a positive answer naming the turn: an error, an empty
+    // result or anything else leaves the message queued for the next turn.
+    let taken = msg.get("error").is_none()
+        && msg
+            .pointer("/result/turnId")
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.is_empty());
+    Some((id, taken))
 }
 
 /// What the runner does with one message from the app-server.
@@ -1698,6 +1705,15 @@ mod tests {
             json!({ "jsonrpc": "2.0", "id": "steer-m3", "error": { "message": "no active turn" } });
         assert_eq!(steer_answer(&ok), Some(("m2", true)));
         assert_eq!(steer_answer(&refused), Some(("m3", false)));
+        // No turn named: not taken, whatever else it says.
+        for unclear in [
+            json!({ "id": "steer-m4", "result": {} }),
+            json!({ "id": "steer-m4", "result": { "turnId": "" } }),
+            json!({ "id": "steer-m4", "result": null }),
+            json!({ "id": "steer-m4" }),
+        ] {
+            assert_eq!(steer_answer(&unclear), Some(("m4", false)), "{unclear}");
+        }
         assert_eq!(steer_answer(&json!({ "id": 3, "result": {} })), None);
         assert_eq!(
             steer_answer(&json!({ "method": "turn/started", "id": "steer-x" })),
