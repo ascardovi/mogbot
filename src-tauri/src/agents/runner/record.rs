@@ -232,14 +232,10 @@ pub(crate) fn preview_for(message: &AgentMessage) -> Option<String> {
             }
         }
         MessageKind::User | MessageKind::Agent | MessageKind::Error => line(&message.text),
-        MessageKind::SentToAgent => message
-            .peer
-            .as_ref()
-            .map(|p| format!("Messaged {}", p.name)),
-        MessageKind::FromAgent => message
-            .peer
-            .as_ref()
-            .map(|p| format!("Message from {}", p.name)),
+        // Hand-off chatter between agents is not the agent's state: the row
+        // keeps what it last said to the user (17 Dec 2026: "Messaged Chief
+        // of Staff · 1w" on rows read as what the agent was doing).
+        MessageKind::SentToAgent | MessageKind::FromAgent => None,
         MessageKind::Approval => message
             .approval
             .as_ref()

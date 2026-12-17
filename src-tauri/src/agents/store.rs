@@ -2398,7 +2398,18 @@ fn page_back_where(
         if page.len() == limit && !page.iter().any(|m| m.id == id) {
             let mut further: Vec<AgentMessage> = Vec::new();
             let mut found = false;
-            while let Some(line) = lines.next_line()? {
+            // Never read (or parse) further back than the cap allows: a card
+            // 30,000 lines up was read all the way to, then cut to the cap
+            // anyway. At the cap it is the newest `cap` lines, as before.
+            let mut capped = false;
+            loop {
+                if page.len() + further.len() >= cap {
+                    capped = true;
+                    break;
+                }
+                let Some(line) = lines.next_line()? else {
+                    break;
+                };
                 let Ok(m) = parse_line(&line) else {
                     continue;
                 };
@@ -2412,7 +2423,7 @@ fn page_back_where(
                     break;
                 }
             }
-            if found {
+            if found || capped {
                 page.extend(further);
                 page.truncate(cap);
             }
@@ -2834,6 +2845,26 @@ pub fn pending_card_messages(agent_id: &str) -> Result<Vec<AgentMessage>, Comman
     let lock = log_lock(agent_id);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     pending_cards(agent_id)
+}
+
+/// The cards still waiting on an answer, and those the app closed
+/// unanswered (`expired`) that were asked at or after `since` (ms), oldest
+/// first. Only lines that can be cards are parsed.
+pub fn open_and_closed_cards(
+    agent_id: &str,
+    since: i64,
+) -> Result<Vec<AgentMessage>, CommandError> {
+    let lock = log_lock(agent_id);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(cards(agent_id, None)?
+        .into_iter()
+        .filter(|m| {
+            m.approval.as_ref().is_some_and(|a| {
+                a.status == ApprovalStatus::Pending
+                    || (a.status == ApprovalStatus::Expired && m.ts >= since)
+            })
+        })
+        .collect())
 }
 
 /// The oldest card still waiting on the user among one conversation's lines

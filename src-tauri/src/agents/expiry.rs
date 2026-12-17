@@ -13,7 +13,10 @@
 //!   their own.
 //!
 //! - **A plan** ("Do these under your name?") stays until answered
-//!   ([`stays_open`]); a late Allow wakes the agent to do it.
+//!   ([`stays_open`]) or [`CARD_STAYS_SECS`] old; a late Allow wakes the
+//!   agent to do it.
+//! - **A card asked again** (the same ask, by [`key_for`], from the same
+//!   agent, still open) replaces the older one: only the newest counts.
 //!
 //! An expired ask isn't raised again in the same task (until the user next
 //! writes to that agent): keyed by what it asks for ([`key_for`]).
@@ -141,8 +144,9 @@ pub fn new_task(agent_id: &str) {
 
 /* -------------------------------------------------------------- the rules */
 
-/// "Do these under your name?" (`ask_plan`) stays until it's answered, after
-/// its wait runs out, its turn ends or the app restarts: it is the user's own
+/// "Do these under your name?" (`ask_plan`) stays until it's answered (or
+/// is [`CARD_STAYS_SECS`] old), after its wait runs out, its turn ends or the
+/// app restarts: it is the user's own
 /// ask more often than not (a pull request), typed from the phone just
 /// before it went back in a pocket. Allow then grants the plan where it's
 /// answered and wakes the agent to do it (`mcp::answer_late`).
@@ -210,8 +214,13 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     if a.skill.is_some() {
         return None;
     }
+    let stale = age_ms >= (CARD_STAYS_SECS as i64) * 1000;
+    // A plan nobody answered in [`CARD_STAYS_SECS`] is history like any
+    // other card: an Allow days later would push a branch or deploy what
+    // the work has long moved past. Observed: 28 plans 3–9 days old still
+    // counted as "Needs your OK" on the Chief's row (17 Dec 2026).
     if stays_open(a) {
-        return None;
+        return stale.then_some(Expiry::MovedOn);
     }
     if let Some(s) = &a.secret {
         // An import's old-style secure input (before sign-in cards, which
@@ -246,7 +255,6 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     // Allow now runs exactly that call (`mcp::answer_late`). Stop withdraws
     // it: the user ended that work, and an Allow must not restart it. Days
     // later it's history ([`CARD_STAYS_SECS`]).
-    let stale = age_ms >= (CARD_STAYS_SECS as i64) * 1000;
     (moment == Moment::Stopped || stale).then_some(Expiry::MovedOn)
 }
 
@@ -262,11 +270,17 @@ pub fn sweep_store(
         return Vec::new();
     };
     let mut changed = Vec::new();
+    let superseded = superseded(&open, waited_on);
     for m in open {
         let Some(a) = m.approval.as_ref() else {
             continue;
         };
-        let Some(expiry) = verdict(a, now - m.ts, waited_on(&a.request_id), moment) else {
+        let expiry = if superseded.contains(&a.request_id) {
+            Some(Expiry::MovedOn)
+        } else {
+            verdict(a, now - m.ts, waited_on(&a.request_id), moment)
+        };
+        let Some(expiry) = expiry else {
             continue;
         };
         remember(agent_id, key_for(a));
@@ -281,6 +295,34 @@ pub fn sweep_store(
         }
     }
     changed
+}
+
+/// Open cards asked again since: the same ask ([`key_for`]) has a newer
+/// open card in the same chat, so only that one counts and can be answered.
+/// A card a tool call is still blocked on is never one of them, nor an
+/// import's or a sign-in's (they carry their own state).
+pub fn superseded(open: &[AgentMessage], waited_on: &dyn Fn(&str) -> bool) -> HashSet<String> {
+    let mut newest: HashMap<String, (i64, &str)> = HashMap::new();
+    for m in open {
+        let Some(a) = m.approval.as_ref() else {
+            continue;
+        };
+        if a.connector.is_some() || a.login.is_some() || a.secret.is_some() {
+            continue;
+        }
+        let key = format!("{}\u{0}{}", super::conversations::of(m), key_for(a));
+        let entry = newest.entry(key).or_insert((m.ts, &a.request_id));
+        if m.ts >= entry.0 {
+            *entry = (m.ts, &a.request_id);
+        }
+    }
+    let keep: HashSet<&str> = newest.values().map(|(_, id)| *id).collect();
+    open.iter()
+        .filter_map(|m| m.approval.as_ref())
+        .filter(|a| a.connector.is_none() && a.login.is_none() && a.secret.is_none())
+        .filter(|a| !keep.contains(a.request_id.as_str()) && !waited_on(&a.request_id))
+        .map(|a| a.request_id.clone())
+        .collect()
 }
 
 /// [`sweep_store`], told to the app: the cards redraw and the badges recount.

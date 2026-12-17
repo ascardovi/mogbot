@@ -362,15 +362,23 @@ pub async fn agents_messages(
     let of = agent_id.clone();
     let page = blocking(move || {
         let limit = limit.unwrap_or(400).min(MAX);
-        // The newest page reaches back to a card still waiting on the user,
-        // so the chat always holds what its row says needs your OK.
-        let through = through.or_else(|| {
-            before
-                .is_none()
-                .then(|| store::oldest_open_card(&agent_id, conversation.as_deref()))
-                .flatten()
-        });
-        let through = through.as_deref().map(|id| (id, MAX));
+        // The newest page reaches back to a card still waiting on the user
+        // when it is near (within `REACH_BACK` lines), so a chat opens with it.
+        // Never further: reaching a week-old card read, parsed and sent 5,000
+        // lines (5 MB, 0.5–0.9 s) on every open of a 27 MB chat, and the chat
+        // mounted them all. A card further up is in the open cards
+        // (`agents_open_cards`) and its chat loads back to it when it's opened.
+        let (through, cap) = match through {
+            Some(id) => (Some(id), MAX),
+            None => (
+                before
+                    .is_none()
+                    .then(|| store::oldest_open_card(&agent_id, conversation.as_deref()))
+                    .flatten(),
+                reach_back_cap(limit),
+            ),
+        };
+        let through = through.as_deref().map(|id| (id, cap));
         // One conversation's lines; without one (an older client), all of them.
         let mut page = match conversation.as_deref() {
             Some(c) => store::conversation_page(&agent_id, c, limit, before.as_deref(), through)?,
@@ -390,6 +398,32 @@ pub async fn agents_messages(
         crate::timing::json_bytes(&page)
     });
     Ok(page)
+}
+
+/// How far a newest page of `limit` lines reaches back on its own to a card
+/// still waiting on the user: three pages in all, at most.
+pub(crate) fn reach_back_cap(limit: usize) -> usize {
+    limit.saturating_mul(3).min(1500)
+}
+
+/// How far back the closed cards `agents_open_cards` returns go (7 days).
+const CLOSED_CARDS_SINCE_MS: i64 = 7 * 24 * 3600 * 1000;
+
+/// An agent's cards still waiting on the user, wherever they are in its log,
+/// and those the app closed unanswered in the last week (`expired`): what
+/// Catch up lists, without reading the chat back to them. Oldest first.
+#[tauri::command]
+#[tracing::instrument]
+pub async fn agents_open_cards(agent_id: String) -> Result<Vec<store::AgentMessage>, CommandError> {
+    blocking(move || {
+        store::agent_home(&agent_id)?;
+        let since = store::now_ms() - CLOSED_CARDS_SINCE_MS;
+        let mut cards = store::open_and_closed_cards(&agent_id, since)?;
+        agents::as_shown(&agent_id, &mut cards);
+        crate::agents::work::omit_steps(&mut cards);
+        Ok(cards)
+    })
+    .await
 }
 
 /// What the turn that ended on `message_id` did, steps and all: a "What it
