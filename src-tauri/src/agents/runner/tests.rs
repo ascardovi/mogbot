@@ -1059,3 +1059,34 @@ async fn keep_makes_a_tidy_give_way_but_never_the_users_turn() {
     drop(quiet);
     RUNTIMES.lock().unwrap().remove(id);
 }
+
+/// Only work the user waits on notifies when it ends: their own ask, a
+/// routine or an app note (no agent origin), or an answer to a request made
+/// for them. Another agent's word alone is the team talking among itself.
+#[test]
+fn a_turn_answering_only_other_agents_notifies_nobody() {
+    assert!(waited_on(false, false, false), "the user, a routine or the app");
+    assert!(!waited_on(true, false, false), "another agent alone");
+    assert!(waited_on(true, true, false), "the user's words carried over");
+    assert!(waited_on(true, false, true), "an answer asked for the user");
+
+    let id = "waits-on-test";
+    {
+        let mut rt = RUNTIMES.lock().unwrap();
+        let r = rt.entry(id.into()).or_default();
+        r.running = true;
+        r.origin = Some("chief".into());
+    }
+    assert!(!user_waits_on(id));
+    RUNTIMES.lock().unwrap().get_mut(id).unwrap().for_user = true;
+    assert!(user_waits_on(id));
+    {
+        let mut rt = RUNTIMES.lock().unwrap();
+        let r = rt.get_mut(id).unwrap();
+        r.for_user = false;
+        r.origin = None;
+    }
+    assert!(user_waits_on(id));
+    RUNTIMES.lock().unwrap().remove(id);
+    assert!(user_waits_on("never-ran"), "nothing known: say it");
+}

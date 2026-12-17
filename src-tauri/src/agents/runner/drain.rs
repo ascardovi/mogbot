@@ -671,7 +671,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                     super::rooms::turn_ended(&app, &agent_id, room, since, false, false);
                 }
                 clear_room(&agent_id);
-                notify::turn_ended(&app, &agent_id);
+                turn_notice(&app, &agent_id);
                 continue;
             }
             Ok(Ended::Stopped(note)) => {
@@ -761,8 +761,20 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             super::rooms::turn_ended(&app, &agent_id, room, since, finished, outside);
         }
         clear_room(&agent_id);
-        notify::turn_ended(&app, &agent_id);
+        turn_notice(&app, &agent_id);
         // A long conversation is tidied now, between turns (`tidy`).
         maybe_tidy(&app, &agent_id, finished).await;
     }
+}
+
+/// The turn's notification, if the user is waiting on it (`user_waits_on`):
+/// a turn answering only other agents posts and pushes nothing.
+fn turn_notice(app: &AppHandle, agent_id: &str) {
+    if !user_waits_on(agent_id) && notify::drop_held(agent_id) {
+        tracing::info!(
+            agent = agent_id,
+            "[Agents] no notification: the turn answered only other agents"
+        );
+    }
+    notify::turn_ended(app, agent_id);
 }

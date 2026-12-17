@@ -254,6 +254,12 @@ pub fn replace_held(agent_id: &str, body: Option<String>) {
     pending().set(agent_id, alert);
 }
 
+/// Drop what the turn in progress would post when it ends. True when
+/// something was held.
+pub fn drop_held(agent_id: &str) -> bool {
+    pending().turn_ended(agent_id).is_some()
+}
+
 /// Called when a turn finishes: post what it held, unless the user is now
 /// looking or has muted the agent since.
 pub fn turn_ended(app: &AppHandle, agent_id: &str) {

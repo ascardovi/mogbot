@@ -256,6 +256,27 @@ pub fn note_onward(asker: &str, helper: &str) {
 pub(super) static FOR_USER: LazyLock<Mutex<HashSet<(String, String)>>> =
     LazyLock::new(Default::default);
 
+/// Whether the user is waiting on what the turn in progress says, so its
+/// end may notify (desk and phone): they asked (their own message, a
+/// routine, an outside wake, a note the app queued for them), or it reads an
+/// answer to a request made for them ([`FOR_USER`]). A turn that answers
+/// only other agents is the team talking among itself: its lines stay in
+/// its chat, unread, but nothing is posted or pushed for it. Observed: on a
+/// busy day about 7 in 10 "Finished" pushes were turns like that, and they
+/// used up the phone's pushes before the ones the user was waiting on.
+pub(super) fn user_waits_on(agent_id: &str) -> bool {
+    RUNTIMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(agent_id)
+        .is_none_or(|r| waited_on(r.origin.is_some(), r.user_asked, r.for_user))
+}
+
+/// [`user_waits_on`]'s rule: anything but another agent's word alone.
+pub(super) fn waited_on(from_agent: bool, user_asked: bool, for_user: bool) -> bool {
+    !from_agent || user_asked || for_user
+}
+
 /// Whether `asker`'s latest request to `helper` was made for the user (see
 /// [`FOR_USER`]).
 pub(super) fn asked_for_user(asker: &str, helper: &str) -> bool {
