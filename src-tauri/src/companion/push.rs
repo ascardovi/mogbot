@@ -939,11 +939,22 @@ pub fn raise(agent_id: &str, kind: PushKind) {
 /// waits rides on the same one.
 pub async fn send_held(c: &Companion, badge: impl Fn() -> Option<u32>) {
     loop {
-        let Some(wait) = c.push.trailing.lock().unwrap_or_else(|e| e.into_inner()).arm() else {
+        let Some(wait) = c
+            .push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .arm()
+        else {
             return;
         };
         tokio::time::sleep(wait).await;
-        let Some((mut alert, held)) = c.push.trailing.lock().unwrap_or_else(|e| e.into_inner()).take()
+        let Some((mut alert, held)) = c
+            .push
+            .trailing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
         else {
             return;
         };
@@ -1346,8 +1357,14 @@ mod tests {
             assert!(budget.take("dev_a", now));
         }
         assert!(!budget.take("dev_a", now), "the next reply push is held");
-        assert_eq!(budget.free_in("dev_a", now), Some(Duration::from_secs(3600)));
-        assert!(budget.take("dev_b", now), "another phone has its own budget");
+        assert_eq!(
+            budget.free_in("dev_a", now),
+            Some(Duration::from_secs(3600))
+        );
+        assert!(
+            budget.take("dev_b", now),
+            "another phone has its own budget"
+        );
     }
 
     #[test]
@@ -1381,7 +1398,9 @@ mod tests {
         }
         *c.push.limiter.lock().unwrap() = Limiter::default();
         assert!(
-            deliver_all(&c, &alert(PushKind::Finished), 99).await.is_empty(),
+            deliver_all(&c, &alert(PushKind::Finished), 99)
+                .await
+                .is_empty(),
             "the 21st reply push is held"
         );
         assert_eq!(
@@ -1389,11 +1408,18 @@ mod tests {
             vec![id.clone()],
             "an approval after the cap still goes"
         );
-        let sends = relay.calls().iter().filter(|x| x.starts_with("send ")).count();
+        let sends = relay
+            .calls()
+            .iter()
+            .filter(|x| x.starts_with("send "))
+            .count();
         assert_eq!(sends, REPLY_PUSHES_PER_HOUR + 1);
         // The held one is kept to go when the hour has room, not dropped.
         let wait = c.push.trailing.lock().unwrap().arm();
-        assert!(wait.is_some_and(|w| w > Duration::from_secs(3000)), "{wait:?}");
+        assert!(
+            wait.is_some_and(|w| w > Duration::from_secs(3000)),
+            "{wait:?}"
+        );
     }
 
     #[test]
@@ -1412,22 +1438,33 @@ mod tests {
             .await
             .unwrap();
         for _ in 0..3 {
-            assert_eq!(deliver_all(&c, &alert(PushKind::Finished), 10).await, vec![id.clone()]);
+            assert_eq!(
+                deliver_all(&c, &alert(PushKind::Finished), 10).await,
+                vec![id.clone()]
+            );
         }
         let mut later = alert(PushKind::Message);
         later.agent_id = "later".into();
-        assert!(deliver_all(&c, &alert(PushKind::Finished), 10).await.is_empty());
+        assert!(deliver_all(&c, &alert(PushKind::Finished), 10)
+            .await
+            .is_empty());
         assert!(deliver_all(&c, &later, 10).await.is_empty());
         // The burst window is real time (`Instant`): as if it had passed.
         *c.push.limiter.lock().unwrap() = Limiter::default();
-        assert_eq!(c.push.trailing.lock().unwrap().wait, crate::agents::notify::BURST_WINDOW);
+        assert_eq!(
+            c.push.trailing.lock().unwrap().wait,
+            crate::agents::notify::BURST_WINDOW
+        );
         c.push.trailing.lock().unwrap().wait = Duration::ZERO;
         send_held(&c, || Some(7)).await;
         let bodies = relay.bodies.lock().unwrap().clone();
         assert_eq!(bodies.len(), 4, "three, then one for the two held");
         assert_eq!(bodies[3]["agent"], "later", "the newest held");
         assert_eq!(bodies[3]["badge"], 7, "the badge as it is when it goes");
-        assert!(c.push.trailing.lock().unwrap().arm().is_none(), "nothing left held");
+        assert!(
+            c.push.trailing.lock().unwrap().arm().is_none(),
+            "nothing left held"
+        );
     }
 
     #[test]

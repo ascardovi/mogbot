@@ -306,10 +306,18 @@ pub fn first_out(open: &mut std::collections::HashSet<String>, key: &str) -> boo
 pub fn account_out(app: &AppHandle, agent_id: &str, key: &str, body: &str) {
     drop_held(agent_id);
     if !first_out(&mut OUT.lock().unwrap_or_else(|e| e.into_inner()), key) {
-        tracing::info!(agent = agent_id, account = key, "[Agents] account still out; already said once");
+        tracing::info!(
+            agent = agent_id,
+            account = key,
+            "[Agents] account still out; already said once"
+        );
         return;
     }
-    tracing::info!(agent = agent_id, account = key, "[Agents] account out: telling the user once");
+    tracing::info!(
+        agent = agent_id,
+        account = key,
+        "[Agents] account out: telling the user once"
+    );
     let alert = Alert {
         agent_id: agent_id.to_string(),
         title: store::get(agent_id).map(|a| a.name).unwrap_or_default(),
@@ -837,11 +845,20 @@ mod tests {
         let mut open = std::collections::HashSet::new();
         assert!(first_out(&mut open, "Claude:work"));
         for _ in 0..29 {
-            assert!(!first_out(&mut open, "Claude:work"), "the rest of the night: once");
+            assert!(
+                !first_out(&mut open, "Claude:work"),
+                "the rest of the night: once"
+            );
         }
-        assert!(first_out(&mut open, "Claude:home"), "another account is its own");
+        assert!(
+            first_out(&mut open, "Claude:home"),
+            "another account is its own"
+        );
         open.remove("Claude:work");
-        assert!(first_out(&mut open, "Claude:work"), "back, then out again: said again");
+        assert!(
+            first_out(&mut open, "Claude:work"),
+            "back, then out again: said again"
+        );
 
         let said = account_out_words(FailureKind::SignedOut, "Claude Code is signed out.").unwrap();
         assert!(said.starts_with("Claude Code is signed out."));

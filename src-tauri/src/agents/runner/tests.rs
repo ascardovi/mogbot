@@ -1065,9 +1065,15 @@ async fn keep_makes_a_tidy_give_way_but_never_the_users_turn() {
 /// for them. Another agent's word alone is the team talking among itself.
 #[test]
 fn a_turn_answering_only_other_agents_notifies_nobody() {
-    assert!(waited_on(false, false, false), "the user, a routine or the app");
+    assert!(
+        waited_on(false, false, false),
+        "the user, a routine or the app"
+    );
     assert!(!waited_on(true, false, false), "another agent alone");
-    assert!(waited_on(true, true, false), "the user's words carried over");
+    assert!(
+        waited_on(true, true, false),
+        "the user's words carried over"
+    );
     assert!(waited_on(true, false, true), "an answer asked for the user");
 
     let id = "waits-on-test";
