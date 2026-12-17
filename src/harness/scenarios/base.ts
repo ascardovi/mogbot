@@ -305,6 +305,8 @@ export const baseCommands: CommandMap = {
   // A new Chief opens on its stored greeting (`agents::ensure_main`).
   agents_messages: (args: Record<string, unknown>) =>
     args.agentId === 'chief' ? [chiefGreeting('chief')] : [],
+  // Catch up's open cards beyond what a chat loaded: none unless a scenario says.
+  agents_open_cards: [],
   agents_search: [],
   // Every agent has its one conversation until it's given another.
   agents_conversations: onlyFirst,

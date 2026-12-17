@@ -169,6 +169,20 @@ describe('the words', () => {
     expect(requestsTitle(two, 2)).toBe('Finance and Lead Gen need your OK');
   });
 
+  it('counts the team’s requests beside the team’s agents, the Chief’s own included', () => {
+    // 17 Dec 2026: "10 agents need your OK · 17 requests" beside the Chief's
+    // own "Needs your OK · 69": the agents counted the Chief, the requests didn't.
+    const two = groupRequests(
+      [agent('l', 'Lead Gen', 1), agent('f', 'Finance', 1)],
+      { l: [card('l')], f: [card('f')] },
+      new Set()
+    );
+    expect(requestsDetail(two, 7)).toBe('7 requests');
+    expect(requestsCounts(two, 3, 7)).toBe('3 agents · 7 requests');
+    // Never fewer than the bar itself lists.
+    expect(requestsDetail(two, 1)).toBe('2 requests');
+  });
+
   it('lists two login names, then an ellipsis', () => {
     const s = groupRequests(
       [agent('a', 'Slack Watch', 3)],

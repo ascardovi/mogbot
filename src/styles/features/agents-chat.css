@@ -832,3 +832,37 @@
   flex-wrap: wrap;
   gap: var(--spacing-xs);
 }
+
+/* A chat whose lines are still being read: quiet rows, never the welcome. */
+.agent-chat__loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--spacing-lg);
+  padding-block: var(--spacing-lg);
+}
+
+.agent-chat__loading-row {
+  display: block;
+  width: 62%;
+  height: calc(var(--spacing-2xl) * 2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-control);
+  animation: skeleton-pulse var(--motion-pulse) infinite;
+}
+
+.agent-chat__loading-row[data-side='mine'] {
+  align-self: flex-end;
+  width: 38%;
+}
+
+.agent-chat__loading-row:nth-child(3) {
+  width: 48%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-chat__loading-row {
+    animation: none;
+  }
+}

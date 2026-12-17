@@ -187,6 +187,7 @@ import {
   ROUTINES_NEED_THE_COMPUTER,
   setAgentPaused,
 } from '../../lib/agents';
+import { chatBody, itemIndexOf, itemMessageId, mountStart, newestFrom } from '../../lib/chatMount';
 import { AgentStarters } from './AgentStarters';
 import { StatusPill } from '../primitives/StatusPill';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
@@ -196,6 +197,7 @@ import {
   ensureViewing,
   forkConversation,
   getAgentsSnapshot,
+  chatUnreadable,
   loadMessages,
   loadOlderMessages,
   markSent,
@@ -355,48 +357,26 @@ const LOAD_AHEAD_SCREENS = 1.5;
  */
 const MOUNT_PAGE = 150;
 
+/**
+ * A chat whose lines are still being read: a few quiet rows where they will
+ * be, a reply's width on the left and one of yours on the right. Said for a
+ * screen reader; never the welcome, never a blank pane.
+ */
+function ChatLoading() {
+  return (
+    <div className="agent-chat__loading" role="status" aria-label="Loading messages">
+      {(['theirs', 'mine', 'theirs', 'theirs', 'mine'] as const).map((side, i) => (
+        <span key={i} className="agent-chat__loading-row" data-side={side} />
+      ))}
+    </div>
+  );
+}
+
 /** How long the reader stays at the newest line before rows far above are let go. */
 const LET_GO_AFTER_MS = 2000;
 /** Rows let go per step, and the pause between steps. */
 const LET_GO_STEP = 30;
 const LET_GO_STEP_MS = 40;
-
-/** The first message an item stands for (a day divider stands for none). */
-function itemMessageId(item: ChatItem | undefined): string | null {
-  if (!item || item.type === 'day') return null;
-  return item.type === 'message' ? item.message.id : item.messages[0].id;
-}
-
-/**
- * Where the mounted lines start: at the item holding `from`, with the day
- * divider that opens it. Everything, if `from` is null or gone.
- */
-function itemIndexOf(items: ChatItem[], id: string): number {
-  return items.findIndex((item) =>
-    item.type === 'day'
-      ? false
-      : item.type === 'message'
-        ? item.message.id === id
-        : item.messages.some((m) => m.id === id)
-  );
-}
-
-function mountStart(items: ChatItem[], from: string | null): number {
-  if (from === null) return 0;
-  let at = itemIndexOf(items, from);
-  if (at < 0) return 0;
-  while (at > 0 && items[at - 1].type === 'day') at--;
-  return at;
-}
-
-/** The first message id of the newest `count` items: where a chat opens. */
-function newestFrom(items: ChatItem[], count: number): string | null {
-  for (let i = Math.max(0, items.length - count); i > 0 && i < items.length; i++) {
-    const id = itemMessageId(items[i]);
-    if (id) return id;
-  }
-  return null;
-}
 
 /**
  * A function whose identity never changes but always runs the latest render's
@@ -1008,9 +988,28 @@ export const AgentChat = memo(function AgentChat({
     return null;
   }, [shown, copyId]);
   const items = useMemo(() => buildChatItems(listed), [listed]);
-  // The lines in the DOM: from `mountFrom` on (all of them when null).
-  const [mountFrom, setMountFrom] = useState<string | null>(() => newestFrom(items, MOUNT_PAGE));
-  const startIndex = useMemo(() => mountStart(items, mountFrom), [items, mountFrom]);
+  // The lines in the DOM: from `mountFrom` on (all of them when null). Until
+  // the chat's lines are in (undefined), the newest page of whatever arrives:
+  // decided on an empty chat, null mounted all 5,000 lines of a big one the
+  // moment they loaded, and the pane stayed blank while they drew.
+  const [mountChoice, setMountFrom] = useState<string | null | undefined>(() =>
+    items.length > 0 ? newestFrom(items, MOUNT_PAGE) : undefined
+  );
+  const mountFrom = mountChoice === undefined ? newestFrom(items, MOUNT_PAGE) : mountChoice;
+  // Settled once the lines are in, so lines that arrive later add to it.
+  useLayoutEffect(() => {
+    if (mountChoice === undefined && items.length > 0) setMountFrom(newestFrom(items, MOUNT_PAGE));
+  }, [mountChoice, items]);
+  // A different conversation's lines: open on its newest page again.
+  const mountedKey = useRef(chatKey);
+  useLayoutEffect(() => {
+    if (mountedKey.current === chatKey) return;
+    mountedKey.current = chatKey;
+    setMountFrom(undefined);
+  }, [chatKey]);
+  const startIndex = useMemo(() => mountStart(items, mountFrom, MOUNT_PAGE), [items, mountFrom]);
+  // What the message area shows: loading, couldn't read, the welcome, or the lines.
+  const body = chatBody(messages, items.length, chatUnreadable(chatKey));
   const copyAgent = liveCopyCard ? agent : undefined;
   // Each result's newest version is drawn in full; older ones fold.
   const newestResult = useMemo(() => new Set(newestResults(shown).values()), [shown]);
@@ -2295,7 +2294,23 @@ export const AgentChat = memo(function AgentChat({
               first run it comes after the greeting and its starters (below),
               so the Chief speaks first. */}
                         {agent.isMain && engineReady && !greetingOnly && <ImportGuideAsk />}
-                        {items.length === 0 ? (
+                        {/* Its lines aren't in yet: quiet rows where they'll be, never
+              the welcome (that is only for a chat known to be empty). */}
+                        {body === 'loading' ? (
+                          <ChatLoading />
+                        ) : body === 'unreadable' ? (
+                          <div className="agent-chat__empty" role="status">
+                            <p className="agent-chat__empty-hint">
+                              Couldn’t read this conversation from this Mac.
+                            </p>
+                            <TextButton
+                              tabIndex={0}
+                              onClick={() => chatKey && void loadMessages(chatKey)}
+                            >
+                              Try again
+                            </TextButton>
+                          </div>
+                        ) : items.length === 0 ? (
                           <div className="agent-chat__empty">
                             <AgentKey
                               id={agent.id}

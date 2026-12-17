@@ -71,7 +71,10 @@ import {
 } from '../../lib/agentRequests';
 import { loadMessages, useAgentsSelector } from '../../lib/agentsStore';
 import { useTeamSetup } from '../../lib/teamSetup';
-import { needsYouCount as countNeedsYou } from '../../../packages/companion-protocol/src/attention';
+import {
+  needsYouCount as countNeedsYou,
+  needsYouRequests as countTeamRequests,
+} from '../../../packages/companion-protocol/src/attention';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { useOptionalToast } from '../../contexts/ToastContext';
@@ -150,6 +153,9 @@ export function AgentRequestsBar({
   const setupView = useTeamSetup();
   const team = useAgentsSelector((s) =>
     agent.isMain ? countNeedsYou(s.agents, setupView) : undefined
+  );
+  const teamRequests = useAgentsSelector((s) =>
+    agent.isMain ? countTeamRequests(s.agents, setupView) : undefined
   );
   // Their cards are in their own chats: read each once.
   const unloaded = asking
@@ -438,7 +444,7 @@ export function AgentRequestsBar({
         state={summary.requests > 0 ? 'waiting' : 'info'}
         data-testid="agent-requests-bar"
         title={requestsTitle(summary, team)}
-        detail={requestsDetail(summary)}
+        detail={requestsDetail(summary, teamRequests)}
         actions={
           <>
             {open && allowable > 1 && !confirming && (

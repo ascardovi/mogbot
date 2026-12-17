@@ -215,3 +215,17 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* "12 older requests expired · Show · Clear": one quiet line, not a section. */
+.agents-catchup__expired-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-body-md);
+}
+
+.agents-catchup__expired .agents-catchup__row:hover {
+  background: transparent;
+}

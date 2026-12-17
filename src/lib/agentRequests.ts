@@ -111,8 +111,11 @@ export function requestsTitle(summary: RequestsSummary, team?: number): string {
  * login". A login is a secure input card; logins are counted only from
  * cards that have loaded, so an older card counts as a request.
  */
-export function requestsDetail(summary: RequestsSummary): string {
-  const { requests, logins } = summary;
+export function requestsDetail(summary: RequestsSummary, teamRequests?: number): string {
+  // In the Chief's chat, the team's requests (its own included), counted as
+  // the title counts agents, so the two numbers describe the same thing.
+  const requests = Math.max(summary.requests, teamRequests ?? 0);
+  const { logins } = summary;
   if (requests === 0) return 'What you answered stays here until you close it.';
   if (logins === requests) return `${count(logins, 'login')} to add`;
   if (logins === 0) return count(requests, 'request');
@@ -120,11 +123,14 @@ export function requestsDetail(summary: RequestsSummary): string {
 }
 
 /** The panel's subtitle: "16 agents · 41 logins", "2 agents · 3 requests". `team` as for the title. */
-export function requestsCounts(summary: RequestsSummary, team?: number): string {
+export function requestsCounts(
+  summary: RequestsSummary,
+  team?: number,
+  teamRequests?: number
+): string {
+  const requests = Math.max(summary.requests, teamRequests ?? 0);
   const what =
-    summary.logins === summary.requests
-      ? count(summary.logins, 'login')
-      : count(summary.requests, 'request');
+    summary.logins === requests ? count(summary.logins, 'login') : count(requests, 'request');
   return `${count(Math.max(team ?? 0, summary.agents), 'agent')} · ${what}`;
 }
 

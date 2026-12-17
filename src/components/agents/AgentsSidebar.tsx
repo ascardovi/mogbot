@@ -96,7 +96,7 @@ import {
 import { kbd } from '../../lib/shortcuts';
 import { toDoLine } from './AgentTasksPanel';
 import { markLaunchAfterPaint } from '../../lib/launchMarks';
-import { previewText } from '../../../packages/companion-protocol/src/preview';
+import { isPeerChatter, previewText } from '../../../packages/companion-protocol/src/preview';
 import { taskDoing } from '../../../packages/companion-protocol/src/taskWords';
 
 interface AgentsSidebarProps {
@@ -142,7 +142,12 @@ function subtitle(agent: Agent): ReactNode {
   if (failure) return failureLine(failure, previewText(agent.preview), agent.engine);
   // Open work: how much, and Busy (ten or more) in amber; a quiet agent says Idle.
   if (toDo > 0) return toDoSubline(toDo);
-  return previewText(agent.preview) || (agent.isMain ? FIRST_LINE : 'Idle');
+  const said = previewText(agent.preview);
+  if (said) return said;
+  // Only old hand-off chatter stored ("Messaged Chief of Staff"): not its
+  // state, and not a first line either. Nothing.
+  if (agent.preview && isPeerChatter(agent.preview)) return '';
+  return agent.isMain ? FIRST_LINE : 'Idle';
 }
 
 /** Ten or more lines to do is Busy (docs/guide/asks.md). */

@@ -1469,6 +1469,13 @@ export const getAgentMessages = (
     conversation,
   });
 /**
+ * An agent's cards still waiting on you, wherever they are in its chat, and
+ * those the app closed unanswered in the last week (`expired`), oldest first:
+ * what Catch up lists without reading the chat back to them.
+ */
+export const getOpenCards = (agentId: string) =>
+  invoke<AgentMessage[]>('agents_open_cards', { agentId });
+/**
  * What the turn ending on `messageId` did, steps and all: a "What it did"
  * opened under a line its page sent with `stepsOmitted`. Null: not kept.
  */

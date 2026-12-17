@@ -32,7 +32,16 @@ import { useAgentsSelector } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatAge, formatAgo } from '../../lib/formatAgo';
 import { draftOf } from '../../lib/draftCard';
-import { answersHere, catchItems, withLater, type CatchItem } from '../../lib/catchUpDesk';
+import {
+  answersHere,
+  cardReason,
+  cardTitle,
+  catchItems,
+  expiredCards,
+  withLater,
+  type CatchItem,
+} from '../../lib/catchUpDesk';
+import { useOpenCards } from './useOpenCards';
 import { previewText } from '../../../packages/companion-protocol/src/preview';
 import {
   CATCH_UP,
@@ -62,9 +71,9 @@ const stamp = (): number => Date.now();
 const clock = (ts: number): string =>
   new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
-/** The card's headline: what it is, in a line. */
+/** The card's headline: what it asks for, in a few words (never the same generic question on every row). */
 const headline = (i: CatchItem): string => {
-  if (i.message?.approval) return i.message.approval.title;
+  if (i.message?.approval) return cardTitle(i.message);
   // A turn that didn't finish: the ask is what it said when it stopped, not the
   // eyebrow's own words ("Didn't finish").
   const said = i.failure?.text.trim().split('\n')[0];
@@ -78,8 +87,15 @@ function why(i: CatchItem): string {
     const said = previewText(i.agent.preview) ?? '';
     return said === headline(i) ? '' : said;
   }
+  // The plan's other steps, or the reason after the action in its summary.
+  if (a.plan) {
+    return a.plan.why?.trim() || a.title;
+  }
+  const reason = cardReason(i.message!);
+  if (reason) return reason;
   const raw = a.summary?.trim() || a.detail?.trim() || '';
   const first = raw.split('\n')[0];
+  if (first === headline(i)) return '';
   // A raw tool call isn't a reason: its own words are one click away.
   return /^[{[]/.test(first) ? '' : first;
 }
@@ -87,7 +103,9 @@ function why(i: CatchItem): string {
 export function AgentsCatchUp({ onOpenAgent, onOpenMessage, onClose, onOpenInFlight }: Props) {
   const agents = useAgentsSelector((s) => s.agents);
   const messages = useAgentsSelector((s) => s.messages);
-  const lines = useRecentLines(agents, messages);
+  const recent = useRecentLines(agents, messages);
+  // Cards further up a long chat than what's loaded are listed too.
+  const lines = useOpenCards(agents, recent);
   const team = useMemo(() => summarizeTeam(agents, lines), [agents, lines]);
   const all = useMemo(() => catchItems(team.needsYou), [team.needsYou]);
   const [later, setLater] = useState<string[]>([]);
@@ -123,6 +141,9 @@ export function AgentsCatchUp({ onOpenAgent, onOpenMessage, onClose, onOpenInFli
   const position = done.length + (item ? items.indexOf(item) : 0);
 
   const [showAllHappened, setShowAllHappened] = useState(false);
+  // Closed unanswered (expired): folded under one quiet line, never counted.
+  const [clearedAt, setClearedAt] = useState(readClearedAt);
+  const expired = useMemo(() => expiredCards(lines, clearedAt), [lines, clearedAt]);
   const happened = useMemo(
     () => agents.filter((a) => !a.hidden && a.unread > 0 && !all.some((i) => i.agent.id === a.id)),
     [agents, all]
@@ -227,6 +248,17 @@ export function AgentsCatchUp({ onOpenAgent, onOpenMessage, onClose, onOpenInFli
             ))}
           </section>
         )}
+        {expired.length > 0 && (
+          <ExpiredLine
+            cards={expired}
+            agents={agents}
+            onClear={() => {
+              const at = Math.max(...expired.map((m) => m.ts));
+              writeClearedAt(at);
+              setClearedAt(at);
+            }}
+          />
+        )}
         {happened.length > 0 && (
           <WhileAway
             happened={happened}
@@ -238,6 +270,66 @@ export function AgentsCatchUp({ onOpenAgent, onOpenMessage, onClose, onOpenInFli
         )}
       </div>
     </div>
+  );
+}
+
+/** Where "Clear" on the expired line is remembered on this desk. */
+const CLEARED_KEY = 'agents.catchUp.expiredClearedAt';
+
+function readClearedAt(): number {
+  try {
+    return Number(localStorage.getItem(CLEARED_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeClearedAt(at: number) {
+  try {
+    localStorage.setItem(CLEARED_KEY, String(at));
+  } catch {
+    /* not remembered: the line comes back next time */
+  }
+}
+
+/**
+ * "12 older requests expired": cards the app closed because nothing would
+ * act on them any more (days old, their turn gone, or asked again since).
+ * One quiet line; Show lists them, Clear puts them away.
+ */
+function ExpiredLine({
+  cards,
+  agents,
+  onClear,
+}: {
+  cards: AgentMessage[];
+  agents: Agent[];
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const name = (id: string) => agents.find((a) => a.id === id)?.name ?? '';
+  return (
+    <section className="agents-catchup__section agents-catchup__expired">
+      <p className="agents-catchup__expired-line">
+        <span>{`${cards.length} older ${cards.length === 1 ? 'request' : 'requests'} expired`}</span>
+        <TextButton tabIndex={0} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? 'Hide' : 'Show'}
+        </TextButton>
+        <TextButton tabIndex={0} onClick={onClear}>
+          Clear
+        </TextButton>
+      </p>
+      {open &&
+        cards.map((m) => (
+          <div key={m.id} className="agents-catchup__row is-muted">
+            <span className="agents-catchup__row-text">
+              <span className="agents-catchup__row-title">{cardTitle(m)}</span>
+              <span className="agents-catchup__row-sub">{`${name(m.agentId)} · Expired`}</span>
+            </span>
+            <span className="agents-catchup__row-right">{formatAge(m.ts)}</span>
+          </div>
+        ))}
+    </section>
   );
 }
 

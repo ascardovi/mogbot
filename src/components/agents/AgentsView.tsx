@@ -130,6 +130,8 @@ import { useResumableTeamSetup, useTeamSetup, withoutHeldLogins } from '../../li
 import { THIS_COMPUTER } from '../../lib/computer';
 
 const SELECTED_KEY = 'shipstudio.agents.selected';
+/** How long a chat still reading its lines is waited on before it shows with its loading rows. */
+const SLOW_CHAT_MS = 250;
 
 function readSelected(): string | null {
   try {
@@ -244,7 +246,17 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const selectedReady = useAgentsSelector(
     (s) => selectedKey !== null && s.messages[selectedKey] !== undefined
   );
-  if (selectedReady && selectedKey !== null && shownId !== selectedKey) setShownId(selectedKey);
+  // Nothing on screen yet: the chat at once, with its own loading rows.
+  if ((selectedReady || shownId === null) && selectedKey !== null && shownId !== selectedKey)
+    setShownId(selectedKey);
+  // A chat slow to read (a 27 MB log) isn't waited on for long: it shows
+  // after a moment with its own loading rows, rather than the previous
+  // agent's chat standing in.
+  useEffect(() => {
+    if (selectedReady || selectedKey === null || shownId === selectedKey) return;
+    const timer = window.setTimeout(() => setShownId(selectedKey), SLOW_CHAT_MS);
+    return () => window.clearTimeout(timer);
+  }, [selectedReady, selectedKey, shownId]);
   const shown = (shownId && agentsById.get(shownId)) || null;
 
   // Opening an agent on purpose (a dialog, ⌘K, ⌘J, a notification) puts you

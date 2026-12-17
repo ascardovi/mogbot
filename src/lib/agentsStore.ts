@@ -357,6 +357,17 @@ function loadNewest(
   return request;
 }
 
+/**
+ * Whether a chat's last newest-page read failed and it holds nothing: what it
+ * shows is "couldn't read", never the empty-chat welcome (a chat that only
+ * failed to load is not a chat with nothing in it). Read during a render: the
+ * store emits right after it changes.
+ */
+export function chatUnreadable(key: string | null): boolean {
+  if (!key) return false;
+  return newestFailed.has(key) && (state.messages[key]?.length ?? 0) === 0;
+}
+
 /** (Re)load a chat's newest page: an agent's whole log, or one conversation's (its key). */
 export function loadMessages(key: string): Promise<void> {
   return loadNewestOf(key).then(() => undefined);
