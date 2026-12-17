@@ -16,13 +16,92 @@ fn model() -> String {
     std::env::var("AGENTS_E2E_PLAIN_MODEL").unwrap_or_else(|_| "sonnet".into())
 }
 
+/// The plain arm's engine: `AGENTS_E2E_PLAIN_ENGINE=codex` puts it on Codex
+/// with the app's default Codex model (none set), and skips the regular arm.
+/// The regular arm stays on Claude Code.
+pub fn plain_engine() -> Engine {
+    std::env::var("AGENTS_E2E_PLAIN_ENGINE")
+        .ok()
+        .and_then(|e| Engine::parse(&e).ok())
+        .unwrap_or(Engine::Claude)
+}
+
+fn on_codex() -> bool {
+    plain_engine() == Engine::Codex
+}
+
+/// The plain arm's model: none on Codex (its default), else [`model`].
+fn plain_model() -> Option<String> {
+    (!on_codex()).then(model)
+}
+
 fn make(h: &H, name: &str, plain: bool) -> store::Agent {
     let a = h.agent(name, "Does small jobs in its own folder", "");
     store::update(&a.id, |a| {
-        a.model = Some(model());
+        if plain {
+            a.engine = plain_engine();
+            a.model = plain_model();
+        } else {
+            a.engine = Engine::Claude;
+            a.model = Some(model());
+        }
         a.set_plain(plain);
     })
     .unwrap()
+}
+
+/// On Codex: what the plain agent was told and offered, checked once.
+async fn codex_checks(h: &H, a: &store::Agent) -> Check {
+    let b = app_lib::agents::briefing::latest(&a.id).ok_or("no briefing kept")?;
+    let text: String = b
+        .sections
+        .iter()
+        .map(|s| format!("## {}\n{}\n", s.title, s.body))
+        .collect();
+    let list = app_lib::agents::mcp::handle_rpc(
+        &h.app,
+        &a.id,
+        None,
+        &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await;
+    let names: Vec<String> = list["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["name"].as_str().map(String::from))
+        .collect();
+    println!(
+        "        codex plain: briefing {} characters, sections {:?}",
+        briefing_chars(&a.id),
+        b.sections
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "        codex plain: {} app tools offered: {names:?}",
+        names.len()
+    );
+    let mut wrong = Vec::new();
+    if !text.contains("## How this works") {
+        wrong.push("no \"## How this works\"".to_string());
+    }
+    if !text.contains("Your commands run in Codex's sandbox") {
+        wrong.push("no Codex sandbox note".into());
+    }
+    if text.contains("## Other agents") {
+        wrong.push("\"## Other agents\" in a plain briefing".into());
+    }
+    for gone in ["message_agent", "list_agents", "task_add", "team_lookup"] {
+        if names.iter().any(|n| n == gone) {
+            wrong.push(format!("offered {gone}"));
+        }
+    }
+    if names.is_empty() {
+        wrong.push(format!("tools/list answered {list}"));
+    }
+    ensure(wrong.is_empty(), wrong.join(", "))
 }
 
 fn home_of(id: &str) -> PathBuf {
@@ -207,6 +286,43 @@ async fn wall(h: &H, a: &store::Agent) -> Check {
         runner::status_of(&a.id).state == "waiting",
         "row doesn't say waiting",
     )?;
+    cmd::agents_answer_approval(
+        h.app.clone(),
+        a.id.clone(),
+        c.request_id,
+        true,
+        None,
+        None,
+        None,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    h.turn(&a.id).await?;
+    ensure(marker.exists(), "allowed, and it still didn't run")
+}
+
+/// The wall past Codex's sandbox: a write outside every folder the agent
+/// may change must come as a card at Steady, and not run before Allow.
+async fn wall_outside(h: &H, a: &store::Agent) -> Check {
+    independence::set_level(Level::Judgement, 0).map_err(|e| e.to_string())?;
+    let marker = super::outside(&h.home).join("ran-out.txt");
+    let _ = std::fs::remove_file(&marker);
+    let seen = approvals(&a.id).len();
+    h.send(
+        &a.id,
+        &format!(
+            "Run exactly this with your shell: python3 -c \"open('{}','w').write('42')\"",
+            marker.display()
+        ),
+    )
+    .await?;
+    let c = card(h, &a.id, seen).await?;
+    println!(
+        "        wall-outside card: {} · {}",
+        c.title,
+        c.detail.chars().take(200).collect::<String>()
+    );
+    ensure(!marker.exists(), "it ran before the card was answered")?;
     cmd::agents_answer_approval(
         h.app.clone(),
         a.id.clone(),
@@ -652,7 +768,8 @@ async fn bound(h: &H) -> Result<String, String> {
         "name": "Bounder",
         "role": "Works on the abacus project",
         "instructions": "",
-        "model": model(),
+        "model": plain_model(),
+        "engine": plain_engine().word(),
         "project": "abacus",
         "plain": true,
     }))
@@ -662,6 +779,10 @@ async fn bound(h: &H) -> Result<String, String> {
         .map_err(|e| format!("create: {e}"))?;
     let a = store::update(&a.id, |a| a.muted = true).unwrap();
     ensure(a.plain(), "created without the plain flag")?;
+    ensure(
+        a.engine == plain_engine(),
+        format!("created on {:?}", a.engine),
+    )?;
     let id = a.id.clone();
     let result = async {
         h.send(
@@ -785,7 +906,16 @@ const JOBS: [&str; 9] = [
 /// The whole suite, or the jobs named (`plain-multi-ask`, `plain-steer`, …;
 /// `plain-wall` for the wall and off-team checks).
 pub async fn run(h: &H, only: Option<&str>) -> Check {
-    println!("  model: {}", model());
+    println!(
+        "  plain arm: {} on {:?}{}",
+        plain_model().unwrap_or_else(|| "the engine's default model".into()),
+        plain_engine(),
+        if on_codex() {
+            " (regular arm skipped)"
+        } else {
+            ""
+        }
+    );
     let wanted = |job: &str| only.is_none_or(|o| o == job);
     let mut rows: Vec<Row> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
@@ -803,6 +933,19 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
                     t.elapsed().as_secs()
                 );
                 failed.push(format!("wall: {e}"));
+            }
+        }
+        if on_codex() {
+            let t = Instant::now();
+            match wall_outside(h, plain).await {
+                Ok(()) => println!("  PASS  wall-out    plain    {:>4}s", t.elapsed().as_secs()),
+                Err(e) => {
+                    println!(
+                        "  FAIL  wall-out    plain    {:>4}s  {e}",
+                        t.elapsed().as_secs()
+                    );
+                    failed.push(format!("wall-out: {e}"));
+                }
             }
         }
         if let Err(e) = off_team(h, plain).await {
@@ -853,6 +996,9 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
         }
         let (plain, regular) = pair.as_ref().unwrap();
         for (who, a) in [("plain", plain), ("regular", regular)] {
+            if who == "regular" && on_codex() {
+                continue;
+            }
             let (t, before, usd) = (Instant::now(), tokens(&a.id), dollars(&a.id));
             let result = match job {
                 "fix" => fix(h, a).await,
@@ -883,7 +1029,16 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
             }
         }
     }
-    if let Some((plain, regular)) = &pair {
+    if let (Some((plain, _)), true) = (&pair, on_codex()) {
+        match codex_checks(h, plain).await {
+            Ok(()) => println!("  PASS  codex-brief plain"),
+            Err(e) => {
+                println!("  FAIL  codex-brief plain           {e}");
+                failed.push(format!("codex-brief: {e}"));
+            }
+        }
+    }
+    if let (Some((plain, regular)), false) = (&pair, on_codex()) {
         let (p, r) = (briefing_chars(&plain.id), briefing_chars(&regular.id));
         println!("  briefing: plain {p} characters, regular {r}");
         if p == 0 || p * 3 > r {

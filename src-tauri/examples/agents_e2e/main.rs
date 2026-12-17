@@ -2021,7 +2021,15 @@ fn main() {
     let real_home = dirs::home_dir().expect("home");
     sign_in_from(&real_home, &home);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let wants_codex = args.is_empty() || args.iter().any(|a| a.starts_with("codex-"));
+    // The plain suite on Codex (`AGENTS_E2E_PLAIN_ENGINE=codex`) needs the
+    // signed-in account too, in its `--phase` children as well.
+    let wants_codex = args.is_empty()
+        || args.iter().any(|a| a.starts_with("codex-"))
+        // Not in a `--phase` child: its HOME is already the run's, and
+        // copying the account file onto itself empties it (seen: the
+        // restart child said "Codex is signed out").
+        || (plain_jobs::plain_engine() == Engine::Codex
+            && args.first().map(String::as_str) != Some("--phase"));
     let codex = if wants_codex {
         codex_mode(&real_home)
     } else {
