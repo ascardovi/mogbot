@@ -14,7 +14,8 @@
  *   slider (Careful, Steady, Bold, Unleashed; `AgentIndependenceSettings`),
  *   what agents can reach (`AgentTeamPolicySettings`, `agents/policy.rs`),
  *   each agent's independence beyond its level (`OnItsOwnTeamSettings`,
- *   `agents/on_its_own.rs`), and admins (`AgentAdminSettings`).
+ *   `agents/on_its_own.rs`), admins (`AgentAdminSettings`), and apps you
+ *   said no to, when there are any (`DeclinedAppsSettings`).
  * - **Accounts & usage** (`AccountsPage`): the Usage view's own panel
  *   (`AgentsUsageView` `UsagePanel`), the one rendering of usage and accounts.
  * - **Phone** (`PhonePage`): the phone panel and Remote access, drawn on the page.
@@ -22,7 +23,6 @@
  *   and the morning brief (`AgentMorningBriefSetting`, `agents/brief.rs`)
  *   first, then what notifies you and where to mute one agent.
  * - **Chrome** (`ChromePage`): the agents' own browser and Your Chrome.
- * - **Apps** (`AppsPage`): apps you said no to.
  *
  * Every description is one line.
  *
@@ -175,7 +175,7 @@ export function AgentsPage({ onImport }: { onImport: () => void }) {
   );
 }
 
-/** The one scale, what it reaches, each agent beyond its level, and admins. */
+/** The one scale, what it reaches, each agent beyond its level, admins, apps said no to. */
 export function IndependencePage() {
   return (
     <div className="agents-settings">
@@ -190,6 +190,9 @@ export function IndependencePage() {
       </SectionBoundary>
       <SectionBoundary name="admin">
         <AgentAdminSettings />
+      </SectionBoundary>
+      <SectionBoundary name="declined-apps">
+        <DeclinedAppsSettings />
       </SectionBoundary>
     </div>
   );
@@ -303,16 +306,6 @@ export function ChromePage() {
     <div className="agents-settings">
       <SectionBoundary name="user-chrome">
         <AgentsUserChromeSettings />
-      </SectionBoundary>
-    </div>
-  );
-}
-
-export function AppsPage() {
-  return (
-    <div className="agents-settings">
-      <SectionBoundary name="declined-apps">
-        <DeclinedAppsSettings />
       </SectionBoundary>
     </div>
   );

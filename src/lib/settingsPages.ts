@@ -22,7 +22,6 @@ export type SettingsPage =
   | 'phone'
   | 'notifications'
   | 'chrome'
-  | 'apps'
   | 'projects'
   | 'appearance'
   | 'advanced';
@@ -94,6 +93,8 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'what agents can reach',
       'rules',
       'recently deleted',
+      'declined',
+      'said no',
     ],
   },
   {
@@ -149,12 +150,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
     title: 'Chrome',
     lead: 'Your Chrome, where your agents reach your accounts.',
     keywords: ['browser', 'your chrome', 'extension', 'signed in', 'google'],
-  },
-  {
-    id: 'apps',
-    title: 'Apps',
-    lead: 'Apps you said no to.',
-    keywords: ['connections', 'declined', 'said no', 'integrations'],
   },
   {
     id: 'projects',

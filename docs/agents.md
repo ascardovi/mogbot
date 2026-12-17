@@ -2907,7 +2907,7 @@ An app the catalogue doesn't know is declined by its title (`other:acme
 bank`), never as `other`, and gets a row of its own on the team list.
 Turning one back on: **Undo** (within 5 minutes the cards it closed come
 back as fresh cards), or "Turn back on" in "What it can reach" (desk and
-phone) and Settings → Apps, after which agents may simply ask again.
+phone) and Settings → Independence, after which agents may simply ask again.
 Commands: `agents_login_not_needed`, `agents_logins_not_needed(keys?)`,
 `agents_logins_undecline`, `agents_logins_declined`; on the phone
 `agents.loginNotNeeded`, `agents.loginsNotNeeded`, `agents.loginsUndecline`
@@ -5093,7 +5093,7 @@ verified against a real connector, or across a real night on a sleeping Mac.
 ## Slack trigger (removed, 17 Dec 2026)
 
 Starting an agent from a Slack message and posting its answer in the thread was removed (the
-owner's cut). Nothing polls Slack any more and Settings → Apps no longer has a Slack section. What a
+owner's cut). Nothing polls Slack any more, and Settings → Apps, left with only the apps you said no to, is gone (those moved to Settings → Independence). What a
 user set up is left where it is, unread: `slack.json` in the app's folder and the User OAuth Token in
 the Keychain (`<slug>-slack`). An old session calling `slack_settings` is answered in one line
 (`mcp::retired`). A "Reply in Slack?" card an older build saved still loads (`Approval::slack_reply`,

@@ -30,7 +30,6 @@ vi.mock('../agents/AgentsSettings', () => ({
   PhonePage: () => <p>phone page</p>,
   NotificationsPage: () => <p>notifications page</p>,
   ChromePage: () => <p>chrome page</p>,
-  AppsPage: () => <p>apps page</p>,
 }));
 vi.mock('./ThemeSetting', () => ({
   ThemeSetting: () => {

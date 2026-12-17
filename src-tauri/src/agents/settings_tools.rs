@@ -84,7 +84,7 @@ pub const TOOLS: &[Def] = &[
     },
     Def {
         name: "open_settings",
-        description: "Open one page of Settings on the Mac, for when the user asks where a setting is or wants to look at it themselves (\"open my phone settings\", \"where do I see usage?\"). `page`: agents (this Mac, engines and models, disk), independence (the slider, what agents can reach, each agent's independence, recently deleted agents), accounts (usage and accounts), phone (the phone and other assistants), notifications, chrome (the agents' browser and Your Chrome), apps (apps you said no to), projects, appearance, advanced. It only opens the page; it changes nothing. Changing a setting the user asked for is the tool for it (propose_settings_change, set_quiet_hours, change_app_setting…), not this. Say in one line that it's open on the Mac.",
+        description: "Open one page of Settings on the Mac, for when the user asks where a setting is or wants to look at it themselves (\"open my phone settings\", \"where do I see usage?\"). `page`: agents (this Mac, engines and models, disk), independence (the slider, what agents can reach, each agent's independence, recently deleted agents, apps you said no to), accounts (usage and accounts), phone (the phone and other assistants), notifications, chrome (the agents' browser and Your Chrome), projects, appearance, advanced. It only opens the page; it changes nothing. Changing a setting the user asked for is the tool for it (propose_settings_change, set_quiet_hours, change_app_setting…), not this. Say in one line that it's open on the Mac.",
         schema: || {
             json!({
                 "type": "object",
@@ -146,7 +146,6 @@ pub const SETTINGS_PAGES: &[&str] = &[
     "phone",
     "notifications",
     "chrome",
-    "apps",
     "projects",
     "appearance",
     "advanced",
@@ -162,7 +161,6 @@ pub fn settings_page_title(page: &str) -> Option<&'static str> {
         "phone" => "Phone",
         "notifications" => "Notifications",
         "chrome" => "Chrome",
-        "apps" => "Apps",
         "projects" => "Projects",
         "appearance" => "Appearance",
         "advanced" => "Advanced",
