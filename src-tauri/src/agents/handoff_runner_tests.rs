@@ -148,7 +148,7 @@ fn the_chief_relaying_the_users_try_again_lets_an_expired_card_ask_again() {
         assert!(!relay_lifts_expired(&chief, &planner.id));
         finish(&chief.id);
 
-        // A plain agent passing on its user's words has no such say.
+        // An ordinary agent passing on its user's words has no such say.
         let helper = agent("Helper");
         queue(&helper.id, user("try again"));
         take_batch(&helper.id).unwrap();

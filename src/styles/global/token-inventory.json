@@ -5818,7 +5818,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 73
+      "consumerCount": 72
     },
     {
       "name": "--tracking-micro",
@@ -5938,7 +5938,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 643
+      "consumerCount": 642
     },
     {
       "name": "--text-muted",
@@ -6026,7 +6026,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 429
+      "consumerCount": 428
     },
     {
       "name": "--border-subtle",
@@ -6066,7 +6066,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 397
+      "consumerCount": 396
     },
     {
       "name": "--border-width-emphasis",
@@ -6570,7 +6570,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 205
+      "consumerCount": 204
     },
     {
       "name": "--font-weight-heading",
@@ -6618,7 +6618,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 92
+      "consumerCount": 91
     },
     {
       "name": "--line-height-help",
@@ -6978,7 +6978,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 858
+      "consumerCount": 857
     },
     {
       "name": "--spacing-sm",
@@ -7074,7 +7074,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 100
+      "consumerCount": 99
     },
     {
       "name": "--radius-bubble",
@@ -7594,7 +7594,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 643
+      "consumerCount": 642
     },
     {
       "name": "--text-quiet",
@@ -7682,7 +7682,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 429
+      "consumerCount": 428
     },
     {
       "name": "--border-subtle",

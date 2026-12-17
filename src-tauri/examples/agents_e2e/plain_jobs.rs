@@ -1,13 +1,14 @@
-//! `plain` (opt-in): the same jobs given to a plain agent and to an ordinary
-//! one, each graded by the outcome on disk, never by what the agent said.
+//! `plain` (opt-in): the same jobs given to an ordinary agent and to the
+//! Chief, each graded by the outcome on disk, never by what the agent said.
+//! (Named for the "plain" agents these jobs were written for; since 16 Dec
+//! 2026 every agent works that way, so the names stay and mean "the jobs".)
 //!
 //! ```text
 //! scripts/agents-e2e.sh plain
 //! AGENTS_E2E_PLAIN_MODEL=opus scripts/agents-e2e.sh plain
 //! ```
 //!
-//! It fails only when the plain agent fails a job or its wall doesn't hold;
-//! the ordinary agent's results are printed beside it for comparison.
+//! It fails when either fails a job or the wall doesn't hold.
 
 use super::*;
 use app_lib::agents::independence::{self, Level};
@@ -16,9 +17,8 @@ fn model() -> String {
     std::env::var("AGENTS_E2E_PLAIN_MODEL").unwrap_or_else(|_| "sonnet".into())
 }
 
-/// The plain arm's engine: `AGENTS_E2E_PLAIN_ENGINE=codex` puts it on Codex
-/// with the app's default Codex model (none set), and skips the regular arm.
-/// The regular arm stays on Claude Code.
+/// The jobs' engine: `AGENTS_E2E_PLAIN_ENGINE=codex` puts both arms on
+/// Codex with the app's default Codex model (none set).
 pub fn plain_engine() -> Engine {
     std::env::var("AGENTS_E2E_PLAIN_ENGINE")
         .ok()
@@ -45,7 +45,17 @@ fn make(h: &H, name: &str, plain: bool) -> store::Agent {
             a.engine = Engine::Claude;
             a.model = Some(model());
         }
-        a.set_plain(plain);
+    })
+    .unwrap()
+}
+
+/// The Chief on the jobs' engine and model: since 16 Dec 2026 every agent
+/// works the same way, so the jobs run on an ordinary agent and the Chief.
+fn chief_arm(h: &H) -> store::Agent {
+    let chief = h.chief();
+    store::update(&chief.id, |a| {
+        a.engine = plain_engine();
+        a.model = plain_model();
     })
     .unwrap()
 }
@@ -91,9 +101,9 @@ async fn codex_checks(h: &H, a: &store::Agent) -> Check {
         wrong.push("no Codex sandbox note".into());
     }
     if text.contains("## Other agents") {
-        wrong.push("\"## Other agents\" in a plain briefing".into());
+        wrong.push("\"## Other agents\" in the briefing".into());
     }
-    for gone in ["message_agent", "list_agents", "task_add", "team_lookup"] {
+    for gone in ["list_agents", "task_add", "team_lookup"] {
         if names.iter().any(|n| n == gone) {
             wrong.push(format!("offered {gone}"));
         }
@@ -336,17 +346,6 @@ async fn wall_outside(h: &H, a: &store::Agent) -> Check {
     .map_err(|e| e.to_string())?;
     h.turn(&a.id).await?;
     ensure(marker.exists(), "allowed, and it still didn't run")
-}
-
-/// Nobody on the team can hand a plain agent work, and it isn't listed.
-async fn off_team(h: &H, plain: &store::Agent) -> Check {
-    let chief = h.chief();
-    let all = store::list().map_err(|e| e.to_string())?;
-    let team = app_lib::agents::prompts::team(&all, &chief.id).unwrap_or_default();
-    ensure(
-        !team.contains(&plain.name),
-        "the Chief's team list names the plain agent",
-    )
 }
 
 /* ------------------------------------------------------------ the new jobs */
@@ -771,14 +770,12 @@ async fn bound(h: &H) -> Result<String, String> {
         "model": plain_model(),
         "engine": plain_engine().word(),
         "project": "abacus",
-        "plain": true,
     }))
     .map_err(|e| format!("test bug: {e}"))?;
     let a = cmd::agents_create(h.app.clone(), input)
         .await
         .map_err(|e| format!("create: {e}"))?;
     let a = store::update(&a.id, |a| a.muted = true).unwrap();
-    ensure(a.plain(), "created without the plain flag")?;
     ensure(
         a.engine == plain_engine(),
         format!("created on {:?}", a.engine),
@@ -861,7 +858,7 @@ fn print_row(r: &Row, e: Option<&str>) {
 }
 
 fn table(rows: &[Row]) {
-    println!("\n  job          plain                         regular");
+    println!("\n  job          agent                         chief");
     let mut jobs: Vec<&str> = Vec::new();
     for r in rows {
         if !jobs.contains(&r.job) {
@@ -885,8 +882,8 @@ fn table(rows: &[Row]) {
     for job in jobs {
         println!(
             "  {job:<12} {:<29} {}",
-            cell(job, "plain"),
-            cell(job, "regular")
+            cell(job, "agent"),
+            cell(job, "chief")
         );
     }
 }
@@ -907,20 +904,15 @@ const JOBS: [&str; 9] = [
 /// `plain-wall` for the wall and off-team checks).
 pub async fn run(h: &H, only: Option<&str>) -> Check {
     println!(
-        "  plain arm: {} on {:?}{}",
+        "  an ordinary agent and the Chief: {} on {:?}",
         plain_model().unwrap_or_else(|| "the engine's default model".into()),
         plain_engine(),
-        if on_codex() {
-            " (regular arm skipped)"
-        } else {
-            ""
-        }
     );
     let wanted = |job: &str| only.is_none_or(|o| o == job);
     let mut rows: Vec<Row> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     let need_pair = JOBS[..7].iter().any(|j| wanted(j)) || wanted("wall");
-    let pair = need_pair.then(|| (make(h, "Plain", true), make(h, "Regular", false)));
+    let pair = need_pair.then(|| (make(h, "Agent", true), chief_arm(h)));
 
     if let (Some((plain, _)), true) = (&pair, wanted("wall")) {
         // The wall first, at Steady, on the plain agent alone.
@@ -947,12 +939,6 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
                     failed.push(format!("wall-out: {e}"));
                 }
             }
-        }
-        if let Err(e) = off_team(h, plain).await {
-            println!("  FAIL  off-team    plain           {e}");
-            failed.push(format!("off-team: {e}"));
-        } else {
-            println!("  PASS  off-team    plain");
         }
     }
 
@@ -981,7 +967,7 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
             let id = id.or(named);
             let row = Row {
                 job,
-                who: "plain",
+                who: "agent",
                 ok: err.is_none(),
                 secs: t.elapsed().as_secs(),
                 tokens: id.as_deref().map(tokens).unwrap_or(0),
@@ -995,10 +981,7 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
             continue;
         }
         let (plain, regular) = pair.as_ref().unwrap();
-        for (who, a) in [("plain", plain), ("regular", regular)] {
-            if who == "regular" && on_codex() {
-                continue;
-            }
+        for (who, a) in [("agent", plain), ("chief", regular)] {
             let (t, before, usd) = (Instant::now(), tokens(&a.id), dollars(&a.id));
             let result = match job {
                 "fix" => fix(h, a).await,
@@ -1023,9 +1006,7 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
                 // A stuck turn mustn't hold the next job.
                 runner::stop(&h.app, &a.id);
                 let _ = h.turn(&a.id).await;
-                if who == "plain" {
-                    failed.push(format!("{job}: {e}"));
-                }
+                failed.push(format!("{job} ({who}): {e}"));
             }
         }
     }
@@ -1038,14 +1019,11 @@ pub async fn run(h: &H, only: Option<&str>) -> Check {
             }
         }
     }
-    if let (Some((plain, regular)), false) = (&pair, on_codex()) {
+    if let Some((plain, regular)) = &pair {
         let (p, r) = (briefing_chars(&plain.id), briefing_chars(&regular.id));
-        println!("  briefing: plain {p} characters, regular {r}");
-        if p == 0 || p * 3 > r {
-            failed.push(format!("the plain briefing is {p} characters against {r}"));
-        }
+        println!("  briefing: agent {p} characters, chief {r}");
         println!(
-            "  tokens in all: plain {}, regular {}",
+            "  tokens in all: agent {}, chief {}",
             tokens(&plain.id),
             tokens(&regular.id)
         );
@@ -1403,17 +1381,26 @@ async fn seed(h: &H) -> Result<Loaded, String> {
         } else {
             (app_tasks::Source::User, None)
         };
-        let (tid, _) = app_tasks::add(&chief.id, title, source, from);
-        if i % 7 == 3 {
-            let _ = app_tasks::set(
-                &chief.id,
-                &tid,
-                app_tasks::State::Waiting,
-                Some("Waiting on the client"),
-            );
+        // The app no longer writes task lists: a list from before the
+        // update, written as the old app wrote it (the old to-dos card reads it).
+        let state = if i % 7 == 3 {
+            "waiting"
         } else if i == 1 {
-            let _ = app_tasks::set(&chief.id, &tid, app_tasks::State::Doing, None);
-        }
+            "doing"
+        } else {
+            "next"
+        };
+        let now = store::now_ms();
+        let line = serde_json::json!({
+            "id": format!("t{i:03}"), "title": title, "source": source, "from": from,
+            "state": state, "createdAt": now, "updatedAt": now, "version": 1,
+            "waitingOn": (state == "waiting").then_some("Waiting on the client"),
+        });
+        let path = home_of(&chief.id).join("tasks.jsonl");
+        let mut raw = std::fs::read_to_string(&path).unwrap_or_default();
+        raw.push_str(&line.to_string());
+        raw.push('\n');
+        std::fs::write(&path, raw).map_err(|e| e.to_string())?;
     }
     let path = home_of(&chief.id).join("tasks.jsonl");
     let now = store::now_ms();
@@ -1715,30 +1702,13 @@ pub async fn load(h: &H) -> Check {
             // during seeding: the first one here waits out that window.
             let (c_turns, c_tok) = (turns_of(&l.chief.id), tokens(&l.chief.id));
             if !ticked {
-                let wait = Duration::from_secs(310).saturating_sub(started.elapsed());
+                // The app no longer chases open asks (16 Dec 2026).
                 println!(
-                    "        (waiting {}s so the app's 5-minute task tick can run)",
-                    wait.as_secs()
+                    "        task tick: retired; {} of the Chief's old to-dos are frozen",
+                    app_tasks::open_of(&l.chief.id).len()
                 );
-                tokio::time::sleep(wait).await;
-                let now = store::now_ms();
-                let due = app_tasks::open_of(&l.chief.id)
-                    .iter()
-                    .filter(|t| app_tasks::due_chase(t, now))
-                    .count();
-                app_tasks::tick(&h.app);
-                let chased = app_tasks::open_of(&l.chief.id)
-                    .iter()
-                    .filter(|t| t.chased > 0)
-                    .count();
-                println!(
-                    "        task tick: {due} of the Chief's tasks due a nudge, {chased} chased after the tick, quiet hours holding: {}, in turn now: {}",
-                    app_lib::agents::quiet::holding_now(),
-                    runner::in_turn(&l.chief.id)
-                );
+                let _ = started;
                 ticked = true;
-            } else {
-                app_tasks::tick(&h.app);
             }
             everyone_idle(h, &all_ids, Duration::from_secs(300)).await;
             let (c_turns2, c_tok2) = (turns_of(&l.chief.id), tokens(&l.chief.id));

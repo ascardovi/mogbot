@@ -271,7 +271,11 @@ export interface Agent {
   routineCap?: RoutineCap;
   /** The ready-made agent it was made from (`agents.templates`), if any. */
   template?: string;
-  /** A plain agent: runs the way its engine does on its own. Absent: false. */
+  /**
+   * Ignored since 16 Dec 2026: every agent runs the way its engine does on
+   * its own. An agent marked "plain" before still carries it; kept optional
+   * so older phones and Macs read each other.
+   */
   plain?: boolean;
   /**
    * Its first-open starters (`agents/starters.rs`): three tasks under its

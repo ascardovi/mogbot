@@ -760,7 +760,11 @@ roster ("The team now"), the task-list briefing and the Chief's board, and
 `policy::prompt_section`. Measured (`runner/prompt_budget_tests.rs`, no team
 yet): an ordinary agent 3,524 characters (from about 13,500), on Codex 4,089
 (from about 14,100), the Chief 7,109 (from about 17,200); budgets 3,700 /
-4,300 / 7,500. The history below is kept for what it says about why.
+4,300 / 7,500. The history below is kept for what it says about why. There is no separate "plain" agent any
+more: ⌘K "New plain agent", the Plain tag, the create command's `plain`
+input and `Agent::plain()` are gone, and an agent marked plain on disk
+(`extra.plain`, kept and ignored; the phone protocol's optional `plain` is
+ignored too) is an ordinary agent on the team.
 
 *The system prompt (until 16 Dec 2026)* told every agent the same, in one paragraph: what is
 sure to carry over, drop `In progress:` when done, put big output (logs,

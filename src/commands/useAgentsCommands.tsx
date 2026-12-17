@@ -28,13 +28,7 @@ import { onMenuAction } from '../lib/nativeMenu';
 import { requestMissionSetup } from '../lib/missions';
 import { useOptionalToast } from '../contexts/ToastContext';
 import { setStayOn, type StayOnChange } from '../lib/remoteAccess';
-import {
-  getAgentsSnapshot,
-  refreshAgents,
-  useAgentsSelector,
-  type AgentsState,
-} from '../lib/agentsStore';
-import { createPlainAgent } from '../lib/plainAgent';
+import { useAgentsSelector, type AgentsState } from '../lib/agentsStore';
 import { ANNOUNCEMENT, showAnnouncementAgain } from '../lib/announcements';
 import type { AppView } from '../lib/types';
 import {
@@ -97,16 +91,6 @@ export function requestAgentsIntent(intent: AgentsIntent) {
   } else {
     pendingIntent = intent;
   }
-}
-
-/**
- * Make a plain agent and open its chat: ⌘K "New plain agent" and the Chief's
- * announcement card do exactly this. Throws what the backend said; callers toast it.
- */
-export async function startPlainAgent(): Promise<void> {
-  const created = await createPlainAgent(getAgentsSnapshot().agents);
-  void refreshAgents();
-  requestAgentsIntent({ kind: 'open', agentId: created.id });
 }
 
 /** Agents mode consumes intents with this. */
@@ -368,22 +352,6 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
         run: () => {
           requestAgentsIntent({ kind: 'new' });
           setView('agents');
-        },
-      },
-      // A plain agent at once, no dialog: the engine's own behaviour, the user's default engine.
-      {
-        id: 'agents.newPlain',
-        title: 'New plain agent',
-        icon: <PlusIcon size={14} />,
-        category: 'navigation',
-        keywords: ['plain', 'simple', 'engine', 'claude code', 'codex', 'opencode', 'create'],
-        run: async () => {
-          try {
-            await startPlainAgent();
-            setView('agents');
-          } catch (e) {
-            showToast(errorText(e), 'error');
-          }
         },
       },
       // The one-time note in the Chief's chat (`ChiefAnnouncement`), again.

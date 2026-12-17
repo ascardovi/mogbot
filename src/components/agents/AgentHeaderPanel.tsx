@@ -21,7 +21,6 @@ import {
 import { Dropdown, DropdownItem } from '../primitives/Dropdown';
 import { Button } from '../primitives/Button';
 import { AgentKey } from './AgentKey';
-import { PlainAgentTag } from './PlainAgentTag';
 import { AgentModelItems, modelChipWords } from './AgentModelMenu';
 import {
   ENGINE_LABEL,
@@ -211,7 +210,6 @@ export function AgentHeaderPanel({
             size="sm"
           />
           <h2 className="agent-chat__name">{agent.name}</h2>
-          {agent.plain && <PlainAgentTag />}
           <ChevronIcon
             size={12}
             className={`agent-chat__name-chevron${p['aria-expanded'] ? ' chevron-flipped' : ''}`}

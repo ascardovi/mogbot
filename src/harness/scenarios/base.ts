@@ -304,7 +304,6 @@ export const baseCommands: CommandMap = {
       model: null,
       muted: false,
       engine: 'claude',
-      ...(input.plain ? { plain: true } : {}),
     };
   },
   // A new Chief opens on its stored greeting (`agents::ensure_main`).

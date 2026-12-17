@@ -75,7 +75,7 @@ fn the_app_owned_system_prompt_stays_within_its_budget() {
         }
     }
     for (name, prompt, budget) in [
-        ("plain", &plain, PLAIN_BUDGET),
+        ("ordinary", &plain, PLAIN_BUDGET),
         ("codex", &codex, CODEX_BUDGET),
         ("chief", &chief, CHIEF_BUDGET),
     ] {
