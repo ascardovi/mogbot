@@ -183,7 +183,11 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
         if answered.contains(&to.id) {
             continue;
         }
-        give_answer(app, &to, &sender, reply.clone(), hop, outside);
+        let destination = later
+            .iter()
+            .find(|(_, asker)| asker == &to.id)
+            .and_then(|(call, asker)| super::handoffs::destination(asker, call));
+        give_answer_in(app, &to, &sender, reply.clone(), hop, outside, destination);
     }
     for (call, asker) in later {
         super::handoffs::settle(asker, call, outcome);

@@ -28,6 +28,9 @@ pub struct Handoff {
     pub id: String,
     /// Who asked (the file's owner).
     pub asker: AgentRef,
+    /// Where the user asked. Older hand-offs only knew the pair of agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
     /// Who has it.
     pub to: AgentRef,
     /// What was asked, its first line, short.
@@ -93,11 +96,23 @@ fn append(asker: &str, line: &Line) {
 
 /// `asker` stopped waiting on call `id` to `to`.
 pub fn open(id: &str, asker: &AgentRef, to: &AgentRef, what: &str) {
+    let conversation = super::conversations::asked_in(&asker.id, &to.id);
+    open_in(id, asker, to, what, conversation);
+}
+
+pub(super) fn open_in(
+    id: &str,
+    asker: &AgentRef,
+    to: &AgentRef,
+    what: &str,
+    conversation: Option<String>,
+) {
     append(
         &asker.id,
         &Line::Open(Handoff {
             id: id.to_string(),
             asker: asker.clone(),
+            conversation,
             to: to.clone(),
             what: short(what),
             at: store::now_ms(),
@@ -219,6 +234,15 @@ pub fn open_for(asker: &str) -> Vec<Handoff> {
         .into_iter()
         .filter(|h| h.settled_at.is_none())
         .collect()
+}
+
+/// The return address belongs to this call, even if the same two agents
+/// have since spoken in a different conversation.
+pub(super) fn destination(asker: &str, call: &str) -> Option<String> {
+    open_for(asker)
+        .into_iter()
+        .find(|h| h.id == call)?
+        .conversation
 }
 
 /// Every open hand-off across the team, from each agent's file.
@@ -375,6 +399,21 @@ mod tests {
         assert_eq!(all[0].what, "Check the build");
         assert_eq!(all[0].outcome.as_deref(), Some("answered"));
         assert!(all[1].settled_at.is_none());
+    }
+
+    #[test]
+    fn late_answers_keep_their_own_conversation_for_the_same_pair() {
+        let _serial = store::tests_lock();
+        let root = tempfile::tempdir().unwrap();
+        store::set_root_for_tests(Some(root.path().to_path_buf()));
+        std::fs::create_dir_all(store::agent_home("a").unwrap()).unwrap();
+        open_in("c1", &r("a"), &r("b"), "First", Some("first".into()));
+        open_in("c2", &r("a"), &r("b"), "Second", Some("second".into()));
+        assert_eq!(destination("a", "c2").as_deref(), Some("second"));
+        settle("a", "c2", "answered");
+        assert_eq!(destination("a", "c1").as_deref(), Some("first"));
+        assert_eq!(destination("a", "c2"), None);
+        store::set_root_for_tests(None);
     }
 
     #[test]

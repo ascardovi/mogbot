@@ -14,7 +14,8 @@ as itself, with its own memory, logins and project, and the agent that asked **w
 answer** and tells you in the same reply.
 
 If the teammate needs longer than about four minutes, the agent that asked tells you who is still on
-it and stops. When the answer lands, that agent picks it up on its own and tells you what it means.
+it and stops. When the answer lands, that agent picks it up on its own and tells you what it means in
+the conversation where you asked, even if you asked the same teammate something else in another chat.
 You can watch the teammate work in its own chat meanwhile. Nothing gets lost between them.
 
 Some asks are refused straight away, and the agent tells you why:

@@ -358,14 +358,38 @@ pub(super) fn one_kind(
     };
     let (took, wait): (Vec<Inbound>, Vec<Inbound>) = if !joined && ask(first) {
         let who = asker(first);
-        prefix.into_iter().partition(|m| ask(m) && asker(m) == who)
+        // Each call has its own waiter or saved return conversation.
+        // Combining them can send a late answer to the live waiter.
+        let call = first.call.clone();
+        prefix
+            .into_iter()
+            .partition(|m| ask(m) && asker(m) == who && m.call == call)
     } else {
         prefix.into_iter().partition(|m| !ask(m))
     };
     match took.is_empty() {
-        // Only asks, after an interruption: taken as before.
-        true => (wait, Vec::new()),
+        // Only asks after an interruption. Still keep each call separate.
+        true => one_kind(agent_id, wait, false),
         false => (took, wait),
+    }
+}
+
+#[test]
+fn two_calls_from_one_asker_keep_separate_answers() {
+    for interrupted in [false, true] {
+        let request = |id: &str| {
+            let sender = AgentRef {
+                id: "chief".into(),
+                name: "Chief".into(),
+            };
+            let mut m = agent_inbound(id.into(), sender, 1, false, false);
+            m.call = Some(id.into());
+            m
+        };
+        let (batch, rest) = one_kind("helper", vec![request("a"), request("b")], interrupted);
+        assert_eq!(batch.len(), 1);
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].call.as_deref(), Some("b"));
     }
 }
 

@@ -554,11 +554,25 @@ pub(super) fn give_answer(
     hop: u8,
     outside: bool,
 ) {
+    give_answer_in(app, to, sender, text, hop, outside, None);
+}
+
+pub(super) fn give_answer_in(
+    app: &AppHandle,
+    to: &AgentRef,
+    sender: &AgentRef,
+    text: String,
+    hop: u8,
+    outside: bool,
+    destination: Option<String>,
+) {
     if store::get(&to.id).is_err() {
         return;
     }
     // In the conversation that asked, wherever the asker is now.
-    let asked = super::conversations::asked_in(&to.id, &sender.id);
+    let asked = destination
+        .filter(|c| conversations::exists(&to.id, c) || rooms::member_of(&to.id, c))
+        .or_else(|| conversations::asked_in(&to.id, &sender.id));
     let way = answer_way_for(waits_on(&to.id, &sender.id), hop);
     let mut line = new_message(&to.id, MessageKind::FromAgent, text.clone());
     line.peer = Some(sender.clone());
@@ -578,7 +592,9 @@ pub(super) fn give_answer(
     }
     match way {
         AnswerWay::Turn(next) => {
-            enqueue_reply_from(app, &to.id, text, sender.clone(), next, outside)
+            let mut answer = agent_inbound(text, sender.clone(), next, true, outside);
+            answer.conversation = asked;
+            push(app, &to.id, answer);
         }
         // Only news: shown (above) and read at its next turn, never a turn
         // of its own, so it can't push aside the job it was handed.

@@ -328,7 +328,7 @@ pub fn go_live(app: &AppHandle, root_id: &str, card: &str, allow: bool) -> bool 
         id: root.id.clone(),
         name: root.name.clone(),
     };
-    let conversation = store::card(root_id, card).and_then(|m| m.conversation);
+    let conversation = store::card(root_id, card).map(|m| conversations::of(&m).to_string());
     let mut agents: Vec<AgentRef> = Vec::new();
     for i in &items {
         if !agents.iter().any(|a| a.id == i.agent.id) {
@@ -357,7 +357,7 @@ pub fn go_live(app: &AppHandle, root_id: &str, card: &str, allow: bool) -> bool 
             enqueue_app_in(app, root_id, text, conversation.clone());
         } else if store::get(&agent.id).is_ok() {
             let call = store::new_id();
-            handoffs::open(&call, &root_ref, &agent, &list);
+            handoffs::open_in(&call, &root_ref, &agent, &list, conversation.clone());
             let cap = policy::chosen_level(&root);
             enqueue_call(
                 app,
