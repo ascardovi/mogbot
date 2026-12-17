@@ -590,15 +590,16 @@ export interface Methods {
    */
   'agents.morningBrief': { params: Record<string, never>; result: MorningBrief };
   /**
-   * Every mission's record (`agents::missions`): goal, criteria, shares, state,
-   * agents and asks. The phone draws the page from the shared rules in
-   * `missions.ts`. Newer Macs only.
+   * Every mission's record: goal, criteria, shares, state, agents and asks.
+   * @deprecated Missions were removed (17 Dec 2026): the Mac answers an empty
+   * list. Kept so older phones still get an answer.
    */
   'agents.missions': { params: Record<string, never>; result: Mission[] };
   /**
    * The set-up screen's own calls: `save` a draft (a `MissionDraft`, `id` to
    * save over one), `start` it (`{ id }`, or a whole draft), or `discard` one.
-   * Audited. Newer Macs only.
+   * @deprecated Missions were removed (17 Dec 2026): refused with "Missions
+   * are no longer available."
    */
   'agents.missions.setup': {
     params: {
@@ -610,7 +611,8 @@ export interface Methods {
   /**
    * The user's own call on a mission: pause, resume, stop, add_more (an
    * `engine` and `points`, 10 by default) or accept. Starting one is the Chief's.
-   * Audited. Newer Macs only.
+   * @deprecated Missions were removed (17 Dec 2026): refused with "Missions
+   * are no longer available."
    */
   'agents.missions.act': {
     params: {

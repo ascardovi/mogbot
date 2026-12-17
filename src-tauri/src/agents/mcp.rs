@@ -220,12 +220,6 @@ const TOOLS: &[Tool] = &[
         }),
     },
     Tool {
-        name: super::missions_run::TOOL,
-        description: super::missions_run::DESCRIPTION,
-        main_only: true,
-        schema: super::missions_run::schema,
-    },
-    Tool {
         name: "read_agent",
         description: "Read another agent without waking it: its role, instructions and memory, routines, logins and the requests waiting on the user. Use it to find out what an agent does or needs instead of messaging it to ask.",
         main_only: true,
@@ -620,6 +614,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
         "tasks" | "task_add" | "task_update" | "task_assign" => Some("This tool was retired: the app no longer keeps task lists. Keep your own to-do list with your own task tools; to get something from a teammate, ask it with message_agent, which waits for its answer."),
         "slack_settings" => Some("The Slack trigger was removed: agents no longer listen in Slack, so there is nothing to change. Tell the user in one line."),
         "set_end_of_day" => Some("The end-of-day check-in was removed: there is nothing to set. Tell the user in one line."),
+        "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
         "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
         _ => None,
@@ -918,7 +913,6 @@ async fn call(
         "message_agent" => message_agent(app, caller, args).await,
         "read_agent" => read_agent(args),
         "search_my_chat" => search_my_chat(caller, args),
-        super::missions_run::TOOL => mission_tool(app, caller, args),
         "share_file" => share_file(app, caller, args).await,
         "share_result" => share_result(app, caller, turn, args).await,
         super::blocks::TOOL => show(app, caller, turn, args).await,
@@ -3303,33 +3297,6 @@ pub(super) fn read_wait(
         Some(Some(true)) => Answer::Allowed,
         Some(Some(false)) => Answer::Denied(note()),
         Some(None) | None => Answer::NotYet,
-    }
-}
-
-/// The tool's reply when a confirmation didn't come back as Allow: the
-/// user's No, or (never dressed up as a No) a card that expired unanswered.
-/// `mission` (`agents/missions_run.rs`): the user's calls (start, add more,
-/// stop, pause, resume, accept) only on their own message in this chat.
-fn mission_tool(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
-    let action = arg(args, "action").unwrap_or("");
-    if action == "judge" {
-        let Some(id) = arg(args, "id").map(str::to_string) else {
-            return error("`id` is required (from `list`).");
-        };
-        if super::missions::get(&id).is_none() {
-            return error(format!("No mission {id}."));
-        }
-        let app = app.clone();
-        tauri::async_runtime::spawn(super::missions_judge::judge(app, id));
-        return text("Started the independent check on another engine where there is one. Its result lands on the mission page and in your chat; don't wait for it.");
-    }
-    let user = !runner::from_outside(&caller.id) && runner::users_own_ask(&caller.id);
-    match super::missions_run::act(action, args, user, store::now_ms()) {
-        Ok(t) => {
-            let _ = tauri::Emitter::emit(app, super::missions_run::EVENT, ());
-            text(t)
-        }
-        Err(e) => error(e),
     }
 }
 

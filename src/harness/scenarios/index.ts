@@ -62,7 +62,6 @@ import { agentsSidebarStatesScenarios } from './agentsSidebarStates';
 import { agentsSidebarGateScenarios } from './agentsSidebarGate';
 import { agentsKeysScenarios } from './agentsKeys';
 import { agentsInFlightScenarios } from './agentsInFlight';
-import { missionScenarios, missionSetupScenarios } from './missions';
 import { appScenarios } from './app';
 import { onboardingFlowScenarios } from './onboardingFlow';
 import { featureScenarios } from './features';
@@ -85,8 +84,6 @@ export const scenarios: Scenario[] = [
   ...connectiveScenarios,
   ...agentsKeysScenarios,
   ...agentsInFlightScenarios,
-  ...missionScenarios,
-  ...missionSetupScenarios,
   ...agentsDesktopScenarios,
   ...agentsBriefScenarios,
   ...agentsProjectScenarios,

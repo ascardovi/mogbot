@@ -858,20 +858,6 @@ pub trait Backend: Send + Sync + 'static {
         task_id: &str,
         reason: Option<&str>,
     ) -> Result<Value, CommandError>;
-    /// `agents_missions`: every mission's record (`agents::missions`).
-    async fn missions(&self) -> Result<Value, CommandError>;
-    /// `agents_mission_act`: the user's own call on a mission from the phone
-    /// (pause, resume, stop, add more, accept). Answers `{ said }`.
-    async fn mission_act(
-        &self,
-        id: &str,
-        action: &str,
-        engine: Option<&str>,
-        points: Option<f64>,
-    ) -> Result<Value, CommandError>;
-    /// `agents_mission_setup`: the set-up screen's own calls (save a draft,
-    /// start it, discard it). Answers `{ said }`.
-    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError>;
     /// An import from another assistant, as the phone follows it: whether
     /// this Mac's Remote access is on and has been reached, whether an import
     /// may begin, the one going on, and the message to send. Never the link:
@@ -2228,12 +2214,6 @@ pub fn audit_detail(method: &str, params: &Value) -> String {
             field("agentId"),
             preview(field("taskId"))
         ),
-        "agents.missions.setup" => format!("mission set-up: {}", preview(field("action"))),
-        "agents.missions.act" => format!(
-            "mission {}: {}",
-            preview(field("id")),
-            preview(field("action"))
-        ),
         "agents.setImportChoice" => format!("import: {}", preview(field("choice"))),
         "agents.setAgentIndependence" => format!(
             "{} independence: {}",
@@ -2975,34 +2955,13 @@ async fn run(
             ProtocolCode::Refused,
             "The end-of-day check-in is no longer available.",
         )),
-        "agents.missions" => Ok(b.missions().await?),
-        "agents.missions.act" => {
-            let (Some(id), Some(action)) = (
-                params.get("id").and_then(Value::as_str),
-                params.get("action").and_then(Value::as_str),
-            ) else {
-                return Err(bad_params("A mission call takes `id` and `action`."));
-            };
-            // Starting one is the Chief's, after a talk; the phone never starts.
-            if !["pause", "resume", "stop", "add_more", "accept"].contains(&action) {
-                return Err(bad_params(
-                    "`action` is pause, resume, stop, add_more or accept.",
-                ));
-            }
-            let engine = params.get("engine").and_then(Value::as_str);
-            let points = params.get("points").and_then(Value::as_f64);
-            Ok(b.mission_act(id, action, engine, points).await?)
-        }
-        "agents.missions.setup" => {
-            let Some(action) = params.get("action").and_then(Value::as_str) else {
-                return Err(bad_params("A mission set-up call takes an `action`."));
-            };
-            if !["save", "start", "discard"].contains(&action) {
-                return Err(bad_params("`action` is save, start or discard."));
-            }
-            let draft = params.get("draft").cloned().unwrap_or(Value::Null);
-            Ok(b.mission_setup(action, draft).await?)
-        }
+        // Missions were removed (17 Dec 2026). Older phones still ask: the
+        // list is empty, and a call on one says why in one line.
+        "agents.missions" => Ok(json!([])),
+        "agents.missions.act" | "agents.missions.setup" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Missions are no longer available.",
+        )),
         "agents.import.status" => Ok(b.import_status().await?),
         "agents.import.start" => Ok(b.import_start().await?),
         "agents.import.stop" => Ok(b.import_stop().await?),

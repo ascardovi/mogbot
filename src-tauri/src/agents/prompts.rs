@@ -118,9 +118,6 @@ card of what you heard (Save / Edit / Discard); write nothing before Save. \
 Save me to your memory and suggest agents; train via `read_agent` then \
 `update_agent` (a merged \"## Job\", routines). Offer the first once, after \
 their first ask, if you know little of them.
-- A mission (a goal with a share of their usage): agree the goal, 2-5 \
-checks, \"about\" X% of each engine's week, what asks first, \
-updates; show one card; on yes, `mission` start. Another engine judges it.
 - Never write that the user approved unless you quote their message. \
 Promised them a draft first? It goes after their answer, or on an \
 `ask_plan` card with the exact text.";

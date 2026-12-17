@@ -107,13 +107,6 @@ fn emit_registry(app: &AppHandle) {
     let _ = app.emit(runner::EVENT_REGISTRY, ());
 }
 
-/// The missions, for the desk (`agents::missions`).
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_missions() -> Result<Vec<agents::missions::Mission>, CommandError> {
-    blocking(|| Ok(agents::missions::list())).await
-}
-
 /// The task list's own actions (desk row and phone sheet). The app no longer
 /// keeps task lists (16 Dec 2026): each engine keeps its own, so these refuse
 /// in one line, kept so an older phone gets an answer rather than an
@@ -170,45 +163,6 @@ pub async fn agents_agent_pause(
     let (routines, stopped) =
         blocking(move || Ok(agents::admin::set_paused(&app, &agent, paused))).await?;
     Ok(serde_json::json!({ "paused": paused, "routines": routines, "stopped": stopped }))
-}
-
-/// The set-up screen's "Save for later" and "Start": the user's own call
-/// (`agents::missions_run::act` with `save`, `start`, `discard`).
-#[tauri::command]
-#[tracing::instrument(skip(app, draft))]
-pub async fn agents_mission_setup(
-    app: AppHandle,
-    action: String,
-    draft: serde_json::Value,
-) -> Result<String, CommandError> {
-    let said = blocking(move || {
-        agents::missions_run::act(&action, &draft, true, agents::store::now_ms())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(agents::missions_run::EVENT, ());
-    Ok(said)
-}
-
-/// A button on a mission page: the user's own call (add more, stop, pause,
-/// resume, accept).
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_mission_act(
-    app: AppHandle,
-    id: String,
-    action: String,
-    engine: Option<String>,
-    points: Option<f64>,
-) -> Result<String, CommandError> {
-    let said = blocking(move || {
-        let args = serde_json::json!({ "id": id, "engine": engine, "points": points });
-        agents::missions_run::act(&action, &args, true, agents::store::now_ms())
-            .map_err(CommandError::expected)
-    })
-    .await?;
-    let _ = app.emit(agents::missions_run::EVENT, ());
-    Ok(said)
 }
 
 /// An agent's to-dos from before this update, while its card is unanswered

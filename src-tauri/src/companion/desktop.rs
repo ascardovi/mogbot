@@ -872,33 +872,6 @@ impl Backend for DesktopBackend {
         )
     }
 
-    async fn missions(&self) -> Result<Value, CommandError> {
-        json(cmd::agents_missions().await?)
-    }
-
-    async fn mission_act(
-        &self,
-        id: &str,
-        action: &str,
-        engine: Option<&str>,
-        points: Option<f64>,
-    ) -> Result<Value, CommandError> {
-        let said = cmd::agents_mission_act(
-            self.app.clone(),
-            id.to_string(),
-            action.to_string(),
-            engine.map(str::to_string),
-            points,
-        )
-        .await?;
-        Ok(serde_json::json!({ "said": said }))
-    }
-
-    async fn mission_setup(&self, action: &str, draft: Value) -> Result<Value, CommandError> {
-        let said = cmd::agents_mission_setup(self.app.clone(), action.to_string(), draft).await?;
-        Ok(serde_json::json!({ "said": said }))
-    }
-
     async fn import_status(&self) -> Result<Value, CommandError> {
         import_status_now().await
     }

@@ -2001,8 +2001,6 @@ fn tick(app: &AppHandle) -> Result<(), CommandError> {
     super::saver::tick(app);
     // The morning brief: prepared ahead, posted at the user's time (`brief`).
     super::brief::tick(app);
-    // Live missions: read their engines and pause at a share (`missions_run`).
-    super::missions_run::tick(app);
     Ok(())
 }
 

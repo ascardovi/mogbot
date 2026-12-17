@@ -128,7 +128,7 @@ pub fn describe_activity(line: &str) -> Option<String> {
 /// The system prompt for a turn, the same shape for every agent: who it is
 /// and the short brief (`prompts::system_prompt`), where new projects go, how
 /// much to do on its own, apps the user declined, an admin's powers, the
-/// skills its engine doesn't read itself; the Chief's team, missions, first-run
+/// skills its engine doesn't read itself; the Chief's team, first-run
 /// guide and usage line on top. A bound agent's own CLAUDE.md is carried in
 /// it, because its working directory is the project, not its home.
 pub(in crate::agents) fn system_prompt_for(
@@ -168,10 +168,6 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str(&skills);
     }
     if agent.is_main {
-        if let Some(m) = crate::agents::missions::briefing(&crate::agents::missions::list()) {
-            prompt.push_str("\n\n");
-            prompt.push_str(&m);
-        }
         // Names and roles only, so it stays put (and cached) until the team changes.
         if let Some(team) = store::list()
             .ok()

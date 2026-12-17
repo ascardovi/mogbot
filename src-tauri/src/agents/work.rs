@@ -844,12 +844,6 @@ fn ours_tool(tool: &str, field: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "Looking back through the chat",
             "look back through the chat",
         ),
-        super::missions_run::TOOL => act(
-            StepKind::Note,
-            "Updated a mission",
-            "Updating a mission",
-            "update a mission",
-        ),
         "task_assign" => act(
             StepKind::Message,
             "Added a task to a teammate's list",

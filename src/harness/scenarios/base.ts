@@ -226,8 +226,6 @@ export const baseCommands: CommandMap = {
   // To-dos from before the update (`agents/old_todos.rs`): none.
   agents_old_todos: null,
   agents_old_todos_answer: null,
-  // Missions (`agents/missions.rs`): none until a scenario lays one over.
-  agents_missions: [],
   agents_overview: {
     engineReady: true,
     agents: [

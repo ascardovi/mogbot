@@ -753,7 +753,7 @@ a teammate with `message_agent` (which waits), to finish in the turn and
 check before "done", the wall's cards, access and credentials, handing work
 over, then its engine's facts, its memory (or its project's), where projects
 go, its independence section, declined apps, an admin's powers and the skills
-its engine doesn't read itself. The Chief's section, missions, team list,
+its engine doesn't read itself. The Chief's section, team list,
 first-run guide line and one usage line go on top. Gone for every agent: the
 long "Do it, don't ask" / work / plan / links / usage / team sections, the
 roster ("The team now"), the task-list briefing and the Chief's board, and
@@ -7890,60 +7890,14 @@ was overloaded.
   knows nothing of their work.
 - Not yet: the phone's view of the lists; the user adding a task by hand.
 
-## Missions (`agents/missions.rs`, `missions_run.rs`, `missions_judge.rs`)
+## Missions (removed 17 Dec 2026)
 
-A goal with a contract and a share of the user's usage (Julian, 18 Nov 2026; like Replit Missions,
-but the budget is a share of the user's own engines, not dollars).
-
-- **Record.** `missions.json` beside the registry: goal, 2–5 criteria (count, reduce or check, each
-  with its own source), shares per engine, state (starting, running, paused at a share, paused,
-  blocked, ready, done, stopped), end date, asks first, updates, events, the agents on it and what
-  waits on the user. The Chief starts one with the `mission` tool only on the user's own yes in this
-  chat; agents' and outside text's say never starts, adds, stops or accepts one.
-- **Shares are "about".** A usage share is points of one engine account's weekly window as the engine
-  reported it (`inventory`, about every 10 minutes). What a mission has used is what that window rose
-  by since it started, carried across a refill (`missions::observe`); the first reading is only the
-  baseline. An engine with no reading shows "not read yet"; OpenCode's free models report none, so
-  they take a time cap. Nothing is estimated.
-- **Soft stop.** The scheduler tick (`missions_run::tick`) reads at most every 9 minutes while a
-  mission is live. At a share or the end date the mission pauses, an event is kept, and the Chief's
-  chat gets one card (Add 10% of X / Finish with the other engine / Stop here). A running turn is
-  never killed; the Chief's briefing says the mission is paused so it hands out no more. Adding more
-  is the user's call.
-- **The judge** (`missions_judge`). `mission judge` starts a sealed no-tools call (the same as
-  "Describe the agent you want") on an engine that did none of the work where there is one, given
-  only the criteria and the mission's recorded evidence, fenced as data. It answers Met / Not met /
-  Couldn't check per criterion (a skipped one is Couldn't check; an unreadable answer is an error,
-  never a pass). Where it differs from the agents' own record it is counted and said ("disagreed on
-  N"). The mission becomes ready for review; only the user accepts.
-- **Desk.** What's in flight lists open missions; the page (`MissionPage`) is built to Designer's
-  rules in `lib/missions.ts` (hero tick/bar/down/criteria, share rows, asks strip, banners, +N more,
-  status overrides, bottom note), tested against the eight cases; harness `mission-<case>` and
-  `mission-<case>-phone`.
-- **Asleep.** Each scheduler beat stamps a live mission (`heartbeat_at`, `missions::beat`); time-capped
-  shares are charged only the awake step (3 minutes at most per beat), and a gap of 10 minutes or more
-  adds a line ("Your Mac was asleep for 6 hours. Nothing ran and nothing was spent."). A live record
-  whose beat is older than 5 minutes is shown as "Paused while your Mac sleeps" (`isAsleep`), which is
-  how a cached read on the phone stays honest.
-- **Reconnect.** A blocked mission can name its `app`; the banner's Reconnect sends the Chief a plain
-  message ("Reconnect Native OS: …"), and the Chief raises the login card it already has.
-- **Phone.** `agents.missions` (read) and `agents.missions.act` (pause, resume, stop, add_more, accept;
-  audited; never start). The record's types and every presentation rule live in
-  `packages/companion-protocol/src/missions.ts`, shared by the desk page and the phone card
-  (`MissionCard`, `app/missions.tsx`, a "Missions" line on the Agents list). qa:web:
-  `probe-mission-{running,over-cap,asleep,blocked,done}`.
-- **Day N of about M.** The Mac logs each new reading of the headline number (`progress_log`) and fixes
-  `estimated_days` the first time there are two readings and 15% done (elapsed over the share done,
-  rounded up, never below today); `dayLabel` says "of about M" only then, and "running longer than
-  expected" past it. Never invented.
-- **Set-up** (`MissionSetup`, `app/mission-new.tsx`): a draft is a mission in the `draft` state
-  (nothing runs or is spent). `agents_mission_setup` / `agents.missions.setup` save, start
-  (`start_draft`, checked as any start is) or discard it. Start is off until a goal, a criterion and a
-  share exist (`setupGate`, the reason shown as a muted line); a chosen engine with no reading is one
-  inline "Start anyway?". ⌘K `missions.new`; drafts are rows in What's in flight with "Draft · date".
-  The phone asks one question per screen, then a summary card.
-- **Not built:** Finish with the other engine as a button that acts; Weekdays-style schedules for
-  updates.
+Missions (a goal with criteria and a share of the user's usage, judged by
+another engine) were cut. Nothing on disk is deleted: `missions.json` stays
+beside the registry and is no longer read. The `mission` tool answers one line
+saying so (`mcp::retired`). Older phones still call `agents.missions` (an empty
+list) and `agents.missions.act` / `agents.missions.setup` (refused: "Missions
+are no longer available."); the protocol keeps the types, marked deprecated.
 
 ## Known limits / next
 
