@@ -185,8 +185,21 @@ pub(super) enum Ended {
     Died(String),
 }
 
+/// What one attempt at a turn came to: an end, or "run it again" with this
+/// prompt (a vanished or very long session, a failed going-back, an error
+/// a second try can get past).
+#[derive(Debug, PartialEq)]
+pub(super) enum Attempt {
+    Ended(Ended),
+    Again(String),
+}
+
 /// Run one turn on `account`. `retry_fresh` lets a vanished session be replaced once.
-#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
+///
+/// A retry is a loop here, never `run_turn` calling itself: an attempt's
+/// poll frame is over half a MiB in a debug build, and a retry nested inside
+/// the attempt that asked for it put two of them on one 2 MiB worker stack,
+/// which overflowed on a real agents folder (a session gone on this Mac).
 pub(super) async fn run_turn(
     app: &AppHandle,
     agent_id: &str,
@@ -195,6 +208,48 @@ pub(super) async fn run_turn(
     retry_fresh: bool,
     account: &super::wallet::Account,
 ) -> Result<Ended, CommandError> {
+    attempts(
+        prompt.to_string(),
+        retry_fresh,
+        |prompt, fresh| async move {
+            run_attempt(app, agent_id, &prompt, routine, fresh, account).await
+        },
+    )
+    .await
+}
+
+/// Runs `attempt` until it ends: each retry starts after the attempt that
+/// asked for it has returned and dropped, with `retry_fresh` off.
+pub(super) async fn attempts<F, Fut>(
+    mut prompt: String,
+    mut retry_fresh: bool,
+    mut attempt: F,
+) -> Result<Ended, CommandError>
+where
+    F: FnMut(String, bool) -> Fut,
+    Fut: std::future::Future<Output = Result<Attempt, CommandError>>,
+{
+    loop {
+        match attempt(prompt, retry_fresh).await? {
+            Attempt::Ended(ended) => return Ok(ended),
+            Attempt::Again(next) => {
+                prompt = next;
+                retry_fresh = false;
+            }
+        }
+    }
+}
+
+/// One attempt at a turn (see [`run_turn`]).
+#[allow(clippy::expect_used, clippy::unwrap_used)] // an invariant checked at this site, a static pattern or an OS call that cannot fail
+async fn run_attempt(
+    app: &AppHandle,
+    agent_id: &str,
+    prompt: &str,
+    routine: bool,
+    retry_fresh: bool,
+    account: &super::wallet::Account,
+) -> Result<Attempt, CommandError> {
     let began = std::time::Instant::now();
     // On the other engine while its own is out (`crossover`): the agent as
     // it is there, its own engine's session and settings left as they are.
@@ -338,7 +393,7 @@ pub(super) async fn run_turn(
                 new_message(agent_id, MessageKind::Note, LONG_SESSION_NOTE),
             );
             let prompt = with_recap(agent_id, prompt);
-            return Box::pin(run_turn(app, agent_id, &prompt, routine, false, account)).await;
+            return Ok(Attempt::Again(prompt));
         }
     }
     let recapped = !resuming
@@ -1431,7 +1486,7 @@ pub(super) async fn run_turn(
             // The app's own turn gave way: nothing was cut off for the next to hear.
             if quiet {
                 clear_interrupted(agent_id);
-                return Ok(Ended::Interrupted);
+                return Ok(Attempt::Ended(Ended::Interrupted));
             }
             // Cut off in a room for a message in its own chat: the room hears
             // it won't get an answer, and nothing said there goes with it.
@@ -1440,7 +1495,7 @@ pub(super) async fn run_turn(
                 None => "Interrupted to read your new message".to_string(),
             };
             let _ = record_in_turn(app, new_message(agent_id, MessageKind::Note, line));
-            return Ok(Ended::Interrupted);
+            return Ok(Attempt::Ended(Ended::Interrupted));
         }
         // Stopped by the user is their doing, not a failure: a quiet line,
         // unless the cut-off reply already says so. Our own stop is an error.
@@ -1457,7 +1512,7 @@ pub(super) async fn run_turn(
             }
             None => {}
         }
-        return Ok(Ended::Stopped(note));
+        return Ok(Attempt::Ended(Ended::Stopped(note)));
     }
 
     // Going back to the exact point failed before the engine started a
@@ -1479,7 +1534,7 @@ pub(super) async fn run_turn(
             app,
             new_message(agent_id, MessageKind::Note, super::rewind::RECAP_CLAUSE),
         );
-        return Box::pin(run_turn(app, agent_id, asked, routine, false, account)).await;
+        return Ok(Attempt::Again(asked.to_string()));
     }
 
     let missing_session =
@@ -1499,7 +1554,7 @@ pub(super) async fn run_turn(
             new_message(agent_id, MessageKind::Note, FRESH_SESSION_NOTE),
         );
         let prompt = with_recap(agent_id, &prompt);
-        return Box::pin(run_turn(app, agent_id, &prompt, routine, false, account)).await;
+        return Ok(Attempt::Again(prompt));
     }
 
     // The engine's API error was all the turn said: it failed, in the
@@ -1518,7 +1573,7 @@ pub(super) async fn run_turn(
                 app,
                 new_message(agent_id, MessageKind::Note, engine_retry_note(engine)),
             );
-            return Box::pin(run_turn(app, agent_id, asked, routine, false, account)).await;
+            return Ok(Attempt::Again(asked.to_string()));
         }
         let err = super::failure::cli_failure(engine.label(), &err).unwrap_or(err);
         return Err(CommandError::expected(err));
@@ -1542,7 +1597,7 @@ pub(super) async fn run_turn(
                 exit_description(&status),
                 crate::external_command::truncate_output(text.trim())
             );
-            return Ok(Ended::Died(text));
+            return Ok(Attempt::Ended(Ended::Died(text)));
         }
         return Err(CommandError::expected(text));
     }
@@ -1562,7 +1617,7 @@ pub(super) async fn run_turn(
             },
         );
     }
-    Ok(Ended::Finished)
+    Ok(Attempt::Ended(Ended::Finished))
 }
 
 /// Whether the user waits on what the turn in progress says: it answers
@@ -1712,3 +1767,7 @@ mod exit_tests {
         assert_eq!(exit_description(&exited), "exit code 3");
     }
 }
+
+#[cfg(test)]
+#[path = "turn_retry_tests.rs"]
+mod retry_tests;
