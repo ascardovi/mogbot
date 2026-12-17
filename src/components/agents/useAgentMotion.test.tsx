@@ -1,6 +1,11 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OPEN_SETTLE_MS, scrollsTheChat, useFollowBottom } from './useAgentMotion';
+import {
+  OPEN_PIN_EVERY_MS,
+  OPEN_PIN_FOR_MS,
+  scrollsTheChat,
+  useFollowBottom,
+} from './useAgentMotion';
 import { useRowAnchoring } from './useRowAnchoring';
 
 afterEach(() => {
@@ -106,7 +111,7 @@ describe('useFollowBottom', () => {
     const s = scroller();
     const atBottom = { current: true };
     renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, atBottom));
-    vi.advanceTimersByTime(OPEN_SETTLE_MS[OPEN_SETTLE_MS.length - 1] + 1000);
+    vi.advanceTimersByTime(OPEN_PIN_FOR_MS + 1000);
     // A result card's images and the living page land well after opening.
     s.grow(5000);
     resized();
@@ -136,7 +141,7 @@ describe('useFollowBottom', () => {
     expect(s.el.scrollTop).toBe(2200);
     // Rows drawn at their real height a moment later: the timers catch it.
     s.grow(3100);
-    vi.advanceTimersByTime(OPEN_SETTLE_MS[OPEN_SETTLE_MS.length - 1]);
+    vi.advanceTimersByTime(OPEN_PIN_EVERY_MS);
     expect(s.el.scrollTop).toBe(2700);
     // The window comes back to the front after more grew.
     s.grow(3300);
@@ -149,6 +154,45 @@ describe('useFollowBottom', () => {
     img.dispatchEvent(new Event('load'));
     window.dispatchEvent(new Event('focus'));
     expect(s.el.scrollTop).toBe(500);
+  });
+
+  // Launched behind other windows: no observer, no frames. A result card's
+  // phone screenshots load, are measured, and only then grow tall.
+  it('keeps following through layout growth with no reader input, observer or not', () => {
+    vi.useFakeTimers();
+    const s = scroller();
+    const atBottom = { current: true };
+    const { result } = renderHook(() =>
+      useFollowBottom({ current: s.el }, { current: s.content }, atBottom)
+    );
+    result.current.follow(false);
+    expect(s.el.scrollTop).toBe(1600);
+    // The picture loads; its shape is drawn a moment later.
+    const img = document.createElement('img');
+    s.content.append(img);
+    img.dispatchEvent(new Event('load'));
+    setTimeout(() => s.grow(3200), 20);
+    vi.advanceTimersByTime(300);
+    expect(s.away()).toBe(0);
+    // Late growth, seconds in: the open pin brings it back.
+    s.grow(4000);
+    vi.advanceTimersByTime(OPEN_PIN_EVERY_MS);
+    expect(s.away()).toBe(0);
+    // Growth is never the reader leaving, even just after a press on the scroller.
+    s.el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    s.grow(4500);
+    expect(result.current.readerLeft()).toBe(false);
+    // Moving the scroll up is.
+    s.setTop(1000);
+    expect(result.current.readerLeft()).toBe(true);
+  });
+
+  it('pins on a timer only for the first seconds after opening', () => {
+    vi.useFakeTimers();
+    const s = scroller();
+    renderHook(() => useFollowBottom({ current: s.el }, { current: s.content }, { current: true }));
+    vi.advanceTimersByTime(OPEN_PIN_FOR_MS + OPEN_PIN_EVERY_MS * 2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('counts a press on a card’s button as no scroll, the scrollbar as one', () => {

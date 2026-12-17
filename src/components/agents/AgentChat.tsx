@@ -1324,11 +1324,7 @@ export const AgentChat = memo(function AgentChat({
   const newestArrived = arrivedAt(items.length - 1);
 
   const messagesRef = useRef<HTMLDivElement>(null);
-  const { follow, isGliding, readerScrolled } = useFollowBottom(
-    scrollRef,
-    messagesRef,
-    atBottomRef
-  );
+  const { follow, isGliding, readerLeft } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
   useRowAnchoring(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);
   useMessageGaps(messagesRef);
@@ -1478,9 +1474,10 @@ export const AgentChat = memo(function AgentChat({
     const el = scrollRef.current;
     if (!el || isGliding()) return;
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD;
-    // Following, and the reader didn't move it: the page moved under it
-    // (lines above drawn at their real height). Stay with the newest line.
-    if (!bottom && atBottomRef.current && !readerScrolled()) {
+    // Following, and the reader didn't move it up: the page moved under it
+    // (lines above drawn at their real height, a card's pictures loading).
+    // Stay with the newest line.
+    if (!bottom && atBottomRef.current && !readerLeft()) {
       follow(false);
       return;
     }
@@ -1489,7 +1486,7 @@ export const AgentChat = memo(function AgentChat({
     if (el.scrollTop >= el.clientHeight * LOAD_AHEAD_SCREENS) return;
     if (startIndex > 0) revealEarlier();
     else if (hasOlder) loadEarlier();
-  }, [isGliding, readerScrolled, follow, hasOlder, loadEarlier, startIndex, revealEarlier]);
+  }, [isGliding, readerLeft, follow, hasOlder, loadEarlier, startIndex, revealEarlier]);
 
   // A search hit: bring its line to the middle and flash it. A line older
   // than what's loaded loads back to it first (once); one that's gone just stops.

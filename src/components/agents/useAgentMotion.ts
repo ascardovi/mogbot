@@ -123,11 +123,16 @@ export function useRecently(value: boolean, ms: number): boolean {
 const GLIDE_MS = 500;
 
 /**
- * When, after a chat opens, it checks again that it is still on its newest
- * line: timers, not frames or observers, which WebKit holds in a window
- * that's behind others.
+ * After a chat opens it checks this often, for this long, that it is still on
+ * its newest line: timers, not frames or observers, which WebKit holds in a
+ * window that's behind others (a launch with `open -g`). A result card's
+ * pictures take their height only once loaded and measured, well after the
+ * first paint, and the observer never told a hidden window.
  */
-export const OPEN_SETTLE_MS = [100, 300, 700, 1500, 3000];
+export const OPEN_PIN_EVERY_MS = 500;
+export const OPEN_PIN_FOR_MS = 15_000;
+/** After a picture loads: once its shape is measured and drawn (a phone screen grows tall). */
+const AFTER_LOAD_MS = [50, 300];
 
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
@@ -163,6 +168,8 @@ export function useFollowBottom(
   // after the page loads (performance.now() starts at 0), and a chat opened
   // then (the Chief, on launch) stopped following as its lines settled.
   const lastInput = useRef(-Infinity);
+  /** Where the last pin put the scroll: the reader leaves the bottom only by moving above it. */
+  const pinnedTop = useRef(Infinity);
 
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const follow = useCallback(
@@ -170,6 +177,7 @@ export function useFollowBottom(
       const el = scrollRef.current;
       if (!el) return;
       const top = el.scrollHeight - el.clientHeight;
+      pinnedTop.current = top;
       if (smooth && !prefersReducedMotion() && top > el.scrollTop + 1) {
         glideUntil.current = performance.now() + GLIDE_MS;
         el.scrollTo({ top, behavior: 'smooth' });
@@ -211,6 +219,15 @@ export function useFollowBottom(
    * is not the reader leaving the bottom, and must not stop the following.
    */
   const readerScrolled = useCallback(() => performance.now() - lastInput.current < 1000, []);
+  /**
+   * Whether the reader has left the bottom: their own input just now, and the
+   * scroll moved above where the chat last pinned it. Content growing under a
+   * pinned chat leaves the scroll where it was; that is not leaving.
+   */
+  const readerLeft = useCallback(() => {
+    const el = scrollRef.current;
+    return !!el && readerScrolled() && el.scrollTop < pinnedTop.current - 1;
+  }, [scrollRef, readerScrolled]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -238,7 +255,11 @@ export function useFollowBottom(
     // follow that landed made the next second's layout shifts (lines drawn
     // at their real height) read as the reader leaving the bottom.
     const landed = () => {
-      if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) glideUntil.current = 0;
+      if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) return;
+      glideUntil.current = 0;
+      // On the bottom, however it got there (the reader scrolling back down):
+      // leaving it is moving above here.
+      pinnedTop.current = el.scrollTop;
     };
     const pinned = () => {
       if (atBottomRef.current) follow(false);
@@ -255,19 +276,37 @@ export function useFollowBottom(
     el.addEventListener('keydown', key);
     // The scrollbar, and a middle-click autoscroll.
     el.addEventListener('pointerdown', press, { passive: true });
-    // Growth the observer can miss: the Chief's chat opened part-way up, on
-    // an old result card, as its images and rows settled after first paint.
-    // An image finishing (a load event, delivered in a background window
-    // too), the window coming back, and a few timers after opening each put
-    // a chat that is still following back on its newest line. Only the
-    // reader's own scroll lets go (`readerScrolled`).
-    content.addEventListener('load', pinned, true);
+    // Growth the observer can miss: the Chief's chat opened short of its
+    // newest result card, launched behind other windows, as the card's phone
+    // screenshots loaded and grew tall. A picture finishing (a load event,
+    // delivered in a background window too, and again once its shape is
+    // drawn), the window coming back, and a pin every half second for the
+    // first seconds each put a chat that is still following back on its
+    // newest line. Only the reader's own scroll lets go (`readerLeft`).
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const later = (ms: number, then: () => void) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        then();
+      }, ms);
+      timers.add(t);
+    };
+    const loaded = () => {
+      pinned();
+      AFTER_LOAD_MS.forEach((ms) => later(ms, pinned));
+    };
+    const opened = performance.now();
+    const tick = () => {
+      pinned();
+      if (performance.now() - opened < OPEN_PIN_FOR_MS) later(OPEN_PIN_EVERY_MS, tick);
+    };
+    later(OPEN_PIN_EVERY_MS, tick);
+    content.addEventListener('load', loaded, true);
     document.addEventListener('visibilitychange', pinned);
     window.addEventListener('focus', pinned);
-    const timers = OPEN_SETTLE_MS.map((ms) => setTimeout(pinned, ms));
     return () => {
       timers.forEach(clearTimeout);
-      content.removeEventListener('load', pinned, true);
+      content.removeEventListener('load', loaded, true);
       document.removeEventListener('visibilitychange', pinned);
       window.removeEventListener('focus', pinned);
       observer.disconnect();
@@ -279,7 +318,7 @@ export function useFollowBottom(
     };
   }, [scrollRef, contentRef, atBottomRef, follow]);
 
-  return { follow, isGliding, readerScrolled };
+  return { follow, isGliding, readerScrolled, readerLeft };
 }
 
 /**
