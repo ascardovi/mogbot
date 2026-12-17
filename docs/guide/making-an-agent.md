@@ -78,10 +78,10 @@ On **Agent**, the rows are grouped:
 - **How it runs**: Claude Code, Codex or OpenCode (a choice once two are set up), the model, and
   the project it works in. Change the model or effort from **Model** in the agent's **⋯** menu; it applies from its next
   message. The message box is one bar with a **+** to attach files, your words, the microphone and Send.
-- **On its own**: its independence, what it may always do beyond its level, and the Admin switch. An admin (the Chief by default) answers its team's requests that aren't sends: local work, and web or app reads. Sending, posting, spending, pushing, deleting, logins and the browser stay yours.
+- **On its own**: its independence, and what it may always do beyond its level. No agent answers another agent's requests: every card waits for you (or for what your independence level covers).
 - **What it can use**: its apps and access, and its skills.
 
-A row with a › opens its own page in place; **‹ Edit agent** comes back. Independence, Admin,
+A row with a › opens its own page in place; **‹ Edit agent** comes back. Independence,
 apps and skills change the moment you change them. The name, line, briefing, model and project
 save when you press **Done**; **Cancel** leaves them as they were. **Delete agent** is the red row
 at the bottom.

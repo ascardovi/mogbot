@@ -89,6 +89,7 @@ pub const METHODS: &[&str] = &[
     "agents.setDefaults",
     "agents.setIndependence",
     "agents.setImportChoice",
+    // Admins were removed; an older phone still asks, and is refused in one line.
     "agents.setAdmin",
     "agents.setAgentIndependence",
     "agents.revokePermission",
@@ -773,9 +774,6 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         choice: crate::agents::import_choice::Choice,
     ) -> Result<Value, CommandError>;
-    /// `agents_set_admin`: the user's own switch, "Admin — can manage and
-    /// approve for other agents". Answers `{ agentId, admin }`.
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError>;
     /// `agents_policy_set` for one agent's level: its own, or `None` for
     /// the team's. The user choosing it, so it applies at once (a raise from
     /// chat needs a card; this isn't chat). Answers `{ agentId, level }`.
@@ -2685,16 +2683,12 @@ async fn run(
                 })?;
             Ok(b.set_import_choice(choice).await?)
         }
-        "agents.setAdmin" => {
-            let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
-            let admin = params.get("admin").and_then(Value::as_bool);
-            let Some(admin) = admin.filter(|_| !agent_id.is_empty()) else {
-                return Err(bad_params(
-                    "Admin takes an agentId and admin: true or false.",
-                ));
-            };
-            Ok(b.set_admin(agent_id, admin).await?)
-        }
+        // Admin agents were removed (17 Dec 2026). An older phone's switch
+        // says why in one line.
+        "agents.setAdmin" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Admin agents are no longer available: each agent's requests come to you.",
+        )),
         "agents.setAgentIndependence" => {
             let agent_id = params.get("agentId").and_then(Value::as_str).unwrap_or("");
             let level = match params.get("level").and_then(Value::as_str) {

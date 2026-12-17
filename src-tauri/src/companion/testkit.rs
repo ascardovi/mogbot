@@ -538,7 +538,6 @@ pub struct Stub {
     /// `agents.setAgentIndependence` calls: (agent, its own level or the team's).
     pub agent_levels: Mutex<Vec<(String, Option<crate::agents::independence::Level>)>>,
     pub import_choices: Mutex<Vec<crate::agents::import_choice::Choice>>,
-    pub admins: Mutex<Vec<(String, bool)>>,
     /// `agents.accounts.use` / `.reorder` calls: (engine, ids in order).
     pub account_orders: Mutex<Vec<(String, Vec<String>)>>,
     /// Usage changes from the phone: "mode save", "add <text>", "spend".
@@ -726,7 +725,6 @@ impl Stub {
             independence: Mutex::new(Vec::new()),
             agent_levels: Mutex::new(Vec::new()),
             import_choices: Mutex::new(Vec::new()),
-            admins: Mutex::new(Vec::new()),
             account_orders: Mutex::new(Vec::new()),
             fresh: Mutex::new(Vec::new()),
             rewinds: Mutex::new(Vec::new()),
@@ -1472,14 +1470,6 @@ impl Backend for Stub {
     ) -> Result<Value, CommandError> {
         self.import_choices.lock().unwrap().push(choice);
         Ok(json!({ "choice": choice }))
-    }
-
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError> {
-        self.admins
-            .lock()
-            .unwrap()
-            .push((agent_id.to_string(), admin));
-        Ok(json!({ "agentId": agent_id, "admin": admin }))
     }
 
     async fn set_agent_independence(
@@ -2805,7 +2795,6 @@ pub fn on_its_own_fixture() -> Value {
             your_chrome: false,
             agents_browser: true,
         },
-        admin: true,
         pinned_account: Some("Work".into()),
     });
     serde_json::to_value(v).unwrap()

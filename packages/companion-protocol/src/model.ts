@@ -227,6 +227,8 @@ export interface Agent {
    * The user's "Admin — can manage and approve for other agents" switch
    * (`agents::admin`). Absent: the default, which is on for the Chief of
    * Staff only (`isAdmin`). Older Macs never send it.
+   * @deprecated Admin agents were removed (17 Dec 2026): a current Mac never
+   * reads it, and no agent answers another's requests.
    */
   admin?: boolean;
   /**
@@ -1684,7 +1686,11 @@ export interface DecideItem {
   approval: Approval;
 }
 
-/** Whether an agent is an admin: its switch, else on for the Chief only. */
+/**
+ * Whether an agent is an admin: its switch, else on for the Chief only.
+ * @deprecated Admin agents were removed (17 Dec 2026): only the Chief of
+ * Staff manages the team now.
+ */
 export function isAdmin(agent: Pick<Agent, 'admin' | 'isMain'>): boolean {
   return agent.admin ?? agent.isMain;
 }

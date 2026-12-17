@@ -516,10 +516,6 @@ export const agentsMissions = [] satisfies Result<'agents.missions'>;
 export const agentsSetImportChoice = {
   "choice": "declined"
 } satisfies Result<'agents.setImportChoice'>;
-export const agentsSetAdmin = {
-  "admin": true,
-  "agentId": "a1"
-} satisfies Result<'agents.setAdmin'>;
 export const agentsSetAgentIndependence = {
   "agentId": "a1",
   "level": "full_send"
@@ -2720,13 +2716,6 @@ export const agentsPolicy = {
     },
     {
       "enforced": "app",
-      "key": "admin",
-      "label": "Admin",
-      "team": true,
-      "value": "No"
-    },
-    {
-      "enforced": "app",
       "key": "outward_text",
       "label": "Sent under your name",
       "team": true,
@@ -2837,17 +2826,6 @@ export const agentsOnItsOwn = {
         }
       ],
       "text": "Opens pages in your Chrome, where you’re signed in, and in the agents’ own browser"
-    },
-    {
-      "detail": "Never spending, sending, publishing, pushing or keys: those come to you",
-      "key": "admin",
-      "kind": "admin",
-      "narrow": [
-        {
-          "kind": "admin"
-        }
-      ],
-      "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
     },
     {
       "detail": "Waits when it runs out; change it in Edit agent",
@@ -2974,17 +2952,6 @@ export const agentsOnItsOwnNarrow = {
         }
       ],
       "text": "Opens pages in your Chrome, where you’re signed in, and in the agents’ own browser"
-    },
-    {
-      "detail": "Never spending, sending, publishing, pushing or keys: those come to you",
-      "key": "admin",
-      "kind": "admin",
-      "narrow": [
-        {
-          "kind": "admin"
-        }
-      ],
-      "text": "Manages the team: answers other agents’ local requests, pauses them, changes their routines"
     },
     {
       "detail": "Waits when it runs out; change it in Edit agent",

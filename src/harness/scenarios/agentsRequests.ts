@@ -317,9 +317,9 @@ const SMALL_CHATS: Record<string, ReturnType<typeof msg>[]> = {
 const REVIEW_BUTTON = '[data-bar="requests"] .agent-requests__review';
 
 /**
- * The Chief is an admin: it answered Lead Gen's local work and brought the
- * one request only the user can decide here, as `admin::bring_to_user`
- * writes it. Lead Gen's own card carries the plain line (`summary`).
+ * A batch an admin left before admins were removed (17 Dec 2026): the one
+ * request only the user can decide, as `admin::bring_to_user` wrote it, still
+ * answerable in place. Lead Gen's own card carries the plain line (`summary`).
  */
 const PUSH = {
   requestId: 'lg-push',

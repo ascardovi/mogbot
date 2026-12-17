@@ -641,14 +641,6 @@ impl Backend for DesktopBackend {
         Ok(serde_json::json!({ "choice": choice }))
     }
 
-    async fn set_admin(&self, agent_id: &str, admin: bool) -> Result<Value, CommandError> {
-        let agent = cmd::agents_set_admin(self.app.clone(), agent_id.to_string(), admin).await?;
-        Ok(serde_json::json!({
-            "agentId": agent.id,
-            "admin": crate::agents::admin::is_admin(&agent),
-        }))
-    }
-
     async fn set_agent_independence(
         &self,
         agent_id: &str,

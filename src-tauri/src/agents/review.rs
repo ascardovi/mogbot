@@ -1403,7 +1403,6 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        super::super::admin::set_admin(&mine.id, true).unwrap();
         plan_grant::grant(
             &mine.id,
             &Plan {
@@ -1440,7 +1439,6 @@ mod tests {
         };
         apply(None, &chief, &card(vec![p]), &picks).unwrap();
         let now = store::get(&mine.id).unwrap();
-        assert!(!super::super::admin::is_admin(&now), "no longer an admin");
         let saved = policy::load();
         let own = saved.agents.get(&mine.id).cloned().unwrap_or_default();
         assert_eq!(own.independence, None, "back to the team's level");

@@ -323,7 +323,6 @@ pub fn as_shown(agent_id: &str, page: &mut [store::AgentMessage]) {
 /// The Chief of Staff exists from the first time anyone looks.
 pub fn ensure_main() -> Result<store::Agent, CommandError> {
     if let Some(main) = store::list()?.into_iter().find(|a| a.is_main) {
-        admin::note_upgrade(&main);
         if let Err(e) = upgrade_chief(&main) {
             tracing::warn!("[Agents] Couldn't bring the Chief's instructions up to date: {e}");
         }
@@ -346,7 +345,6 @@ pub fn ensure_main() -> Result<store::Agent, CommandError> {
                 tracing::warn!("[Agents] Couldn't set a new install's independence: {e}");
             }
             greet(&agent.id);
-            admin::mark_noted(&agent.id);
             Ok(agent)
         }
         // Two callers raced; the other one made it.

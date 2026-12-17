@@ -35,9 +35,9 @@
 //! (task copies, `--no-chrome`, the access chain's browser) needs no second
 //! source.
 //!
-//! **Seams.** Admin is the Admin role's own switch (`admin::is_admin`, kept
-//! on the agent); a card or the desk changing it hands it to `admin::set_admin`
-//! ([`modify`]). Go hard's local auto-allow and the browser gate read each
+//! **Seams.** Who may propose for others is the Chief (`admin::is_admin`;
+//! admins were removed 17 Dec 2026, and an `admin` change is dropped in
+//! [`modify`]). Go hard's local auto-allow and the browser gate read each
 //! agent's own level ([`chosen_level`]).
 //!
 //! Full design: docs/agents.md, "What each agent can do".
@@ -310,11 +310,6 @@ pub fn narrow_for_replace(agent_id: &str) -> Result<(), CommandError> {
         }
         Ok(())
     })?;
-    // The Chief isn't replaced (an import's main agent merges into it), but
-    // never strip its role here if it ever is.
-    if store::get(agent_id).is_ok_and(|a| !a.is_main) {
-        super::admin::set_admin(agent_id, false)?;
-    }
     Ok(())
 }
 
@@ -504,8 +499,8 @@ pub fn resolve(saved: &Saved, agent: &Agent, team_level: Level) -> Effective {
     resolve_with(&saved.team, o, super::admin::is_admin(agent), team_level)
 }
 
-/// `default_admin`: whether it's an admin now (`admin::is_admin`); an
-/// override only carries a change a card or the desk is about to make.
+/// `default_admin`: whether it may propose for others now (`admin::is_admin`,
+/// the Chief); an override is never kept ([`modify`] drops it).
 pub fn resolve_with(
     team: &Team,
     o: &Overrides,
@@ -670,26 +665,21 @@ pub fn migrate_exact_text(saved: &mut Saved) -> bool {
 /// Change the saved policy under the lock. `change` returns `Err` to write
 /// nothing. The mirrors are brought in step afterwards.
 pub fn modify<T>(change: impl FnOnce(&mut Saved) -> Result<T, String>) -> Result<T, CommandError> {
-    let (out, admins) = {
+    let out = {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut saved = load_locked();
         let out = change(&mut saved).map_err(CommandError::expected)?;
-        // Who's an admin lives on the agent (`admin::ADMIN_KEY`, the Admin
-        // role's own switch); a change to it is handed over, not kept here.
-        let admins: Vec<(String, bool)> = saved
-            .agents
-            .iter_mut()
-            .filter_map(|(id, o)| o.admin.take().map(|a| (id.clone(), a)))
-            .collect();
+        // Admins were removed (17 Dec 2026): an `admin` change is dropped,
+        // never kept or applied.
+        for o in saved.agents.values_mut() {
+            o.admin = None;
+        }
         saved.version += 1;
         saved.agents.retain(|_, o| !o.is_empty());
         let json = serde_json::to_vec_pretty(&saved).map_err(super::err_other)?;
         store::write_atomic(&path()?, &json)?;
-        (out, admins)
+        out
     };
-    for (id, on) in admins {
-        super::admin::set_admin(&id, on)?;
-    }
     sync();
     Ok(out)
 }
@@ -810,7 +800,7 @@ pub fn forget(agent_id: &str) {
 
 /* ---------------------------------------------------------- read-outs */
 
-/// Whether it may propose settings for other agents and the team.
+/// Whether it may propose settings for other agents and the team: the Chief.
 pub fn is_admin(agent: &Agent) -> bool {
     super::admin::is_admin(agent)
 }
@@ -1264,7 +1254,7 @@ pub fn prompt_section(eff: &Effective, agent: &Agent) -> String {
     out.push_str("\n\nWhen the user asks to change what you or another agent can do (projects, folders, apps, browser, independence, rules), propose it with propose_settings_change: they get a card showing the change and allow it there. Never tell them to go to Settings to do it.");
     if eff.admin {
         out.push_str(
-            " As an admin you may propose changes for other agents and the team's defaults.",
+            " As the Chief of Staff you may propose changes for other agents and the team's defaults.",
         );
     } else {
         out.push_str(" You may propose changes for yourself only; for another agent, ask the Chief of Staff.");
@@ -1406,18 +1396,6 @@ pub fn describe(eff: &Effective, project: Option<&str>) -> Vec<Line> {
             team: own("independence"),
         },
         Line {
-            key: "admin",
-            label: "Admin",
-            value: if eff.admin {
-                "Yes: can propose changes for other agents"
-            } else {
-                "No"
-            }
-            .to_string(),
-            enforced: "app",
-            team: own("admin"),
-        },
-        Line {
             key: "outward_text",
             label: "Sent under your name",
             value: if eff.outward_text_needs_ok {
@@ -1545,16 +1523,6 @@ pub fn diff(before: &Effective, after: &Effective, own: Option<&str>) -> Vec<Str
             after.independence.label(),
             before.independence.label()
         ));
-    }
-    if before.admin != after.admin {
-        out.push(
-            if after.admin {
-                "Becomes an admin: can propose changes for other agents"
-            } else {
-                "Is no longer an admin"
-            }
-            .to_string(),
-        );
     }
     if before.outward_text_needs_ok != after.outward_text_needs_ok {
         out.push(
@@ -1864,7 +1832,7 @@ pub fn apply(
                 );
             }
             if change.admin.is_some() {
-                return Err("Admin is set per agent, not for the team.".into());
+                return Err("There are no admins any more. Leave `admin` out.".into());
             }
             let t = &mut saved.team;
             change_projects(&mut t.projects, change)?;

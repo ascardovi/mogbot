@@ -155,12 +155,6 @@ pub(in crate::agents) fn system_prompt_for(
         prompt.push_str("\n\n");
         prompt.push_str(&declined);
     }
-    // An admin's powers, said only in a turn that has them: fixed text, so
-    // the prompt changes only when the user flips the switch.
-    if super::admin::admin_now(agent) {
-        prompt.push_str("\n\n");
-        prompt.push_str(super::admin::PROMPT_SECTION);
-    }
     // Skills it saved, named with their files where its engine doesn't read
     // them itself (Codex, OpenCode, a turn in a project): `skills_learn`.
     if let Some(skills) = super::skills_learn::prompt_for(agent, home, layout.project.is_some()) {

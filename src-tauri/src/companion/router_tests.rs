@@ -1179,26 +1179,19 @@ async fn a_phone_sets_one_agents_level_audited() {
 }
 
 #[tokio::test]
-async fn a_phone_switches_admin_on_and_off_audited() {
+async fn an_older_phones_admin_switch_is_refused_in_one_line() {
     use crate::companion::testkit::Stub;
-    let (c, stub) = Stub::companion();
+    let (c, _stub) = Stub::companion();
     let me = caller("dev_a");
-    let set = |params: Value| dispatch(&c, &me, "agents.setAdmin", params);
-    assert!(set(json!({})).await.is_err());
-    assert!(set(json!({ "agentId": "a1" })).await.is_err());
-    assert!(set(json!({ "agentId": "a1", "admin": "yes" }))
-        .await
-        .is_err());
-    let answer = set(json!({ "agentId": "a1", "admin": true }))
-        .await
-        .unwrap();
-    assert_eq!(answer["admin"], true);
-    assert_eq!(*stub.admins.lock().unwrap(), vec![("a1".to_string(), true)]);
-    assert!(!READ_ONLY_METHODS.contains(&"agents.setAdmin"));
-    assert!(stub
-        .audited()
-        .iter()
-        .any(|(_, m, detail, ok)| m == "agents.setAdmin" && *ok && detail == "a1 admin on"));
+    assert!(METHODS.contains(&"agents.setAdmin"));
+    let r = dispatch(
+        &c,
+        &me,
+        "agents.setAdmin",
+        json!({ "agentId": "a1", "admin": true }),
+    )
+    .await;
+    assert!(format!("{:?}", r.unwrap_err()).contains("no longer available"));
 }
 
 #[tokio::test]

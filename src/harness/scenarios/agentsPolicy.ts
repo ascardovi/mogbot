@@ -178,7 +178,7 @@ export const agentsPolicyScenarios: Scenario[] = [
     id: 'settings-agents-on-its-own',
     title: 'Settings — Each agent’s independence',
     looksRightWhen:
-      'On the Independence page, under the team’s slider: the heading “Each agent’s independence”, no level box (the slider above is the team’s level); “Rules for every agent” with one LinkedIn rule and Remove; then one row per agent with its level and how much stands beyond it. The Chief’s row is open: Unleashed · its own level, an admin line with Turn off, Slack replies with Ask first.',
+      'On the Independence page, under the team’s slider: the heading “Each agent’s independence”, no level box (the slider above is the team’s level); “Rules for every agent” with one LinkedIn rule and Remove; then one row per agent with its level and how much stands beyond it. The Chief’s row is open: Unleashed · its own level, Slack replies with Ask first.',
     command: 'agents.onItsOwnTeam',
     requires: '.on-its-own__agent-body [data-testid="on-its-own"] .on-its-own__item',
     clipSelector: 'section[aria-labelledby="agents-settings-on-its-own"]',

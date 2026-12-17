@@ -743,13 +743,6 @@
   font-weight: var(--font-weight-body);
 }
 
-.settings-window__page .agent-admin-settings__heading {
-  margin: var(--spacing-xl) var(--settings-card-inset) var(--spacing-xs);
-  font-size: var(--font-size-body-md);
-  font-weight: var(--font-weight-body);
-  color: var(--text-muted);
-}
-
 /* The phone panel and Remote access keep their own layout, on a card. */
 .settings-window__page .settings-group > .settings-inline-panel {
   padding: var(--spacing-lg) var(--settings-card-inset);

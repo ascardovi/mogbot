@@ -93,8 +93,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
       'unleashed',
       'what agents can reach',
       'rules',
-      'admins',
-      'admin activity',
       'recently deleted',
     ],
   },

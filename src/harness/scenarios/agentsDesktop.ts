@@ -408,45 +408,16 @@ export const agentsDesktopScenarios: Scenario[] = [
     },
   },
   {
-    id: 'settings-agents-admins',
-    title: 'Settings — Admins, what they did, and Recently deleted',
-    looksRightWhen:
-      'Opened from ⌘K “Admins: who manages and approves for your team…”: under Admins, one row per agent with a switch; Chief of Staff on (“Manages and approves local work for the others”), the rest off with their names only (no “Not an admin” under each), and a muted line “Spending, sending, publishing, pushing, sharing and keys always come to you.” Admin activity lists two lines newest first with a time. Recently deleted shows “Kite Watch” deleted by Chief of Staff, “Restorable for 29 more days”, and a Restore button.',
-    command: 'agents.admins',
-    requires: '.agent-admin-settings .agent-admin-activity__line',
-    clipSelector: 'section[aria-labelledby="agents-settings-admins"]',
-    commands: {
-      agents_overview: overview(TEAM),
-      agents_desktop_settings: DESKTOP_SETTINGS,
-      agents_admin_activity: [
-        {
-          ts: Date.now() - 5 * 60_000,
-          admin: { id: 'chief', name: 'Chief of Staff' },
-          target: { id: 'leadgen', name: 'Lead Gen' },
-          action: 'Allowed for Lead Gen: look inside your Northwind folder',
-        },
-        {
-          ts: Date.now() - 60 * 60_000,
-          admin: { id: 'chief', name: 'Chief of Staff' },
-          target: { id: 'kite', name: 'Kite Watch' },
-          action: 'Deleted Kite Watch · in Recently deleted for 30 days',
-        },
-      ],
-      agents_recently_deleted: DELETED_TWO,
-    },
-  },
-  {
     id: 'settings-agents-deleted',
     title: 'Settings — Recently deleted: the card, its rows, Restore',
     looksRightWhen:
-      'Under Recently deleted, a card with its full 1px border and rounded corners at all four corners. Its first row sits 12px below the card’s top edge, like every other row: no text touches the top. Two rows, no hairline between them; Kite Watch and Sales Digest each with a muted line (“Deleted by Chief of Staff · Restorable for 29 more days”) and an outline Restore on the right. The label “Recently deleted” clears the card by 4px.',
-    command: 'agents.admins',
+      'Under Recently deleted, a card with its full 1px border and rounded corners at all four corners. Its first row sits 12px below the card’s top edge, like every other row: no text touches the top. Two rows, no hairline between them; Kite Watch and Sales Digest each with a muted line (“Deleted by Chief of Staff · Restorable for 29 more days”) and an outline Restore on the right. The title “Recently deleted” sits above the card.',
+    command: 'agents.recentlyDeleted',
     requires: '.agent-admin-deleted .settings-row',
     clipSelector: 'section[aria-labelledby="agents-settings-admins"]',
     commands: {
       agents_overview: overview(TEAM),
       agents_desktop_settings: DESKTOP_SETTINGS,
-      agents_admin_activity: [],
       agents_recently_deleted: DELETED_TWO,
     },
   },
@@ -455,30 +426,28 @@ export const agentsDesktopScenarios: Scenario[] = [
     title: 'Settings — Recently deleted in an 800px window',
     looksRightWhen:
       'The same card at 800px wide: full border and corners, the first row clear of the top edge, no hairlines between rows, Restore on each row’s right.',
-    command: 'agents.admins',
+    command: 'agents.recentlyDeleted',
     requires: '.agent-admin-deleted .settings-row',
     clipSelector: 'section[aria-labelledby="agents-settings-admins"]',
     viewport: { width: 800, height: 900 },
     commands: {
       agents_overview: overview(TEAM),
       agents_desktop_settings: DESKTOP_SETTINGS,
-      agents_admin_activity: [],
       agents_recently_deleted: DELETED_TWO,
     },
   },
   {
     id: 'settings-agents-deleted-1440',
-    title: 'Settings — Admins and Recently deleted at 1440px',
+    title: 'Settings — Recently deleted at 1440px',
     looksRightWhen:
-      'At 1440px: the Admins card and the Recently deleted card share one inset and edge; no hairlines between rows; the separator above the Admins note ends at the toggles’ right edge.',
-    command: 'agents.admins',
+      'At 1440px: the Recently deleted card at the settings column’s inset and edge; no hairlines between rows; Restore on each row’s right.',
+    command: 'agents.recentlyDeleted',
     requires: '.agent-admin-deleted .settings-row',
     clipSelector: 'section[aria-labelledby="agents-settings-admins"]',
     viewport: { width: 1440, height: 1000 },
     commands: {
       agents_overview: overview(TEAM),
       agents_desktop_settings: DESKTOP_SETTINGS,
-      agents_admin_activity: [],
       agents_recently_deleted: DELETED_TWO,
     },
   },

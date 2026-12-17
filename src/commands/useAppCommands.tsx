@@ -519,20 +519,11 @@ export function useAppCommands({
         },
       },
       {
-        id: 'agents.admins',
-        title: 'Admins: who manages and approves for your team…',
+        id: 'agents.recentlyDeleted',
+        title: 'Recently deleted agents…',
         icon: <SettingsIcon size={14} />,
         category: 'settings',
-        keywords: [
-          'admin',
-          'delegate',
-          'handle requests',
-          'approve for',
-          'team requests',
-          'recently deleted',
-          'restore agent',
-          'admin activity',
-        ],
+        keywords: ['recently deleted', 'restore agent', 'deleted agent', 'undelete'],
         run: () => {
           requestSettingsTabOnOpen('agents');
           requestSettingsSectionOnOpen('agent-admins');

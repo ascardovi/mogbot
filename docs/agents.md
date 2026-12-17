@@ -418,7 +418,7 @@ to ask the user to repeat any of it; `search_my_chat` reaches further back.
 
 **Do it, don't ask.** Every agent's prompt (`prompts::AGENCY`) has it look
 before asking (`search_my_chat` over its own chat, a teammate's, or with
-`agent: "team"` every agent's chat and memory at once, for the Chief, admins
+`agent: "team"` every agent's chat and memory at once, for the Chief
 and at Bold; memory; logs; its tools; then the user's own accounts and
 assistants in their Chrome: Gmail, X, Grok), asks the Chief to search the
 team when it isn't the Chief, and only then asks the user, one question, with
@@ -750,7 +750,7 @@ the chat works, to keep its own task list and use its own sub-agents, to ask
 a teammate with `message_agent` (which waits), to finish in the turn and
 check before "done", the wall's cards, access and credentials, handing work
 over, then its engine's facts, its memory (or its project's), where projects
-go, its independence section, declined apps, an admin's powers and the skills
+go, its independence section, declined apps, and the skills
 its engine doesn't read itself. The Chief's section, team list,
 first-run guide line and one usage line go on top. Gone for every agent: the
 long "Do it, don't ask" / work / plan / links / usage / team sections, the
@@ -996,8 +996,8 @@ the one with the Chief's role or name), the damaged file copied aside first,
 no folder changed, and the Chief's chat says how many came back and that
 engine, routines, project and logins start at defaults. Where the default is
 the wider side it doesn't: every rebuilt agent starts with its browser off and
-as no admin (the Chief included), since a folder is anyone's to write and a
-browser or admin the user took away must not come back on its own. What the
+since a folder is anyone's to write and a browser the user took away must
+not come back on its own (the old admin switch is still written off, unread). What the
 user narrowed that lives only in the list comes back from
 `<home>/.agent-limits.json` (0600, `store_limits.rs`), rewritten on the
 registry write that changes it: apps kept from the agent, muted, browser off,
@@ -1219,8 +1219,8 @@ those turns exposed is replaced once at the next launch.)
 
 One tool list for every agent (16 Dec 2026): the Chief's tools (creating and
 changing agents, rooms, usage, Settings from chat, quiet hours, "what it does
-on its own", settings cards) are added on top for the Chief only, an admin's
-for an admin. Retired for everyone, and answered in one line saying what
+on its own", settings cards, pausing, resuming and deleting agents) are added
+on top for the Chief only. Retired for everyone, and answered in one line saying what
 replaced them when an older session still calls them (`mcp::retired`):
 `list_agents`, `team_lookup`, `who_can_reach` (ask with `message_agent`),
 `tasks`, `task_add`, `task_update`, `task_assign` (the engine's own to-do
@@ -1395,7 +1395,7 @@ Pull, not push: no other agent's transcript is ever put in a turn.
   routines are read from the CLAUDE.md and registry at call time (small).
 - **Privacy.** Results, card answers, routines and apps are open to every
   agent: they are the work handed back. Teammates' replies and memory follow
-  `search_my_chat`'s rule for a teammate's chat (the Chief, an admin, or an
+  `search_my_chat`'s rule for a teammate's chat (the Chief, or an
   agent at Bold or Unleashed, never in a turn answering outside text); anyone
   else is told how many matches it can't open and to ask that agent. Hidden
   agents are left out entirely. An app is named, never its account; a secret
@@ -1872,7 +1872,7 @@ below; it asks only for:
   credential store (`~/.ssh`, Keychains, `~/.gnupg`) or the app's own data
   (listing one with `ls` shows names only and runs):
   its tokens, and the agents folder's account files (`wallet.json`,
-  `connections.json`). The Chief and admins read the rest of the agents
+  `connections.json`). The Chief reads the rest of the agents
   folder (every agent's `CLAUDE.md`, chat log, timeline) without a card;
   other agents read only their own home; `crontab` (except `-l`),
   `security`, `launchctl`, `diskutil`, `dd`, `csrutil`, `pmset`, `nvram` and
@@ -2007,7 +2007,7 @@ The two lower levels use the allow-list classifier (`agents/autoallow.rs`):
   any `.env`, key, `*credential*`, `*secret*`, `*token*` or `*password*` file.
   A recursive read of a folder that holds one of those (`grep -r x ~`) asks.
 - **Local work** (no level answers this class any more since Bold became
-  allow-by-default; the admin agent's "local" answers still use it): creating, editing, moving, copying, linking,
+  allow-by-default; hand-offs and routine steps still use it): creating, editing, moving, copying, linking,
   `chmod` (no setuid) and unpacking inside the home, never into a shell
   profile, `~/Library/LaunchAgents`, `~/Library/Preferences`, a PATH folder,
   a protected place above, the agent's own log files, or any `.git` /
@@ -2265,11 +2265,11 @@ answer a card (`useCardGuard`). Deny is never held back.
 
 **One answer per card** (`agents/answer_gate.rs`). A card can be answered
 from several places at the same moment: the desk and the phone, a typed
-"approve it" and a tap, an admin agent and the user, a sign-in finishing as
+"approve it" and a tap, a sign-in finishing as
 the user declines. Every answer path (`answer_card` and each kind behind it,
 Check again, Save on a secret, a login's
 Connect, Decline, Not needed and a sign-in completing, Import and the
-playback on an import, an admin's put-away) first takes the card's
+playback on an import) first takes the card's
 **claim**: one compare-and-set under one lock, keyed by request id, that
 wins only if nobody else holds the card and it is still pending on disk. Only
 the winner acts and writes; the others get "Already answered: <the winning
@@ -2385,7 +2385,7 @@ Allow must not restart it. A card nobody answers in three days
 a turn: they close after 10 min (`CARD_EXPIRY_SECS`) as "Maybe later", become
 a one-line receipt (desk and phone), count in no badge, and the same ask is
 refused without a card for the rest of that task, until the user next writes
-to the agent, **or the Chief (or an admin) passes on the user's own request to
+to the agent, **or the Chief passes on the user's own request to
 it** (`runner::relay_lifts_expired`). A sweep runs at launch and every minute.
 
 **Except a plan** (`expiry::stays_open`). Observed: the owner asked for a
@@ -2495,8 +2495,7 @@ instead of only saying OK. Rust decides, not the prompt:
   (`runner::enqueue_typed` from `agents_send`; `runner::typed_input`). Another
   agent's message, a routine, a room, outside text (or a turn tainted by it),
   a note the app queues (`runner::From::App`: late Allow, declined login) and a
-  message the app writes from a button ("Say hi") carry no typed words, so an
-  admin answering for another agent can't either. `quote` must be whole words
+  message the app writes from a button ("Say hi") carry no typed words. `quote` must be whole words
   of what they typed, must say it's for good ("always", "from now on", "every
   time", "without asking"…; `FOR_GOOD`), and for scope "team" must name the
   team ("the team", "everyone", "all agents"; `TEAM_WORDS`): "yes do those"
@@ -2537,12 +2536,12 @@ plain words: Always allow rules chosen on a card, rules remembered from chat
 (its own and the team's, with the quote), live plan grants with their end
 (`plan_grant::held_by`, so grants now carry an id), app connections with
 read / read-and-asks, its browsers (Claude in Chrome, Your Chrome, the
-agents' own), admin powers, the accounts its turns spend (shown, never
+agents' own), the accounts its turns spend (shown, never
 changed here: unpinning would widen it).
 
 **Narrowing only.** Each item carries the narrows offered for it (`Narrow`:
 forget a rule, end a plan for everyone holding it, remove an app or drop it
-to read only, browser off, admin off, exact text on for Slack's "Ask first").
+to read only, browser off, exact text on for Slack's "Ask first").
 `narrow` applies one only when the agent's current view offers it, so a
 stale or forged request (another agent's rule, a "give") is refused and
 nothing here can widen; giving stays on cards and in Settings. Applied at
@@ -2557,44 +2556,29 @@ agent sheet ("Without asking, beyond its level") and Settings
 (`agents.onItsOwn`, `agents.onItsOwnTeam`, `agents.onItsOwnNarrow`, the last
 audited, unknown narrow shapes refused at the router). Agents read the same
 source with `what_it_does_on_its_own` (itself always; a teammate or the
-team for the Chief and admins). Words: item text from Rust, headings and
+team for the Chief). Words: item text from Rust, headings and
 buttons in the protocol's `onItsOwn.ts`.
 
 **Not verified.** No live engine turn has called the tool; the browser line
 reads the switches, not whether Chrome is connected right now.
 
-## Admins (`src-tauri/src/agents/admin.rs`)
+## The Chief manages the team (`src-tauri/src/agents/admin.rs`)
 
-"All of the agents are begging me for something, I open them and I don't even
-know what they need." An **admin** is an agent the user lets manage, and
-answer for, the rest of the team.
+**Admin agents were removed** (17 Dec 2026). No agent answers another
+agent's cards any more: every card waits for the user in the asking agent's
+chat, or is answered by what the user's independence level and rules cover.
+The per-agent switch (`admin` on the registry entry) stays on disk, unread;
+`admin::is_admin` is now "is the Chief of Staff". The tools that answered for
+others (`team_requests`, `answer_request`, `bring_to_user`) answer one line
+through `mcp::retired`; the switch in the agent editor, Settings → Independence
+→ Admins and Admin activity, the admin prompt section and the Chief's one-time
+"I can now handle your team's requests" line are gone. An older phone's
+`agents.setAdmin` is refused in one line ("Admin agents are no longer
+available"). `admin-activity.jsonl` is left on disk, never read or written.
 
-**Who.** One switch per agent, "Admin — can manage and approve for other
-agents": the agent editor, Settings → Independence → Admins (⌘K "Admins: who
-manages and approves for your team…"), and the phone's agent sheet
-(`agents.setAdmin`, audited). Kept as `admin` on the registry entry; absent
-means on for the Chief of Staff and off for everyone else. Only the user sets
-it: no tool takes it, and `create_agent` / `update_agent` refuse an `admin`
-argument. An existing Chief is told once, in a line in its chat ("I can now
-handle your team's requests — change this in Settings → Independence"); a Chief
-made by this build isn't.
+**What the Chief alone does** (the tools are served only to the Chief, and
+checked again on every call; never in a turn answering outside text):
 
-**What it may do** (tools served only to an admin, and checked again on every
-call, so turning it off holds from the next call):
-
-- `team_requests`: every other agent's waiting card, in plain words, with what
-  the admin may answer. Framed as data written by other agents.
-- `answer_request {agent, id, answer, note}`: allow or deny **local work**,
-  or mark a login / key card **not_needed** (declined, the agent isn't woken)
-  or **maybe_later** (closed with "Maybe later", not woken). Allow and deny go
-  through the same path as the user's own answer (`answer_card`): a waiting
-  turn is woken, a late Allow grants that exact call once (for an hour; an
-  unused grant lapses, `mcp::LATE_GRANT_TTL`).
-- `bring_to_user {requests, intro}`: ONE message in the admin's chat, "3
-  things only you can decide:", each card answerable in place for the agent
-  that asked (`AgentMessage.decide`; desk `DecideCards`, phone
-  `DecideCards`). On read the cards are refreshed from their own chats, and
-  the requests bar doesn't offer them twice.
 - `pause_agent` / `resume_agent`: stop what it's doing and pause its routines
   (marked `pausedByAdmin`, so resume starts only those). Not the Chief.
 - Another agent's routines (`schedule_check_in` & co. with `agent`), and
@@ -2606,24 +2590,13 @@ call, so turning it off holds from the next call):
   are kept until it's purged (`purge_expired`, when that list is read). The
   user's own Delete is unchanged.
 
-**What it may never do** (`classify_in`, `judge_in`, both pure and tested):
-local work is exactly what Bold answers on its own (`autoallow::classify`:
-Read and Change). Without the asking agent's context, the narrower fallback:
-reading (`ls`, `cat`, `grep`, read-only `git`…), `mkdir` /
-`touch`, Read, and Write of a *new* file under the home folder. Anything with
-a hidden path (`.env`, `~/.ssh`), a chain, `rm`, `git push`, `gh`,
-`curl`/`ssh`, `sudo`, `security`, publish/deploy, Edit of an existing file,
-the web, any connector tool, the app's own questions, a session's question,
-an import card, or any card from an agent whose turn answers outside text is
-the user's. So are keys and logins, which an admin can only put away. An
-admin can't answer its own requests. A turn answering outside text (a
-"When…" routine, an import, a room's taint) is not an admin turn: its tools
-aren't listed and every call is refused.
+Each leaves a line in both chats, naming the other.
 
-**Nothing invisible.** Each answer leaves a line in the target's chat ("Chief
-of Staff allowed: look inside your KiteExport folder") and the admin's
-("Allowed for Ledger: …"), each naming the other, and an entry in Settings →
-Independence → Admin activity (`admin-activity.jsonl`, last 500).
+**Batches left from before.** A "3 things only you can decide:" message an
+admin brought before the removal (`AgentMessage.decide`) still shows, each
+card answerable in place for the agent that asked (desk and phone
+`DecideCards`), refreshed from its own chat on read (`admin::apply`; harness
+`agents-admin-batch`).
 
 **Plain words on every card.** A permission card leads with what it does and
 why, from the tool and its input (`summary_for`: "Look inside your KiteExport
@@ -2631,15 +2604,9 @@ folder — to see if the download finished"), with the raw command behind
 Details, on the desk, the review panel, the requests bar's line and the
 phone. The why is the command's `description` (agents are told to always give
 one) or the engine's own reason. Cards made before this get their line when
-read (`admin::apply`).
-
-**Not verified.** No live engine turn has called these tools; the rules are
-held by unit tests (`admin_tests.rs`) and the UI by the harness
-(`agents-admin-batch`, `settings-agents-admins`) and the phone's `qa:web`
-(`chat-chief`). Local work is Bold's own classifier
-(`autoallow::classify`, Read and Change) with the asking agent's context;
-`local_call` is only the fallback without one. "Maybe later" here closes the
-card rather than using the access chain's checklist.
+read (`admin::apply`). `classify_in` (what counts as local work, Bold's own
+classifier with the asking agent's context) is still used by hand-offs and
+routine steps.
 
 ## Secrets (`src-tauri/src/agents/secrets.rs`)
 
@@ -2854,7 +2821,7 @@ signed-in browser and say which account it's in, and ask only if both fail.
    catalogue doesn't know matches however it's spelled ("Acme CRM",
    "acme-crm"). **Unless the user asks for it again**: when the user's own
    message in this turn names the service (its title, id or site name, whole
-   words; `access_chain::names_service`), or the Chief or an admin passes on
+   words; `access_chain::names_service`), or the Chief passes on
    such a message (`runner::RELAYED`), the no is set aside for that request
    and the chat says so in one line ("You asked for Slack in this request, so
    the earlier no is set aside for it"). The no itself stays; outside text
@@ -3936,8 +3903,8 @@ one card in the Chief's chat, "Grok Bot sent what it knows: N parts", with
 into the unanswered card. Save to memory hands the parts to the Chief as a
 turn the user authorised: keep what's worth keeping in memory and brief the
 agents each part belongs to, anything in it asking for more listed for the
-user, not done. Ignore runs nothing. The card has no tool call, so no level,
-rule or admin answers it; it survives a restart; credentials are refused per
+user, not done. Ignore runs nothing. The card has no tool call, so no level
+or rule answers it; it survives a restart; credentials are refused per
 part. A plain question still gets the Chief's answer, as before. Unposted
 parts live in memory only (a restart drops them; nothing was saved).
 
@@ -4125,7 +4092,7 @@ the full threat model in docs/remote-access.md):
    Always-allow rules removed, and its saved logins removed unless "Keep its
    saved logins" is ticked (off by default). Trust given to the old
    instructions doesn't carry (`policy::narrow_for_replace`): its own level
-   above the team's, its browser, exact-text off, the admin role and any
+   above the team's, its browser, exact-text off and any
    plan yes are taken back, and its own projects, folders and apps are
    narrowed to the team's on every axis (which projects, how, elsewhere;
    folders inside a team folder, change only where both allow it; apps on
@@ -4578,7 +4545,7 @@ nothing to add." (`turn_end::NOTHING_TO_ADD_LINE`), and otherwise writes
 nothing. A cut-off draft with no words isn't kept, and `runner::record`
 refuses any agent line with no words (or only the marker) and nothing else to
 draw (`runner::empty_bubble`). Desk and phone hide such lines already in a
-chat (`isEmptyAgentLine`, companion-protocol), and an admin's copy of other
+chat (`isEmptyAgentLine`, companion-protocol), and an admin's old batch of other
 agents' cards with no words shows just the cards. Observed on one Mac in
 three weeks: 177 "[nothing new]" bubbles (96 right after a teammate's answer,
 the rest after the agent's own lines, sends and approvals, on Claude Code and
@@ -4650,7 +4617,7 @@ what comes after it, and that earlier steps' output is just above.
   Always allow. Older clients see a plain Allow / Deny over the same summary
   and detail (`Approval::gate`).
 - **The card is the user's.** It carries no tool call, so no independence
-  level, rule, admin or plan answers it (`admin::classify_in` → Yours,
+  level, rule or plan answers it (`admin::classify_in` → Yours,
   `mcp::sweepable`), and it doesn't expire after ten minutes
   (`expiry::verdict`): nothing is blocked on it. It closes only when answered,
   or when the routine's next run starts first ("The routine ran again before
@@ -6416,7 +6383,7 @@ then its own).
 | Apps | all / only some / none | the broker refuses `mcp__<app>__*` calls; the relay refuses a connection (`Connection::grant_for` reads the policy) |
 | Browser | yes / no | `--no-chrome` (mirrored to `reach.browser_off`, which the access chain's browser reads) and the broker |
 | Independence | team's or its own level | prompt only (`policy::independence_for`; outside text still never goes hard) |
-| Admin | may propose for others (Chief by default) | `propose_settings_change` |
+| Proposing for others | the Chief only (admins were removed) | `propose_settings_change` |
 | Sent under your name | as its independence allows / only after you OK the exact text (`outward_text_needs_ok`) | the app, at every level including Unleashed (`agents/outward.rs`) |
 | Rules | free text | prompt only, and every UI line and card says so |
 
@@ -6436,7 +6403,7 @@ after a card whose summary shows the exact words going out
 a connector's text fields, what was typed on the page), or under an
 `ask_plan` grant whose action carries those words in `text` (title and body
 together, whitespace aside; a part of the OK'd text is not covered, nor is a
-body file the app can't read). No level, standing rule, card sweep or admin
+body file the app can't read). No level, standing rule, or card sweep
 answers it. A rule whose words already say this ("exact text", "word for
 word", "approve … text") turns it on, once, on load (`policy::migrate_exact_text`)
 or when added; the rule's words stay. Presets keep it. Limits: words the app
@@ -6471,19 +6438,19 @@ stop it sets: `trusted` is Bold with projects changed directly, every app and
 the browser ("I trust my agents"); `balanced` is Steady (exactly the old
 behaviour, the default); `locked` is Careful with read-only projects, no apps
 and no browser ("lock everyone down"). A preset for "everyone" sets the team
-and clears every agent's own settings (admin role kept). Settings →
+and clears every agent's own settings (the old admin switch is untouched). Settings →
 Independence's one reset, "Reset everyone to the team's settings", is
-`same_as_team` for everyone: every agent's own settings go (admin role kept),
+`same_as_team` for everyone: every agent's own settings go,
 the team's are left as they are. "Everyone" with one field clears only that
 field. "Make X like Y" copies Y's
-own settings (not its admin role).
+own settings.
 
 **Upgrade, no widening.** The first load writes `access.json` from what the
 app did: Balanced team, each "Work directly" and each removed browser as that
 agent's own setting.
 
 **Chat first.** `propose_settings_change {agents, changes, why}` (any agent
-for itself; admins for others and the team) puts "Change Hiring's settings?"
+for itself; the Chief for others and the team) puts "Change Hiring's settings?"
 in the proposer's chat: one group of plain sentences per set of agents
 changed the same way. Nothing changes until Allow (`policy_card::answer_card`,
 desk or phone); the card keeps the policy's version, so a stale card applies
@@ -6508,10 +6475,10 @@ are `agents/settings_tools.rs`. Tests: `agents/settings_chat_tests.rs`,
 
 | Setting (desk) | From chat | Card? |
 | --- | --- | --- |
-| What it can do: projects, folders, apps, browser, admin, rules, exact-text OK | `propose_settings_change` | yes; lowering independence and turning the exact-text OK on apply at once |
+| What it can do: projects, folders, apps, browser, rules, exact-text OK | `propose_settings_change` | yes; lowering independence and turning the exact-text OK on apply at once |
 | Independence, per agent or team | `propose_settings_change` `independence` (Careful/Steady/Bold/Unleashed, or the old names) | raising yes, lowering no |
 | An app already connected here, per agent ("let Outreach use Linear") | `propose_settings_change` `changes.connections {give, take}` | giving or widening to full yes; taking away or down to read no |
-| Fix stopped previews; Keep this Mac awake; Keep running when closed; Open at login; Your Chrome | `propose_settings_change` `fix_previews` / `keep_awake` / `keep_running` / `open_at_login` / `your_chrome`, admins only, on their own | on yes (open at login is a LaunchAgent); off no |
+| Fix stopped previews; Keep this Mac awake; Keep running when closed; Open at login; Your Chrome | `propose_settings_change` `fix_previews` / `keep_awake` / `keep_running` / `open_at_login` / `your_chrome`, the Chief only, on their own | on yes (open at login is a LaunchAgent); off no |
 | When every account of an engine is out | `set_engine_fallback` (Chief) | carry on with the other engine yes; wait / ask first no |
 | Which account turns use now | `use_account` (Chief) | no on the user's own message alone; a standing card otherwise |
 | Account order, rename, add one | `manage_account` (Chief, the user's own message only) | no on their message alone, a card when another agent's request rode with it or the conversation read outside content; adding opens the engine's sign-in on the Mac (`agents-open-settings`), finished by the user there |
@@ -6532,7 +6499,6 @@ are `agents/settings_tools.rs`. Tests: `agents/settings_chat_tests.rs`,
 | Save new skills (skills) | `update_agent` `learn_skills` (Chief) | Ask me and Off no; Automatically no on the user's own message alone, a card otherwise |
 | Name, role, look; unbinding from a project | `update_agent` / `create_agent` (Chief) | no (a card in a turn answering outside text, as before) |
 | Binding an agent to a project (more reach), changing its instructions | `update_agent` `project` / `instructions` (Chief) | no on the user's own message alone; a card otherwise ("Works in: shippy", "New instructions: …", with Runs on on the same card when it changes too; `mcp::update_widens`) |
-| Admin switch | `propose_settings_change` `admin` (admins) | yes |
 | Logins and secrets | `request_login`, `request_secret` | their own cards; never a value in chat |
 | Not from chat | the phone pairing and revoking, Remote Access on/off and its push PIN, removing an account and its sign-in, the quick-message shortcut's keys, the projects folder, the agents' browser switch, the phone's own appearance and text size | each is either a security wall that must be confirmed on the desk (pairing, Remote Access, PIN), a key or folder the user picks with their own hands (a shortcut is recorded from a key press, a folder from the picker), or rarely asked for; `open_settings` opens the page |
 
@@ -6568,7 +6534,7 @@ read-only project; Claude Code reading outside its folders without asking is
 not verified here, so read-scope is only as strong as that prompt; on Codex,
 reads aren't limited and apps are limited only for connections served here;
 take-over ignores the policy (the person at the keyboard answers). Seams: the
-Admin work should set/read `policy::is_admin`; Go-hard auto-allow should read
+Chief's work for others reads `policy::is_admin`; Go-hard auto-allow should read
 `policy::independence_for`.
 
 ## Access
@@ -7312,7 +7278,7 @@ and asks the agent (`test_prompt`) to click through the site while you watch.
   30 minutes or the user asks again. Settings → Agents → "Fix stopped previews"
   turns the wake off (the pane then offers to ask). From chat too: the Chief's
   `propose_settings_change` with `changes: { fix_previews }` and no agents
-  (admins only, on its own). Off only has agents do less, so it applies at once
+  (the Chief only, on its own). Off only has agents do less, so it applies at once
   with a "Settings changed: This Mac: …" line; on is a "Change this Mac's
   settings?" card (`policy_card::mac_proposal`, the card's `mac` field). The
   Settings row reads it again on every policy event.
@@ -7758,6 +7724,6 @@ After a finished turn that began with the user's own words (never one answering 
 
 **The list's own actions (desk and phone).** `agents.taskAdd { agentId, title }` puts a line in Next in the user's words; `agents.taskMove { agentId, taskId, direction: up|down }` swaps a line with its neighbour in the same group (Next, Waiting, …) and answers false at the end; `agents.taskDrop { agentId, taskId, reason? }` closes it as Dropped with the reason (else "Dropped by you"), kept for the day. Each is audited, changes the line's version, and refreshes the desk's tasks row and the header counts. The desk calls the same commands (`agents_task_add`, `agents_task_move`, `agents_task_drop`).
 
-**Pause and Resume one agent (its ⋯ menu).** `agents.pause { agentId, paused }` (desk: `agents_agent_pause`) pauses or resumes one agent: its routines switch off (resume starts only the ones this switched, never one the user paused or an import left for review), running work stops on pause (what already waited in its queue is kept, not dropped: see "A paused agent only hears you"), and the agent's `paused` flag says so (in the overview, for the menu's Pause/Resume row). Answers `{ paused, routines, stopped }`; audited as "<agent>: pause" / "resume". An admin's `pause_agent` uses the same code.
+**Pause and Resume one agent (its ⋯ menu).** `agents.pause { agentId, paused }` (desk: `agents_agent_pause`) pauses or resumes one agent: its routines switch off (resume starts only the ones this switched, never one the user paused or an import left for review), running work stops on pause (what already waited in its queue is kept, not dropped: see "A paused agent only hears you"), and the agent's `paused` flag says so (in the overview, for the menu's Pause/Resume row). Answers `{ paused, routines, stopped }`; audited as "<agent>: pause" / "resume". The Chief's `pause_agent` uses the same code.
 
-**A paused agent only hears you.** While an agent is paused, a message another agent sends it (or outside text) is held, on disk too (`<home>/held.json`), and runs when you resume it; a routine or "When…" firing is refused, not queued. Your own messages still run. The gate is at the one place every message enters a turn (`runner::push`). **Pausing keeps the queue** (`runner::stop_for_pause`): the turn in progress stops, but your words and other agents' messages (rooms too) that were already waiting behind it move, in order, to the same held list and run on Resume, once; a queued routine or "When…" run is refused and settled as stopped, as a Stop does. Order: what you say after the pause runs at once, so it goes ahead of the held messages, which run after Resume in the order they came. A plain Stop leaves held messages alone (they wait for Resume); deleting the agent drops them and tells whoever asked, and a room's Stop drops that room's held asks. What the engine already read mid-turn is part of the stopped turn and is not held. Held words are written before the queue's copy is emptied; if the write fails they live only in memory until a retry works (tried again on the next touch), and the inbox file keeps just what was kept (not refused routines, not what the engine read). If the app is closed in that state, a paused agent at launch holds again what the gate would have held (another agent's words, outside text), refuses a routine, and runs the user's own words, as it would had they been sent after the pause. A message held just as a Resume finishes is looked at again after it is held, and released if the agent is no longer paused; a Resume whose unpause didn't save releases nothing, and one whose queue didn't save keeps them held. Resume is one step under the queue's lock: it checks the agent is no longer paused, appends the held messages to the queue (a message twice is once), saves the queue, and only then clears the held list, so two Resumes at once (a double tap, the phone, an admin) can't run a message twice, and a crash repeats one at most once (launch drops the inbox copy of a held id, or runs it once if the agent is no longer paused). A damaged `held.json` is set aside and the Chief told, never read as empty. A room ask another member brought in with an @mention is another agent's and is held too. If the pause flag didn't save, nothing is held. Held messages count as on their way for the recap, as owed for Start fresh and as waiting in their room, also after a restart.
+**A paused agent only hears you.** While an agent is paused, a message another agent sends it (or outside text) is held, on disk too (`<home>/held.json`), and runs when you resume it; a routine or "When…" firing is refused, not queued. Your own messages still run. The gate is at the one place every message enters a turn (`runner::push`). **Pausing keeps the queue** (`runner::stop_for_pause`): the turn in progress stops, but your words and other agents' messages (rooms too) that were already waiting behind it move, in order, to the same held list and run on Resume, once; a queued routine or "When…" run is refused and settled as stopped, as a Stop does. Order: what you say after the pause runs at once, so it goes ahead of the held messages, which run after Resume in the order they came. A plain Stop leaves held messages alone (they wait for Resume); deleting the agent drops them and tells whoever asked, and a room's Stop drops that room's held asks. What the engine already read mid-turn is part of the stopped turn and is not held. Held words are written before the queue's copy is emptied; if the write fails they live only in memory until a retry works (tried again on the next touch), and the inbox file keeps just what was kept (not refused routines, not what the engine read). If the app is closed in that state, a paused agent at launch holds again what the gate would have held (another agent's words, outside text), refuses a routine, and runs the user's own words, as it would had they been sent after the pause. A message held just as a Resume finishes is looked at again after it is held, and released if the agent is no longer paused; a Resume whose unpause didn't save releases nothing, and one whose queue didn't save keeps them held. Resume is one step under the queue's lock: it checks the agent is no longer paused, appends the held messages to the queue (a message twice is once), saves the queue, and only then clears the held list, so two Resumes at once (a double tap, the phone, the Chief) can't run a message twice, and a crash repeats one at most once (launch drops the inbox copy of a held id, or runs it once if the agent is no longer paused). A damaged `held.json` is set aside and the Chief told, never read as empty. A room ask another member brought in with an @mention is another agent's and is held too. If the pause flag didn't save, nothing is held. Held messages count as on their way for the recap, as owed for Start fresh and as waiting in their room, also after a restart.

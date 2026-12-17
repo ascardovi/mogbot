@@ -688,6 +688,8 @@ export interface Methods {
    * `agents_set_admin`: the user's own "Admin — can manage and approve for
    * other agents" switch, per agent. No agent can set it. Audited. Newer
    * Macs only.
+   * @deprecated Admin agents were removed (17 Dec 2026): a current Mac
+   * refuses it in one line ("no longer available").
    */
   'agents.setAdmin': {
     params: { agentId: string; admin: boolean };

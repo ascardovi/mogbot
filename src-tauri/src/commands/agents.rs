@@ -3037,45 +3037,7 @@ pub async fn agents_terminal_model(agent_id: String) -> Result<Option<String>, C
     blocking(move || Ok(agents::defaults::terminal_model(&agent_id))).await
 }
 
-/// The user's own switch (the agent editor, the phone): "Admin — can manage
-/// and approve for other agents". No agent tool reaches it. Takes effect from
-/// the agent's next call; its chat gets a line saying so.
-#[tauri::command]
-#[tracing::instrument(skip(app))]
-pub async fn agents_set_admin(
-    app: AppHandle,
-    agent_id: String,
-    admin: bool,
-) -> Result<store::Agent, CommandError> {
-    let agent = blocking(move || {
-        let agent = agents::admin::set_admin(&agent_id, admin)?;
-        let line = if admin {
-            "You made this agent an admin: it can manage the other agents and answer their local requests"
-        } else {
-            "Admin turned off: it no longer manages or answers for other agents"
-        };
-        store::append_message(&runner::new_message(
-            &agent.id,
-            store::MessageKind::Note,
-            line,
-        )).or_log("the admin switch's chat line");
-        Ok(agent)
-    })
-    .await?;
-    emit_registry(&app);
-    Ok(agent)
-}
-
-/// Settings → Independence → Admin activity: what admins did, newest first.
-#[tauri::command]
-#[tracing::instrument]
-pub async fn agents_admin_activity(
-    limit: Option<usize>,
-) -> Result<Vec<agents::admin::Activity>, CommandError> {
-    blocking(move || Ok(agents::admin::activity(limit.unwrap_or(100).min(500)))).await
-}
-
-/// Settings → Independence → Recently deleted: agents an admin deleted, restorable
+/// Settings → Independence → Recently deleted: agents the Chief deleted, restorable
 /// for 30 days. Ones past that are purged here.
 #[tauri::command]
 #[tracing::instrument]

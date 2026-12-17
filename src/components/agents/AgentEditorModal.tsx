@@ -80,8 +80,6 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { getAgentsSnapshot, useAgentsSelector } from '../../lib/agentsStore';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { AccentScope } from '../../contexts/AccentScopeContext';
-import { AdminRow } from './AgentAdmin';
-import { ADMIN_DETAIL } from '../../lib/agentAdmin';
 import { AgentSkills } from './AgentSkills';
 import {
   findTemplate,
@@ -660,7 +658,7 @@ export function AgentEditorModal({
       )}
 
       {live && (
-        <Group id="agent-own" title="On its own" footnote={ADMIN_DETAIL}>
+        <Group id="agent-own" title="On its own">
           <NavRow label="Independence" value={levelValue} onOpen={() => setPage('independence')} />
           <NavRow
             label="Beyond its level"
@@ -669,7 +667,6 @@ export function AgentEditorModal({
             }
             onOpen={() => setPage('beyond')}
           />
-          <AdminRow agent={live} />
         </Group>
       )}
 
@@ -677,7 +674,7 @@ export function AgentEditorModal({
         <Group
           id="agent-use"
           title="What it can use"
-          footnote="Independence, admin, apps and skills change at once. Everything else saves on Done."
+          footnote="Independence, apps and skills change at once. Everything else saves on Done."
         >
           <NavRow
             label="Apps and access"

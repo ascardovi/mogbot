@@ -207,7 +207,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search_my_chat",
-        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, admins, and at Bold or Unleashed).",
+        description: "Search your own chat with the user (and your messages with other agents), whole messages, newest first: what you reported, an error you hit, what the user decided. Use it before asking the user anything they or you may already have said. With `agent`, a teammate's chat instead, or `\"team\"` for every agent's chat and memory at once (the Chief, and at Bold or Unleashed).",
         main_only: false,
         schema: || json!({
             "type": "object",
@@ -313,7 +313,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_agent",
-        description: "Admin: delete another agent. It leaves the team at once and waits in Recently deleted for 30 days with its memory and conversation, where the user can restore it.",
+        description: "Chief of Staff only: delete another agent. It leaves the team at once and waits in Recently deleted for 30 days with its memory and conversation, where the user can restore it.",
         main_only: true,
         schema: || json!({
             "type": "object",
@@ -586,9 +586,9 @@ pub(super) fn tool_names(caller: &store::Agent) -> Vec<String> {
         .collect()
 }
 
-/// Whether `caller` is served `tool`. Admin tools (reading another agent,
-/// deleting one) follow the user's Admin switch, and are off in a turn
-/// answering outside text (`admin::admin_now`); the rest are the Chief's.
+/// Whether `caller` is served `tool`. Deleting an agent is the Chief's, off
+/// in a turn answering outside text (`admin::admin_now`); the rest are the
+/// Chief's too.
 fn serves(tool: &Tool, caller: &store::Agent) -> bool {
     match tool.name {
         "delete_agent" => super::admin::admin_now(caller),
@@ -620,6 +620,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
         "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
         "forecast_usage" | "add_spare_work" | "finish_spare_work" | "set_usage_mode" | "run_routine_now" => Some("Usage modes, forecasts and the list of ideas for leftover usage were removed: agents just run, and switch accounts when one runs out. usage_overview still shows each account's limits. Tell the user in one line."),
         "ask_user_to_step_in" => Some("Step in was removed: ask the user to sign in in their own browser, then try again."),
+        "team_requests" | "answer_request" | "bring_to_user" => Some("Admin agents were removed: no agent answers another agent's requests any more. Each card waits for the user in the asking agent's chat; tell the user in one line if it matters."),
         "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
         _ => None,
@@ -743,7 +744,7 @@ pub async fn handle_rpc(
             if let Some(tool) = super::settings_tools::find(name) {
                 return ok(super::settings_tools::call(app, &caller, turn, tool, &args).await);
             }
-            // Admin only, checked again on every call (`admin::call`).
+            // The Chief only, checked again on every call (`admin::call`).
             if let Some(tool) = super::admin::find(name) {
                 return ok(super::admin::call(app, &caller, tool, &args).await);
             }
@@ -752,7 +753,8 @@ pub async fn handle_rpc(
             };
             if (name == "delete_agent" || name == "read_agent") && !serves(tool, &caller) {
                 return ok(error(
-                    super::admin::refusal(&caller).unwrap_or("Only an admin can do that."),
+                    super::admin::refusal(&caller)
+                        .unwrap_or("Only the Chief of Staff can do that."),
                 ));
             }
             if tool.main_only && !caller.is_main && name != "read_agent" && name != "delete_agent" {
@@ -760,7 +762,7 @@ pub async fn handle_rpc(
                     "Only the Chief of Staff can do that. Ask it with message_agent.",
                 ));
             }
-            // Only the user makes an agent an admin.
+            // There are no admins any more: the old switch is never set.
             if (name == "create_agent" || name == "update_agent")
                 && super::admin::tries_to_grant(&args)
             {
@@ -1195,17 +1197,16 @@ async fn check_ins(
     name: &str,
     args: &Value,
 ) -> Value {
-    let target =
-        match arg(args, "agent") {
-            None => caller.clone(),
-            Some(t) => match store::find(t) {
-                Ok(Some(a)) if a.id == caller.id || super::admin::admin_now(caller) => a,
-                Ok(Some(_)) => return error(
-                    "You can only change your own routines. Ask an admin, like the Chief of Staff.",
-                ),
-                _ => return error(format!("There's no agent called {t}.")),
-            },
-        };
+    let target = match arg(args, "agent") {
+        None => caller.clone(),
+        Some(t) => match store::find(t) {
+            Ok(Some(a)) if a.id == caller.id || super::admin::admin_now(caller) => a,
+            Ok(Some(_)) => {
+                return error("You can only change your own routines. Ask the Chief of Staff.")
+            }
+            _ => return error(format!("There's no agent called {t}.")),
+        },
+    };
     let whose = |summary: String| {
         if target.id == caller.id {
             summary
@@ -1362,7 +1363,7 @@ fn watch_source(args: &Value) -> Result<super::watch::Source, crate::errors::Com
 
 /// `read_agent`: what an agent knows and waits on, without starting a turn.
 /// Whether `caller` may search `whose` chat: its own always; a teammate's
-/// for the Chief, an admin, or one at Go hard (its own level, or the team's),
+/// for the Chief, or one at Go hard (its own level, or the team's),
 /// never in a turn answering outside text.
 fn may_search_chat_of(caller: &store::Agent, whose: &store::Agent, outside: bool) -> bool {
     whose.id == caller.id || may_search_team(caller, outside)
@@ -1370,10 +1371,7 @@ fn may_search_chat_of(caller: &store::Agent, whose: &store::Agent, outside: bool
 
 /// Whether `caller` may search teammates' chats (and memories) at all.
 pub(super) fn may_search_team(caller: &store::Agent, outside: bool) -> bool {
-    !outside
-        && (caller.is_main
-            || super::admin::admin_now(caller)
-            || super::policy::chosen_level(caller).goes_hard())
+    !outside && (caller.is_main || super::policy::chosen_level(caller).goes_hard())
 }
 
 /// `agent: "team"`: every agent's chat and memory at once, for whoever may
@@ -1461,7 +1459,7 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
     };
     if arg(args, "agent").is_some_and(is_team_scope) {
         if !may_search_team(caller, runner::from_outside(&caller.id)) {
-            return error("Only the Chief, an admin, or any agent at Bold or Unleashed can search the team's chats. Ask the Chief of Staff to search the team with message_agent.");
+            return error("Only the Chief or any agent at Bold or Unleashed can search the team's chats. Ask the Chief of Staff to search the team with message_agent.");
         }
         let limit = args
             .get("limit")
@@ -1481,7 +1479,7 @@ fn search_my_chat(caller: &store::Agent, args: &Value) -> Value {
         },
     };
     if !may_search_chat_of(caller, &whose, runner::from_outside(&caller.id)) {
-        return error("Only the Chief, an admin, or any agent at Bold or Unleashed can search a teammate's chat. Ask them with message_agent.");
+        return error("Only the Chief or any agent at Bold or Unleashed can search a teammate's chat. Ask them with message_agent.");
     }
     let limit = args
         .get("limit")
@@ -2929,7 +2927,7 @@ pub(super) fn look_args(
     Ok(out)
 }
 
-/// An admin's delete is a soft one: the agent leaves the team and waits in
+/// The Chief's delete is a soft one: the agent leaves the team and waits in
 /// Recently deleted for 30 days, restorable by the user (`admin::soft_delete`).
 async fn delete_agent(app: &AppHandle, caller: &store::Agent, args: &Value) -> Value {
     let Some(target) = arg(args, "agent") else {
@@ -4605,6 +4603,16 @@ mod tests {
     /// Step in was removed: an older session calling its tool is told to
     /// have the user sign in in their own browser, and it's never offered.
     #[test]
+    fn the_retired_admin_tools_say_cards_go_to_the_user() {
+        for name in ["team_requests", "answer_request", "bring_to_user"] {
+            let line = retired(name).unwrap();
+            assert!(line.contains("no agent answers another"), "{line}");
+            assert!(!TOOLS.iter().any(|t| t.name == name));
+            assert!(super::super::admin::find(name).is_none());
+        }
+    }
+
+    #[test]
     fn the_retired_step_in_tool_says_what_to_do_instead() {
         let line = retired("ask_user_to_step_in").unwrap();
         assert!(line.contains("their own browser"), "{line}");
@@ -4940,7 +4948,7 @@ mod tests {
 
     /// The Car agent asked the owner about a truck the team already knew
     /// about. `search_my_chat` with `agent: "team"` reads every agent's chat
-    /// and memory in one call, for the Chief (and admins, and at Go hard);
+    /// and memory in one call, for the Chief (and at Go hard);
     /// anyone else is told to ask the Chief.
     #[test]
     fn the_chief_searches_every_chat_and_memory_at_once() {
@@ -4990,7 +4998,7 @@ mod tests {
             &json!({ "query": "zeppelin", "agent": "team" }),
         ));
         assert!(none.contains("before asking them"), "{none}");
-        // Not the Chief, not an admin, not at Go hard: ask the Chief.
+        // Not the Chief, not at Go hard: ask the Chief.
         let refused = search_my_chat(&car, &json!({ "query": "f150", "agent": "team" }));
         assert_eq!(refused["isError"], true);
         assert!(said(refused).contains("Ask the Chief of Staff to search the team"));

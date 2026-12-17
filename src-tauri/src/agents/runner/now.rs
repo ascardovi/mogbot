@@ -74,12 +74,12 @@ pub fn users_message_alone(agent_id: &str) -> bool {
         .is_some_and(|r| r.running && r.user_asked && !r.outside && !r.noted && !r.agent_in)
 }
 
-/// The Chief (or an admin) passing on the user's own request, "try again":
+/// The Chief passing on the user's own request, "try again":
 /// as good as the user writing to `target` themselves, so a card that
 /// expired there may be raised again (`expiry::new_task`). Returns whether
 /// it was lifted.
 pub fn relay_lifts_expired(caller: &store::Agent, target_id: &str) -> bool {
-    let relays = (caller.is_main || super::admin::is_admin(caller)) && answering_user(&caller.id);
+    let relays = caller.is_main && answering_user(&caller.id);
     if relays {
         super::expiry::new_task(target_id);
         // What the user said goes with it: "post it to Slack" said to the
@@ -95,7 +95,7 @@ pub fn relay_lifts_expired(caller: &store::Agent, target_id: &str) -> bool {
     relays
 }
 
-/// The user's words the Chief (or an admin) passed on to an agent with its
+/// The user's words the Chief passed on to an agent with its
 /// request, taken by that agent's next turn that answers an agent.
 pub(super) static RELAYED: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(Default::default);

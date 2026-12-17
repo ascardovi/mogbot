@@ -1635,11 +1635,10 @@ mod tests {
             super::super::admin::ADMIN_KEY.into(),
             serde_json::Value::Bool(true),
         );
-        assert!(super::super::admin::is_admin(&theirs));
         let ours = adopt(theirs.clone(), true);
+        assert!(!ours.extra.contains_key(super::super::admin::ADMIN_KEY));
         assert!(!super::super::admin::is_admin(&ours));
-        // Their Chief is an admin by default; here it is an ordinary agent.
-        theirs.extra.remove(super::super::admin::ADMIN_KEY);
+        // Their Chief arrives as an ordinary agent here.
         theirs.is_main = true;
         assert!(!super::super::admin::is_admin(&adopt(theirs, true)));
         store::set_root_for_tests(None);

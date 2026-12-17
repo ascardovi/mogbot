@@ -4445,20 +4445,13 @@ export function createMockServer(opts: MockOptions = {}) {
       emit({ type: 'agents.registry', overview: overview() });
       return { agentId: a.id, level: a.independence ?? null };
     },
-    // The user's own Admin switch (`agents_set_admin`): kept on the agent.
-    'agents.setAdmin': (p) => {
-      const a = agents.find((x) => x.id === p.agentId);
-      if (!a || typeof p.admin !== 'boolean') {
-        return fail({
-          type: 'Protocol',
-          code: 'bad_params',
-          message: 'Admin takes an agentId and admin: true or false.',
-        });
-      }
-      a.admin = p.admin;
-      emit({ type: 'agents.registry', overview: overview() });
-      return { agentId: a.id, admin: p.admin };
-    },
+    // Admin agents were removed: an older phone's switch is refused (as the Mac).
+    'agents.setAdmin': () =>
+      fail({
+        type: 'Protocol',
+        code: 'refused',
+        message: "Admin agents are no longer available: each agent's requests come to you.",
+      }),
     // "Setting up your team" (null without --team-setup, as a Mac with none answers).
     'agents.teamSetup': (p) => {
       if (teamSetup && p.any) teamSetup.dismissed = false;
@@ -6021,8 +6014,8 @@ function seedMessages(a: Agent, now: number): AgentMessage[] {
     }
     add({ ts: now - 6 * 60_000, kind: 'user', text: 'Where are we on the launch?' });
     add({ ts: now - 4 * 60_000, kind: 'agent', text: RICH });
-    // The Chief is an admin: it answered the team's local work and brought
-    // the rest here, as `admin::bring_to_user` writes it.
+    // A batch an admin left before admins were removed, as
+    // `admin::bring_to_user` wrote it: still answerable here.
     add({
       ts: now - 3.5 * 60_000,
       kind: 'agent',

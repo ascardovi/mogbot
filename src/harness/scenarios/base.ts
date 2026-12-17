@@ -527,8 +527,6 @@ export const baseCommands: CommandMap = {
   agents_set_independence: (args: Record<string, unknown>) => args.level,
   agents_set_import_choice: (args: Record<string, unknown>) => args.choice,
   // Admins (`agents::admin`): nothing done yet, nobody deleted.
-  agents_set_admin: (args: Record<string, unknown>) => ({ id: args.agentId, admin: args.admin }),
-  agents_admin_activity: [],
   agents_recently_deleted: [],
   agents_restore: null,
   agents_focus: null,

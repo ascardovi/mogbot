@@ -1040,7 +1040,6 @@ fn a_rebuild_never_gives_back_room_the_user_took_away() {
             ..new(crate::agents::prompts::CHIEF_NAME)
         })
         .unwrap();
-        crate::agents::admin::set_admin(&chief.id, false).unwrap();
         let finance = create(new("Finance")).unwrap();
         update(&finance.id, |a| a.reach.browser_off = true).unwrap();
         let path = registry_path().unwrap();
@@ -1050,23 +1049,13 @@ fn a_rebuild_never_gives_back_room_the_user_took_away() {
         let back = list().unwrap();
         let rebuilt_chief = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(rebuilt_chief.is_main);
-        assert!(
-            !crate::agents::admin::is_admin(rebuilt_chief),
-            "the Chief's admin came back on"
-        );
         let rebuilt_finance = back.iter().find(|a| a.id == finance.id).unwrap();
         assert!(
             rebuilt_finance.reach.browser_off,
             "Finance's browser came back"
         );
-        assert!(back.iter().all(|a| !crate::agents::admin::is_admin(a)));
         let lines = crate::agents::survive::take_pending();
-        assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("browser") && l.contains("admin")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.contains("browser")), "{lines:?}");
     });
 }
 
@@ -1112,7 +1101,6 @@ fn a_rebuild_restores_what_the_user_narrowed() {
         assert!(o.reach.browser_off);
         let c = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(!c.muted);
-        assert!(!crate::agents::admin::is_admin(c));
         let _ = crate::agents::survive::take_pending();
     });
 }
@@ -1145,8 +1133,10 @@ fn a_limits_file_never_widens_a_rebuild() {
         let back = list().unwrap();
         let c = back.iter().find(|a| a.id == chief.id).unwrap();
         assert!(c.reach.browser_off);
-        assert!(!crate::agents::admin::is_admin(c));
-        assert!(back.iter().all(|a| !crate::agents::admin::is_admin(a)));
+        // Only the Chief manages the team: a limits file can't make another.
+        assert!(back
+            .iter()
+            .all(|a| crate::agents::admin::is_admin(a) == a.is_main));
         let f = back.iter().find(|a| a.id == other.id).unwrap();
         assert!(f.reach.blocked_apps.is_empty() && !f.muted && f.reach.browser_off);
         let _ = crate::agents::survive::take_pending();

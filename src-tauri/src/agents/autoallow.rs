@@ -128,7 +128,7 @@ pub struct Ctx {
     /// Packages the user already allowed for this project on a card
     /// (`installs::remembered`), as `npm:zod`.
     pub packages: Vec<String>,
-    /// An admin (`admin`): the Chief and the agents the user made admins.
+    /// The Chief (`admin::is_admin`; admins were removed 17 Dec 2026).
     /// At "Go hard" and "Full send" every agent reads the team's homes
     /// without a card (`go_hard::team_file`), so this no longer decides that.
     pub team_reader: bool,

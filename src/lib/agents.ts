@@ -223,7 +223,7 @@ export interface Agent {
   /** One of AGENT_COLORS; typed loosely because the registry is a file. */
   color: string;
   isMain: boolean;
-  /** "Admin — can manage and approve for other agents". Absent: on for the Chief only (`isAdmin`). */
+  /** @deprecated The old admin switch: admins were removed (17 Dec 2026); a current Mac never reads it. */
   admin?: boolean;
   /** Its own independence level (`agents/policy.rs`). Absent: the team's (the overview's `independence`). */
   independence?: AgentIndependence;

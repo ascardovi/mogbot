@@ -532,15 +532,6 @@ async fn generate() -> String {
         call("agents.setImportChoice", json!({ "choice": "declined" })).await,
     );
     out += &entry(
-        "agentsSetAdmin",
-        "Result<'agents.setAdmin'>",
-        call(
-            "agents.setAdmin",
-            json!({ "agentId": AGENT, "admin": true }),
-        )
-        .await,
-    );
-    out += &entry(
         "agentsSetAgentIndependence",
         "Result<'agents.setAgentIndependence'>",
         call(
