@@ -376,6 +376,11 @@ export interface Methods {
    * Screen Recording and Accessibility.
    */
   'agents.signinFallback': { params: { sessionId: string }; result: SigninBegun };
+  /**
+   * @deprecated Step in was removed: a Mac refuses it in one line ("Step in is
+   * no longer available…"). Kept so an older phone's call is still typed.
+   */
+  'agents.stepInBegin': { params: { agentId: string; requestId: string }; result: SigninBegun };
   'agents.loginCancel': { params: { agentId: string; requestId: string }; result: null };
   'agents.loginDecline': {
     params: { agentId: string; requestId: string; note?: string };

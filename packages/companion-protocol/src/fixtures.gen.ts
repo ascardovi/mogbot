@@ -4826,6 +4826,7 @@ export const frames = [
       "agents.signinDone",
       "agents.signinStop",
       "agents.signinFallback",
+      "agents.stepInBegin",
       "agents.focus",
       "agents.markUnread",
       "agents.startFresh",

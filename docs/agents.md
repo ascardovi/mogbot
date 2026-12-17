@@ -3299,7 +3299,10 @@ raises one, `ask_user_to_step_in` and `agents.stepInBegin` are gone, and the
 phone's sign-in screen with them. A card stored before that keeps its
 `step_in` field only so it still loads; the sweep closes it at once and both
 apps draw it as one muted line, "This sign-in used the old browser; ask
-again".
+again". An older session that still calls `ask_user_to_step_in` is
+answered by `mcp::retired` ("ask the user to sign in in their own browser,
+then try again"), and an older phone's `agents.stepInBegin` is refused in one
+line.
 
 **Signing in from the phone** (`agents/phone_signin.rs`, `Via::AgentsBrowser`). *The phone app no longer has this screen (removed with Step in); the Mac side below stays until the agents' browser is removed too.*
 

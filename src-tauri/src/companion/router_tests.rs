@@ -1003,6 +1003,22 @@ async fn an_older_phone_reads_the_removed_end_of_day_check_in_as_off() {
 }
 
 #[tokio::test]
+async fn an_older_phones_step_in_is_refused_in_one_line() {
+    use crate::companion::testkit::Stub;
+    let (c, _stub) = Stub::companion();
+    let me = caller("dev_a");
+    assert!(METHODS.contains(&"agents.stepInBegin"));
+    let r = dispatch(
+        &c,
+        &me,
+        "agents.stepInBegin",
+        json!({ "agentId": "a", "requestId": "r" }),
+    )
+    .await;
+    assert!(format!("{:?}", r.unwrap_err()).contains("no longer available"));
+}
+
+#[tokio::test]
 async fn a_phone_reads_an_agents_open_asks() {
     use crate::companion::testkit::Stub;
     let (c, _stub) = Stub::companion();

@@ -619,6 +619,7 @@ pub(super) fn retired(name: &str) -> Option<&'static str> {
         }
         "mission" => Some("Missions were removed: there is no mission to start or change. Do the work directly, or ask a teammate with message_agent; tell the user in one line."),
         "forecast_usage" | "add_spare_work" | "finish_spare_work" | "set_usage_mode" | "run_routine_now" => Some("Usage modes, forecasts and the list of ideas for leftover usage were removed: agents just run, and switch accounts when one runs out. usage_overview still shows each account's limits. Tell the user in one line."),
+        "ask_user_to_step_in" => Some("Step in was removed: ask the user to sign in in their own browser, then try again."),
         "share_recipe" => Some("Recipes were removed: sharing an agent as a file is no longer available. Tell the user in one line."),
         "project_open" | "session_message" | "session_start" | "session_wait" | "session_read" | "session_key" | "session_close" | "session_progress" => Some("This tool was retired. Work on a project yourself in its folder (project_list says where each is), with your own sub-agents for parallel pieces."),
         _ => None,
@@ -4600,6 +4601,15 @@ async fn approve(app: &AppHandle, caller: &store::Agent, turn: Option<u64>, args
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Step in was removed: an older session calling its tool is told to
+    /// have the user sign in in their own browser, and it's never offered.
+    #[test]
+    fn the_retired_step_in_tool_says_what_to_do_instead() {
+        let line = retired("ask_user_to_step_in").unwrap();
+        assert!(line.contains("their own browser"), "{line}");
+        assert!(!TOOLS.iter().any(|t| t.name == "ask_user_to_step_in"));
+    }
 
     /// "Describe the agent you want" in chat: the Chief drafts, asks, then
     /// makes it with its routines in one call (`agents/draft.rs`).

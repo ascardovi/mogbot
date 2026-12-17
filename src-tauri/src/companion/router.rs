@@ -67,6 +67,8 @@ pub const METHODS: &[&str] = &[
     "agents.signinDone",
     "agents.signinStop",
     "agents.signinFallback",
+    // Step in was removed; an older phone still asks, and is refused in one line.
+    "agents.stepInBegin",
     "agents.focus",
     "agents.markUnread",
     "agents.startFresh",
@@ -2838,6 +2840,12 @@ async fn run(
         "agents.setEndOfDay" => Err(WireError::protocol(
             ProtocolCode::Refused,
             "The end-of-day check-in is no longer available.",
+        )),
+        // Step in was removed. An older phone's "Step in" button says why
+        // in one line.
+        "agents.stepInBegin" => Err(WireError::protocol(
+            ProtocolCode::Refused,
+            "Step in is no longer available: sign in in your own browser, then ask the agent again.",
         )),
         // Missions were removed (17 Dec 2026). Older phones still ask: the
         // list is empty, and a call on one says why in one line.

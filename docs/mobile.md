@@ -786,7 +786,9 @@ request, the diff and the photo viewer push over them. At
 - **Retired Step-in cards** (`approval.stepIn`): Step in went with the agents' own
   browser. An old stored card arrives closed and is drawn as one muted line,
   "This sign-in used the old browser; ask again" (`STEP_IN_RETIRED_LINE`),
-  with nothing to answer.
+  with nothing to answer. An older phone's `agents.stepInBegin` is refused in one
+  line ("Step in is no longer available: sign in in your own browser, then ask
+  the agent again").
 - **Secret cards** (`SecretCard`): masked fields straight to the Mac's
   Keychain via `agents.saveSecret`. Only over HTTPS on Tailscale, and only on
   a socket where the Mac proved the pinned identity (refused on the
