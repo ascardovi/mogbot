@@ -66,8 +66,9 @@ ending it Done or Dropped, with a reason.
 
 Your Chief of Staff knows what each agent is for and what each has open. It hands work to the agent
 that owns that job, tells you when another agent already has the same thing, and gives less to an
-agent that is overloaded. An ask that sits for a few hours gets a reminder, at most once a day and twice in all, then the
-Chief tells you.
+agent that is overloaded. An ask that sits for a few hours gets a reminder, at most once a day and twice in all. If it
+still isn't done it is marked Stuck, and the Chief's chat says so in one line listing what is stuck and who has it. The
+Chief's own list isn't chased this way: those asks are in its chat with you already.
 
 Reminders don't go out in quiet hours, in "Save my limits", while you are driving an agent yourself
 (Take over) or while it is busy.

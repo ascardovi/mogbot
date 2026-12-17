@@ -7838,8 +7838,14 @@ was overloaded.
 - **Chasing.** The scheduler tick (every 5 minutes at most) nudges an ask still open after 3 hours
   (8 for the user's own asks on a list), as a request from whoever asked, twice at most and a line at most once a day. Never while
   the agent is busy, has a message queued, is being driven (Take over), in quiet hours or in "Save my
-  limits". After the second nudge goes unanswered for another wait, it is marked stuck and the Chief's
-  chat says so in one line (nothing goes silent).
+  limits". One nudge per agent per tick, naming the oldest due line and up to two more from the same
+  asker; only lines a nudge names count as chased (`tasks::pick_chase`). A line nobody can nudge (the
+  Chief's own asks: it would be nudging itself) is passed over, never in the way of the rest: it used
+  to stop the whole list, so none of the Chief's 83 open lines on this Mac was ever chased, nor any
+  teammate's ask behind them. After the second nudge goes unanswered for another wait, a line is
+  marked stuck, once, and the Chief's chat gets one line per tick for everything that went stuck
+  across the team, each with who has it, the first five by name (`tasks::stuck_line`; nothing goes
+  silent). The Chief's own asks are never chased or marked stuck: they are in its chat already.
 - **Desk.** What's in flight has an "Team tasks" section: each agent with something open, an
   Busy or "N stuck" pill, its first asks and how old (`agents_task_board`). Harness:
   `agents-inflight-asks`.

@@ -1224,10 +1224,96 @@ pub fn nudge_text(t: &Task, now: i64) -> String {
     )
 }
 
+/// At most this many lines in one nudge, all from the same asker.
+pub const NUDGE_LINES: usize = 3;
+/// At most this many stuck lines named in the Chief's chat at once; the rest
+/// are counted.
+pub const STUCK_NAMED: usize = 5;
+
+/// Who a line's nudge comes from: whoever asked it, else the Chief for the
+/// user's own asks. `None` when that is the agent itself (the Chief's own
+/// list has no one to nudge it). Pure.
+pub fn nudge_sender(t: &Task, agent_id: &str, chief: Option<&AgentRef>) -> Option<AgentRef> {
+    t.from
+        .clone()
+        .or_else(|| chief.cloned())
+        .filter(|s| s.id != agent_id)
+}
+
+/// What one nudge carries, now: the oldest due line that can be nudged at
+/// all, and up to [`NUDGE_LINES`] due lines from the same asker. A due line
+/// nobody can nudge is passed over, never in the way of the rest (it used to
+/// stop the whole list: the Chief's own asks, oldest first, meant none of its
+/// lines was ever chased). Only the lines named are counted as chased. Pure.
+pub fn pick_chase(
+    open: &[Task],
+    agent_id: &str,
+    chief: Option<&AgentRef>,
+    now: i64,
+) -> Option<(AgentRef, Vec<Task>)> {
+    let mut due = open
+        .iter()
+        .filter(|t| due_chase(t, now))
+        .filter_map(|t| nudge_sender(t, agent_id, chief).map(|s| (s, t)));
+    let (sender, first) = due.next()?;
+    let mut lines = vec![first.clone()];
+    lines.extend(
+        due.filter(|(s, _)| s.id == sender.id)
+            .map(|(_, t)| t.clone())
+            .take(NUDGE_LINES - 1),
+    );
+    Some((sender, lines))
+}
+
+/// The nudge for one or more lines from the same asker. Pure.
+pub fn nudge_text_for(lines: &[Task], now: i64) -> String {
+    match lines {
+        [one] => nudge_text(one, now),
+        _ => {
+            let list: Vec<String> = lines
+                .iter()
+                .map(|t| format!("\"{}\" ({} ago)", t.title, age(now - t.created_at)))
+                .collect();
+            format!(
+                "[Still open on your task list: {}. Do them now, or reply with exactly what's blocking each. If one is already done or no longer wanted, mark it with the `tasks` tool and say so.]",
+                list.join("; ")
+            )
+        }
+    }
+}
+
+/// The one line in the Chief's chat for what ran out of nudges this tick,
+/// across the team: each line and who has it, the first few by name. Pure.
+pub fn stuck_line(stuck: &[(String, Task)], now: i64) -> Option<String> {
+    let named: Vec<String> = stuck
+        .iter()
+        .take(STUCK_NAMED)
+        .map(|(who, t)| format!("{who}: \"{}\" ({})", t.title, age(now - t.created_at)))
+        .collect();
+    if named.is_empty() {
+        return None;
+    }
+    let more = match stuck.len().saturating_sub(STUCK_NAMED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let head = match stuck.len() {
+        1 => "Still not done after two nudges, so marked stuck".to_string(),
+        n => format!("{n} asks still not done after two nudges, so marked stuck"),
+    };
+    Some(format!(
+        "{head}: {}{more}. Worth a look in What's in flight; ask me to chase or drop any of them.",
+        named.join("; ")
+    ))
+}
+
 static LAST_TICK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 /// From the check-in tick: nudge asks that sit, say when one ran out of
 /// nudges. Cheap (a few small files) and throttled to every few minutes.
+/// Bounded: at most one nudge per idle agent per tick (every 5 minutes),
+/// each line nudged at most twice a day apart, and one line in the Chief's
+/// chat per tick naming everything that ran out of nudges, each line once.
 pub fn tick(app: &tauri::AppHandle) {
     use std::sync::atomic::Ordering;
     let now = store::now_ms();
@@ -1239,7 +1325,11 @@ pub fn tick(app: &tauri::AppHandle) {
         return;
     }
     let agents = store::list().unwrap_or_default();
-    let chief = agents.iter().find(|a| a.is_main).cloned();
+    let chief = agents.iter().find(|a| a.is_main).map(|c| AgentRef {
+        id: c.id.clone(),
+        name: c.name.clone(),
+    });
+    let mut stuck_now: Vec<(String, Task)> = Vec::new();
     for agent in agents.iter().filter(|a| !a.off_team()) {
         if super::runner::driven(&agent.id)
             || super::runner::queued(&agent.id)
@@ -1247,43 +1337,29 @@ pub fn tick(app: &tauri::AppHandle) {
         {
             continue;
         }
-        let todo: Vec<Task> = open_of(&agent.id)
-            .into_iter()
-            .filter(|t| due_chase(t, now))
-            .collect();
-        if let Some(t) = todo.first() {
-            let sender = t.from.clone().or_else(|| {
-                chief.as_ref().map(|c| AgentRef {
-                    id: c.id.clone(),
-                    name: c.name.clone(),
-                })
+        let open = open_of(&agent.id);
+        if let Some((sender, lines)) = pick_chase(&open, &agent.id, chief.as_ref(), now) {
+            let ids: Vec<String> = lines.iter().map(|t| t.id.clone()).collect();
+            edit(&agent.id, |tasks| {
+                for t in tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
+                    t.chased += 1;
+                    t.last_chased_at = now;
+                }
             });
-            if let Some(sender) = sender.filter(|s| s.id != agent.id) {
-                let ids: Vec<String> = todo.iter().map(|t| t.id.clone()).collect();
-                edit(&agent.id, |tasks| {
-                    for t in tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
-                        t.chased += 1;
-                        t.last_chased_at = now;
-                    }
-                });
-                // One nudge per agent per tick, carrying its oldest.
-                super::runner::enqueue_request(
-                    app,
-                    &agent.id,
-                    nudge_text(t, now),
-                    sender,
-                    1,
-                    false,
-                );
-                tracing::info!(agent = %agent.id, task = %t.id, "[Agents] nudged a task that sat open");
-            }
+            // One nudge per agent per tick, naming every line it counts.
+            super::runner::enqueue_request(
+                app,
+                &agent.id,
+                nudge_text_for(&lines, now),
+                sender,
+                1,
+                false,
+            );
+            tracing::info!(agent = %agent.id, tasks = ?ids, "[Agents] nudged tasks that sat open");
         }
-        // Out of nudges and still open: the Chief's chat says so, once.
-        let stuck: Vec<Task> = open_of(&agent.id)
-            .into_iter()
-            .filter(|t| out_of_nudges(t, now))
-            .collect();
-        if let (Some(c), false) = (&chief, stuck.is_empty()) {
+        // Out of nudges and still open: marked stuck, said once below.
+        let stuck: Vec<Task> = open.into_iter().filter(|t| out_of_nudges(t, now)).collect();
+        if chief.is_some() && !stuck.is_empty() {
             let ids: Vec<String> = stuck.iter().map(|t| t.id.clone()).collect();
             edit(&agent.id, |tasks| {
                 for t in tasks.iter_mut().filter(|t| ids.contains(&t.id)) {
@@ -1291,17 +1367,14 @@ pub fn tick(app: &tauri::AppHandle) {
                     t.updated_at = now;
                 }
             });
-            let line = format!(
-                "{} hasn't finished \"{}\" after {} and two nudges. It's marked stuck: worth a look.",
-                agent.name,
-                stuck[0].title,
-                age(now - stuck[0].created_at)
-            );
-            let _ = super::runner::record(
-                app,
-                super::runner::new_message(&c.id, store::MessageKind::Note, line),
-            );
+            stuck_now.extend(stuck.into_iter().map(|t| (agent.name.clone(), t)));
         }
+    }
+    if let (Some(c), Some(line)) = (&chief, stuck_line(&stuck_now, now)) {
+        let _ = super::runner::record(
+            app,
+            super::runner::new_message(&c.id, store::MessageKind::Note, line),
+        );
     }
 }
 

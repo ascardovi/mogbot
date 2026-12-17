@@ -510,3 +510,78 @@ fn lines_made_in_the_same_millisecond_still_move() {
         "{o:?}"
     );
 }
+
+fn chief_ref() -> AgentRef {
+    AgentRef {
+        id: "chief of staff".into(),
+        name: "Chief of Staff".into(),
+    }
+}
+
+/// This Mac's Chief, 16 Dec: 83 open lines, all its own asks from the user,
+/// none ever chased. The oldest due line can't be nudged (the Chief would be
+/// nudging itself), and it used to stop the whole list. Now it is passed
+/// over and a teammate's ask behind it is chased.
+#[test]
+fn an_undeliverable_oldest_line_doesnt_block_the_list() {
+    let chief = chief_ref();
+    let own = task("Seed prod", None, 0);
+    let from_mail = task("Send Globex's invoice", Some("Mail"), H);
+    let open = vec![own, from_mail];
+    let now = CHASE_USER_AFTER_MS + 2 * H;
+    let (sender, lines) = pick_chase(&open, &chief.id, Some(&chief), now).expect("one nudge");
+    assert_eq!(sender.name, "Mail");
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].title, "Send Globex's invoice");
+    // Only the Chief's own lines: nothing to nudge, and nothing counted.
+    let only_own = vec![task("Seed prod", None, 0)];
+    assert!(pick_chase(&only_own, &chief.id, Some(&chief), now).is_none());
+}
+
+/// Every line a nudge counts is named in it: the old tick counted all due
+/// lines as chased but named only the oldest, so a line could be "marked
+/// stuck after two nudges" that no nudge ever mentioned.
+#[test]
+fn a_nudge_names_every_line_it_counts_from_one_asker() {
+    let chief = chief_ref();
+    let open: Vec<Task> = (0..5)
+        .map(|i| task(&format!("Job {i}"), None, i * 60_000))
+        .chain([task("From Mail", Some("Mail"), 0)])
+        .collect();
+    let now = CHASE_USER_AFTER_MS + H;
+    let (sender, lines) = pick_chase(&open, "builder", Some(&chief), now).unwrap();
+    assert_eq!(sender.name, "Chief of Staff");
+    assert_eq!(lines.len(), NUDGE_LINES);
+    let text = nudge_text_for(&lines, now);
+    for t in &lines {
+        assert!(text.contains(&t.title), "{text}");
+    }
+    assert!(!text.contains("From Mail"));
+    assert!(
+        nudge_text_for(&lines[..1], now).starts_with("[Still open on your task list: \"Job 0\"")
+    );
+}
+
+/// What ran out of nudges is said once, in one line, naming who has what.
+#[test]
+fn stuck_lines_are_said_once_with_who_has_them() {
+    let now = 3 * CHASE_AGAIN_MS;
+    assert_eq!(stuck_line(&[], now), None);
+    let one = stuck_line(
+        &[(
+            "Mogbot Builder".into(),
+            task("After Tuesday's release: wrangler 4", None, 0),
+        )],
+        now,
+    )
+    .unwrap();
+    assert!(one.starts_with("Still not done after two nudges, so marked stuck: Mogbot Builder: \"After Tuesday's release: wrangler 4\" (3d)"), "{one}");
+    let many: Vec<(String, Task)> = (0..7)
+        .map(|i| (format!("Agent {i}"), task(&format!("Job {i}"), None, 0)))
+        .collect();
+    let line = stuck_line(&many, now).unwrap();
+    assert!(line.starts_with("7 asks still not done"), "{line}");
+    assert!(line.contains("Agent 4: \"Job 4\""));
+    assert!(!line.contains("Agent 5"));
+    assert!(line.contains(" and 2 more."));
+}
