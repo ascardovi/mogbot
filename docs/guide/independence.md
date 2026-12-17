@@ -161,6 +161,8 @@ far back it is. **Review** on the "needs your OK" bar does the same.
 issue and two comments), it can list them on one card, "Do these under your name?". One Allow
 covers exactly those steps for an hour, and a listed deploy covers redeploying that project while
 the hour lasts. It never covers money, credentials, deleting or force pushes.
+When one card collects steps from several agents, each step goes back to the agent that prepared
+it. Showing the card gives the Chief no extra permission to run a teammate's steps.
 
 Every action taken without a card leaves a line in **What it did**, under the agent's reply. At
 Unleashed, the turn also ends with one line listing what was sent or pushed without asking.

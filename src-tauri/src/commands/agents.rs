@@ -2302,6 +2302,14 @@ pub(crate) fn answer_card_from(
     // "Do these under your name?": Allow is the user's OK for each listed
     // action, here and only here (`plan_grant`).
     if let (true, Some(plan)) = (allow, &approval.plan) {
+        // A combined card dispatches exact grants to the agents that
+        // prepared the steps. Its display plan must never also authorize
+        // the agent showing the card, or anyone it delegates to later.
+        if runner::go_live(app, agent_id, request_id, true) {
+            emit_registry(app);
+            notify::refresh_badge(app);
+            return Ok(());
+        }
         agents::plan_grant::grant(agent_id, plan, store::now_ms());
     }
     emit_registry(app);
