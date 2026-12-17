@@ -502,7 +502,10 @@ pub fn card_detail(plan: &Plan) -> String {
         .actions
         .iter()
         .enumerate()
-        .map(|(i, a)| format!("{}. {} ({}){}", i + 1, a.summary, a.target, text_line(a)))
+        .map(|(i, a)| match a.target.trim() {
+            "" => format!("{}. {}{}", i + 1, a.summary, text_line(a)),
+            target => format!("{}. {} ({target}){}", i + 1, a.summary, text_line(a)),
+        })
         .collect::<Vec<_>>()
         .join("\n");
     match &plan.why {
@@ -584,7 +587,7 @@ fn unleashed_grants(caller: &store::Agent) -> bool {
 }
 
 /// What the agent is told when its plan card is still up, unanswered.
-pub const WAITING: &str = "No answer yet. The card stays in the user's chat until they answer it, and when they allow it you're woken to do it: don't ask again, don't do any of it before then, and don't work around it. Tell the user in one line that it's waiting on their OK on the card, then stop.";
+pub const WAITING: &str = "Parked, not refused: the plan waits for the user's OK on its card, and when they allow it you're told in this conversation and do it then. Don't do any of it before then, don't ask again and don't work around it by another route. Carry on with everything that doesn't need it, and end your reply with what's done, what's waiting on the user (this plan) and what's left.";
 
 /// The card's plain text, for clients that don't draw the list.
 pub fn plan_summary(plan: &Plan) -> String {
@@ -604,6 +607,38 @@ pub fn late_line(plan: &Plan) -> String {
         "[The user has now allowed the plan you asked for: {}. {GO}]",
         numbered(plan).replace('\n', " ")
     )
+}
+
+/// What a card that was parked asks for, as a plan action's kind and target
+/// (the go-live card a hand-off ends on, `runner::parked`): read by the same
+/// rules that match a call to a plan, so the card says what the grant holds.
+/// `None` when the call isn't one a plan can name (it still goes on the card,
+/// with no target, and is granted exactly as asked).
+pub fn action_for(agent: &store::Agent, tool: &str, input: &Value) -> Option<(Kind, String)> {
+    let call = if tool == "Bash" {
+        let ctx = Ctx::for_agent(agent)?;
+        let command = input.get("command").and_then(Value::as_str)?;
+        bash_parts(command, &ctx)
+            .into_iter()
+            .find_map(|(_, p)| match p {
+                Part::Outward(c) => Some(c),
+                _ => None,
+            })?
+    } else if tool.starts_with(super::browser_gate::SERVER)
+        || super::browser_gate::is_own_browser(tool)
+    {
+        let (verb, place) = super::browser_gate::plan_step(agent, tool, input)?;
+        Call {
+            kind: browser_kind(verb).unwrap_or(Kind::Send),
+            places: vec![place],
+        }
+    } else if tool.starts_with("mcp__") {
+        connector_call(tool, input)?
+    } else {
+        return None;
+    };
+    let target = call.places.into_iter().next().unwrap_or_default();
+    Some((call.kind, target))
 }
 
 /* ------------------------------------------------------------ matching */

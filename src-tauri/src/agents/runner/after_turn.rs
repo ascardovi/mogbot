@@ -133,6 +133,12 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
         (None, None) => format!("{} finished without saying anything.", me.name),
         (None, Some(said)) => said,
     };
+    // What it parked goes up with its answer, onto one go-live card (`parked`).
+    let waiting = super::parked::take_told_up(agent_id);
+    let text = match &waiting {
+        Some(line) => format!("{text}\n\n[{line}]"),
+        None => text,
+    };
     // The result card it shared, by title, so the asker can name it.
     let cards: Vec<String> = store::messages(agent_id, 40)
         .unwrap_or_default()
@@ -153,6 +159,7 @@ pub(super) fn return_results(app: &AppHandle, agent_id: &str, since: i64, error:
         name: me.name.clone(),
     };
     let outcome = match (&error_for_tasks, stopped) {
+        (None, _) if waiting.is_some() => "waiting on you",
         (None, _) => "answered",
         (Some(_), true) => "stopped",
         (Some(_), false) => "failed",

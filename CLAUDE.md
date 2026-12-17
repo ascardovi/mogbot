@@ -150,7 +150,7 @@ The short version; each line links where the detail and the threat model live. D
 these without updating that doc.
 
 - **Logins never carry a password.** Tokens only in the Keychain (`<slug>-connection-<id>`), reaching a turn through its 0600 config file or its environment, never argv, a log or the phone; the phone may run a provider's sign-in sheet but gets only the URL and a one-time code, relayed once to the Mac that holds the PKCE verifier (`agents/login_relay.rs`); read grants refuse writes and full grants ask for every write ([docs/agents.md](docs/agents.md), "Logins", "Threat model additions")
-- **Approvals are the wall.** No agent answers another agent's cards: every card is the user's, or covered by the asking agent's own independence level, rules or plan (admins were removed, 17 Dec 2026). Agents run in `acceptEdits`; everything else goes through the
+- **Approvals are the wall, and never stop the work.** A call that asks waits a 20 s grace, then is parked: the turn carries on, the card stays a day, a late Allow runs exactly it in its conversation, and a hand-off ends on one go-live card where the user asked (`runner/parked.rs`). No agent answers another agent's cards: every card is the user's, or covered by the asking agent's own independence level, rules or plan (admins were removed, 17 Dec 2026). Agents run in `acceptEdits`; everything else goes through the
   approval broker (`agents/broker.rs`), which trusts only a live turn's `?turn=` id and stops a turn
   that reports `bypassPermissions` ([docs/agents.md](docs/agents.md), "Approvals"). Every card
   answer, from any device or path, first takes the card's claim (`agents/answer_gate.rs`): exactly

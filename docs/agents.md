@@ -2417,9 +2417,36 @@ push or the app's own "OK?" blocks on stays up through the wait running out,
 its turn ending and a restart. The engine's call can't wait that long (Claude
 Code gives up on a permission prompt at 300s), so when the wait runs out the
 call is answered with `expiry::STILL_WAITING`: the card stays, don't retry or
-work around it, carry on with what doesn't need it, else say in one line it's
-waiting and stop. The same ask (kind + target) made again while the card is up
-waits on that card, never a second one. A **late Allow** (`mcp::answer_late`,
+work around it, carry on with what doesn't need it. The same ask (kind +
+target, or the same plain line by another route, `mcp::open_card_saying`)
+made again while the card is up waits on that card, never a second one.
+
+**A card never stops the work** (`mcp::PARK_GRACE_SECS`, `runner/parked.rs`).
+The owner, 17 Dec 2026: "when I ask Mogbot, it just runs into a card and then
+just forgets"; on his Mac 288 cards were allowed after the agent had stopped
+waiting, 113 expired, 91 were never answered and 143 jobs stuck. A call that
+needs the user's OK now waits a 20-second grace (a tap at the desk or phone
+runs it inline, as before), then is **parked**: the engine is told "Parked,
+not refused… carry on with everything else, don't work around it by another
+route, list it under Waiting on you", and the turn goes on, every engine
+alike through the one broker path. The card record (call, plain words, when,
+conversation) is the parked state. The turn ends on one line under its
+reply, "Waiting on you: … · …" with **Review** (`NoteFix::Waiting`), so it's
+there even if the model forgets to say it. A late Allow grants exactly that
+call once and starts a turn **in the conversation the card was raised in**
+(`runner::enqueue_app_in`; queued behind a turn already running); a late Deny
+starts one telling it to adjust and report. **A handed-off job never leaves
+the user a card to hunt for in the teammate's chat**: what a teammate parked
+goes back up with its answer (taken out of its chat, the answer says
+"Waiting on the user's OK, on one card in <asker>'s chat"), the hand-off
+record settles as "waiting on you", and the chat where the user asked ends on
+ONE go-live card, "Do these under your name?", listing every outward step
+left for the job, each named with the agent that prepared it (its own parked
+steps merged in). Its steps are kept beside the chat (`parked.jsonl`), so an
+answer days later still knows them; Allow grants each step exactly as it was
+asked (a plan, a call, or a card's ask) and hands it back to that agent as a
+hand-off, whose answer comes back to report (`runner::go_live`). The parked
+path only ever follows a card: what the level answers locally never parks. A **late Allow** (`mcp::answer_late`,
 through the one-answer gate like any answer) grants exactly what the card
 showed, once: the tool call with the same input, or for a card with no tool
 call behind it (a push) the same ask by its key (`mcp::grant_card_once`), so a
@@ -2432,8 +2459,10 @@ after it had stopped waiting · <title>. Picking it back up." and queues a turn
 telling the agent the user allowed exactly that and nothing else. A late Deny
 just records the No. **Stop** withdraws an agent's open cards as "Expired —
 the agent moved on" (`Moment::Stopped`): the user ended that work and a late
-Allow must not restart it. A card nobody answers in three days
-(`CARD_STAYS_SECS`) closes the same way. Sign-ins and secure input don't block
+Allow must not restart it. A card nobody answers in a day
+(`CARD_STAYS_SECS`) closes the same way, with one line, "Expired unanswered:
+<what>. Ask again if you still want it.", that the agent's next turn is also
+told (`runner::tell_expired`). Sign-ins and secure input don't block
 a turn: they close after 10 min (`CARD_EXPIRY_SECS`) as "Maybe later", become
 a one-line receipt (desk and phone), count in no badge, and the same ask is
 refused without a card for the rest of that task, until the user next writes
@@ -2446,7 +2475,7 @@ card came up seconds later, expired four minutes after that, and the agent
 could only ask to be told again in chat, which the Chief then relayed in
 every sweep and brief that morning. A plan card now stays up after its wait runs out, its
 turn ends or the app restarts, until it's answered; the agent is told it's
-waiting (`plan_grant::WAITING`: one line, then stop, no second card), and the
+waiting (`plan_grant::WAITING`: parked, carry on, no second card), and the
 same plan asked again while it's up raises nothing new. Allow then grants the
 plan where it's answered and wakes the agent to do it (`mcp::answer_late`).
 
@@ -2456,9 +2485,9 @@ Allow / Deny card, the Chief's chat gets one line, "Planner is waiting on your
 OK in its chat: …", whose name links to that chat (`runner::point_to_card`).
 The card itself stays in the agent's chat (and the bell, and the phone).
 
-So approvals are asynchronous. `approve` waits 240s. If you haven't answered,
-it tells the agent "the user may be away: stop, say what you need, you'll be
-woken if they allow it", and **the card stays live**. A late **Allow** grants
+So approvals are asynchronous. `approve` waits 20s. If you haven't answered,
+it tells the agent the step is parked and to carry on, and **the card stays
+live**. A late **Allow** grants
 that exact tool call once (same tool, same input; a Bash command's
 reworded `description` doesn't count) and queues a turn telling the
 agent to carry on; its retry goes through without a second card. **Deny** is

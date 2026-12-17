@@ -2,12 +2,14 @@
 //! in a chat asking forever:
 //!
 //! - **An Allow / Deny card** (a tool call, a push, the app's own "OK?")
-//!   waits as long as the user needs. The engine's call can't (Claude Code
-//!   gives up on a permission prompt at 300s), so when the wait runs out
-//!   (`mcp::approval_wait`) the call is answered with [`STILL_WAITING`] and
-//!   the card stays up, through the turn ending and an app restart. A late
-//!   Allow grants exactly that call once and wakes the agent to run it
-//!   (`mcp::answer_late`); a late Deny just records the No.
+//!   never stops the work: the call waits a short grace
+//!   (`mcp::PARK_GRACE_SECS`) for a user at the desk, then is answered with
+//!   [`STILL_WAITING`] ("parked, not refused") and the turn carries on. The
+//!   card stays up, through the turn ending and an app restart, for
+//!   [`CARD_STAYS_SECS`]. A late Allow grants exactly that call once and
+//!   starts a turn in the same conversation to run it; a late Deny starts
+//!   one to adjust (`mcp::answer_late`). Unanswered past it, it expires with
+//!   a line the agent's next turn is told ([`expired_line`]).
 //! - **Sign-ins and secure input** don't block a turn, so they close after
 //!   [`CARD_EXPIRY_SECS`] as "Maybe later", and are never raised again on
 //!   their own.
@@ -36,10 +38,17 @@ use super::store::{self, AgentMessage, Approval};
 /// closed by the sweep.
 pub const CARD_EXPIRY_SECS: u64 = 600;
 
-/// How long an Allow / Deny card nobody answered stays up: long enough for
-/// a night, a weekend and a day away; past it, what it asked about is
-/// history, and an Allow then would start work nobody remembers.
-pub const CARD_STAYS_SECS: u64 = 3 * 24 * 3600;
+/// How long an Allow / Deny card nobody answered stays up: a night and the
+/// day after. Past it the agent is told it expired (it asks again if it
+/// still matters), rather than an Allow days later starting work nobody
+/// remembers.
+pub const CARD_STAYS_SECS: u64 = 24 * 3600;
+
+/// The line a card that expired unanswered leaves, in the chat and for the
+/// agent's next turn.
+pub fn expired_line(what: &str) -> String {
+    format!("Expired unanswered: {what}. Ask again if you still want it.")
+}
 
 /// How often the sweep looks.
 pub const SWEEP_EVERY_SECS: u64 = 60;
@@ -62,7 +71,7 @@ pub const TOLD: &str = "No answer — ask again later if it still matters. The r
 
 /// What the agent is told when the wait on its card ran out: the card is
 /// still up, and an Allow later wakes it to run exactly that.
-pub const STILL_WAITING: &str = "No answer yet. The card stays in the user's chat until they answer it; when they allow it you're woken to run exactly this, and it goes through without another card. Don't retry it, don't work around it, and don't ask for it again before then. Carry on with anything that doesn't need it; if nothing's left, tell the user in one line it's waiting on their OK on the card, then stop.";
+pub const STILL_WAITING: &str = "Parked, not refused: this is waiting for the user's OK on its card. Carry on with everything else that doesn't need it. Don't retry it and don't work around it by another route (another tool, the API, a script or the browser). When they answer you're told in this conversation and can do it then, exactly this, without another card. End your reply with what's done, what's waiting on the user (list this under \"Waiting on you\") and what's left.";
 
 /// What an agent is told when it asks again for a sign-in or secure input
 /// that became "Maybe later" in this task.
@@ -258,6 +267,17 @@ pub fn verdict(a: &Approval, age_ms: i64, _waited_on: bool, moment: Moment) -> O
     (moment == Moment::Stopped || stale).then_some(Expiry::MovedOn)
 }
 
+/// Whether a card that aged out is one the agent asked for and waits on
+/// (a call, a push, an "OK?", a plan), so its next turn is told.
+pub fn stale_tells(a: &Approval) -> bool {
+    a.secret.is_none()
+        && a.login.is_none()
+        && a.prompt.is_none()
+        && a.connector.is_none()
+        && a.front.is_none()
+        && a.step_in.is_none()
+}
+
 /// Close what [`verdict`] says to in one agent's chat; returns every copy
 /// changed (a session's question is closed in each chat holding it).
 pub fn sweep_store(
@@ -348,6 +368,18 @@ pub fn sweep_agent(app: &AppHandle, agent_id: &str, moment: Moment) {
     for m in &changed {
         store::refresh_pending(&m.agent_id);
         let _ = app.emit(super::runner::EVENT_MESSAGE, m);
+    }
+    // A card nobody answered in [`CARD_STAYS_SECS`]: the agent hears so.
+    if matches!(moment, Moment::Tick | Moment::Launch) {
+        let now = store::now_ms();
+        for m in &changed {
+            let Some(a) = m.approval.as_ref() else {
+                continue;
+            };
+            if now - m.ts >= (CARD_STAYS_SECS as i64) * 1000 && stale_tells(a) {
+                super::runner::tell_expired(app, &m.agent_id, m.conversation.clone(), a);
+            }
+        }
     }
     let _ = app.emit(super::runner::EVENT_REGISTRY, ());
     super::notify::refresh_badge(app);

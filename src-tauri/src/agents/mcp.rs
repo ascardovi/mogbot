@@ -23,25 +23,29 @@ use super::schedule;
 use super::store::{self, AgentRef, Approval, ApprovalStatus, MessageKind};
 use crate::errors::CommandError;
 
-/// How long a call to `approve` holds Claude Code before answering.
-///
-/// Claude Code abandons a permission prompt at 300s no matter what
-/// MCP_TOOL_TIMEOUT says (observed: two cards left unanswered were both given
-/// up on at exactly 300s, and the agent reported the commands as timed out).
-/// So we answer first, at 240s, with "paused for the user" — and the card stays
-/// live. A late Allow grants exactly that call and wakes the agent.
+/// The longest any app tool call may take (the engines' MCP timeouts are set
+/// a minute past it). Claude Code abandons a permission prompt at 300s no
+/// matter what MCP_TOOL_TIMEOUT says.
 pub const APPROVAL_WAIT_SECS: u64 = 240;
 
-/// The wait, shortened in debug builds by `SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS`
-/// so the end-to-end suite (examples/agents_e2e/main.rs) can reach the late-Allow
-/// path without sitting out four minutes.
+/// How long a call that needs the user's OK holds the turn before it is
+/// parked. A card never stops the work (the owner, 17 Dec 2026: "it just
+/// runs into a card and then just forgets"; 288 cards allowed after the
+/// agent had stopped waiting, 143 jobs stuck): a user at the desk or phone
+/// who taps within this runs it inline as before; after it the call answers
+/// [`NOT_YET`] ("parked, not refused"), the turn carries on, and the card
+/// stays up for a late answer (`answer_late`).
+pub const PARK_GRACE_SECS: u64 = 20;
+
+/// The grace, shortened in debug builds by `SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS`
+/// (the end-to-end suite, examples/agents_e2e/main.rs).
 pub(super) fn approval_wait() -> Duration {
     let override_secs = cfg!(debug_assertions)
         .then(|| std::env::var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS").ok())
         .flatten()
         .and_then(|v| v.parse::<u64>().ok())
-        .filter(|s| *s < APPROVAL_WAIT_SECS);
-    Duration::from_secs(override_secs.unwrap_or(APPROVAL_WAIT_SECS))
+        .filter(|s| *s < PARK_GRACE_SECS);
+    Duration::from_secs(override_secs.unwrap_or(PARK_GRACE_SECS))
 }
 
 /// (agent id, tool, input, when granted).
@@ -102,7 +106,7 @@ fn what_runs(tool: &str, input: &Value) -> Value {
 /// Never a real tool's name, whose input is always an object.
 const CARD_GRANT: &str = "\u{0}card";
 
-fn grant_card_once(agent_id: &str, key: &str) {
+pub(super) fn grant_card_once(agent_id: &str, key: &str) {
     grant_once(agent_id, CARD_GRANT, &Value::String(key.to_string()));
 }
 
@@ -3126,7 +3130,16 @@ async fn ask_inner(
     // A card stays up until it's answered (`expiry::verdict`): the same ask
     // made again while it's up is no second card. The call waits on the one
     // already there; if another call already does, it's told it's waiting.
-    let existing = open_card_id_for(&caller.id, &key);
+    // Asked again by another route (the same push through the API): the
+    // same plain line joins the card already up, never a second one.
+    let plain = summary
+        .clone()
+        .or_else(|| call.and_then(|(tool, input)| super::admin::summary_for(tool, input, None)));
+    let existing = open_card_id_for(&caller.id, &key).or_else(|| {
+        plain
+            .as_deref()
+            .and_then(|p| open_card_saying(&caller.id, p))
+    });
     if existing.as_deref().is_some_and(is_waited_on) {
         return Answer::NotYet;
     }
@@ -3211,6 +3224,11 @@ async fn wait_on_card(
             .flatten()
             .and_then(|a| a.note)
     });
+    // No answer in the grace: parked. The turn goes on, and ends on it in
+    // its "Waiting on you" (`runner::parked`).
+    if answer == Answer::NotYet && settled_answer(&caller.id, &request_id).is_none() {
+        runner::note_parked(&caller.id, &request_id);
+    }
     store::refresh_pending(&caller.id);
     PENDING_APPROVALS
         .lock()
@@ -3236,6 +3254,21 @@ pub(super) fn open_card_id_for(agent_id: &str, key: &str) -> Option<String> {
         .unwrap_or_default()
         .into_iter()
         .find(|a| super::expiry::key_for(a) == key)
+        .map(|a| a.request_id)
+}
+
+/// The open card whose plain line is exactly `summary`, if any (not a plan,
+/// a sign-in or a secret: those are their own asks).
+pub(super) fn open_card_saying(agent_id: &str, summary: &str) -> Option<String> {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return None;
+    }
+    store::pending_approvals(agent_id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.plan.is_none() && a.secret.is_none() && a.login.is_none())
+        .find(|a| a.summary.as_deref().map(str::trim) == Some(summary))
         .map(|a| a.request_id)
 }
 
@@ -3498,14 +3531,21 @@ pub fn answer_late(
     approval: &Approval,
     allow: bool,
 ) -> Result<(), CommandError> {
+    // A hand-off's go-live card: its steps go back to whoever parked them.
+    if runner::go_live(app, agent_id, &approval.request_id, allow) {
+        return Ok(());
+    }
+    // In the conversation the card was raised in, wherever the agent is now
+    // (one turn at a time: it queues behind one running).
+    let conversation = store::card(agent_id, &approval.request_id).and_then(|m| m.conversation);
     // A plan: the grant was made where it was answered; wake the agent to do it.
     if let Some(plan) = &approval.plan {
         if allow {
-            runner::enqueue(
+            runner::enqueue_app_in(
                 app,
                 agent_id,
                 super::plan_grant::late_line(plan),
-                runner::From::App,
+                conversation,
             );
         }
         return Ok(());
@@ -3516,6 +3556,14 @@ pub fn answer_late(
         ));
     };
     if !allow {
+        // A No with words is handed over with them (`commands::agents::wake`).
+        let noted = store::find_approval(agent_id, &approval.request_id)
+            .ok()
+            .flatten()
+            .is_some_and(|a| a.note.is_some());
+        if !noted {
+            runner::enqueue_app_in(app, agent_id, late_deny_prompt(approval), conversation);
+        }
         return Ok(());
     }
     match grant {
@@ -3523,21 +3571,32 @@ pub fn answer_late(
         LateGrantOf::Card(key) => grant_card_once(agent_id, &key),
     }
     // Said in the chat, so the turn that follows isn't a mystery.
-    let _ = runner::record(
-        app,
-        runner::new_message(
-            agent_id,
-            MessageKind::Note,
-            late_allow_line(&approval.title),
-        ),
-    );
-    runner::enqueue(
-        app,
+    let mut line = runner::new_message(
         agent_id,
-        late_allow_prompt(approval),
-        runner::From::App,
+        MessageKind::Note,
+        late_allow_line(&approval.title),
     );
+    line.conversation = conversation.clone();
+    let _ = runner::record(app, line);
+    runner::enqueue_app_in(app, agent_id, late_allow_prompt(approval), conversation);
     Ok(())
+}
+
+/// What a card's ask is, in its plain words.
+pub(super) fn card_words(approval: &Approval) -> String {
+    match approval.summary.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(summary) if approval.detail.trim().is_empty() => summary.to_string(),
+        _ if approval.detail.trim().is_empty() => approval.title.clone(),
+        _ => format!("{} — {}", approval.title, approval.detail),
+    }
+}
+
+/// What the agent is told after a late No.
+pub(super) fn late_deny_prompt(approval: &Approval) -> String {
+    format!(
+        "[The user said no to what you parked earlier: {}. Don't do it, and don't do it another way. Adjust, then report what that leaves.]",
+        card_words(approval)
+    )
 }
 
 /// What a late Allow grants: the exact tool call the card showed, or (a
@@ -3577,13 +3636,9 @@ pub(super) fn late_allow_line(title: &str) -> String {
 
 /// What the agent is woken with after a late Allow.
 pub(super) fn late_allow_prompt(approval: &Approval) -> String {
-    let what = match approval.summary.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(summary) if approval.detail.trim().is_empty() => summary.to_string(),
-        _ => approval.detail.clone(),
-    };
     format!(
-        "[The user has now allowed this on its card, which you asked for earlier and stopped waiting on: {} — {}. Do exactly that now: make the same call with the same request and it goes through without another card. Nothing else is covered. Then carry on with what you were doing.]",
-        approval.title, what
+        "[The user allowed what you parked earlier: {}. Do it now, exactly that: make the same call with the same request and it goes through without another card. Nothing else is covered. Then finish whatever was waiting on it and report.]",
+        card_words(approval)
     )
 }
 

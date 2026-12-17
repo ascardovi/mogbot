@@ -656,6 +656,9 @@ pub enum NoteFix {
     UserChromeCheck,
     /// Settings → Agents → Disk space, with Free up space.
     Disk,
+    /// "Waiting on you: …" under a turn's reply (`runner::parked`): Review
+    /// brings its open cards into view.
+    Waiting,
 }
 
 /// `agents.json`. Read and written losslessly: an entry this build can't

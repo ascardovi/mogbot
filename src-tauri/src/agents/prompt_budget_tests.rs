@@ -8,7 +8,7 @@ use super::*;
 /// An ordinary agent on Claude Code. Every agent takes one short briefing
 /// now (16 Dec 2026, `prompts::BRIEF`): 3,524 characters, down from about
 /// 13,500 for an ordinary agent's long briefing.
-const PLAIN_BUDGET: usize = 3_700;
+const PLAIN_BUDGET: usize = 3_800;
 /// The same agent on Codex (its sandbox section): 4,089.
 const CODEX_BUDGET: usize = 4_300;
 /// The Chief of Staff, with no team yet, its own section on top: 7,109

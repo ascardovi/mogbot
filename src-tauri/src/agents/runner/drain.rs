@@ -699,6 +699,11 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                 }
             }
         }
+        // What it parked: under its reply, or up the hand-off with its answer
+        // (`parked`). An interrupted turn's carry over to the next.
+        if !matches!(result, Ok(Ended::Interrupted)) {
+            super::parked::end_turn(&app, &agent_id);
+        }
         // The error line (below) is the last thing a failed turn leaves, so
         // its timeline hangs under that; anything else's is settled now.
         if result.is_ok() {

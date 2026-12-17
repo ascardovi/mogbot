@@ -1616,7 +1616,7 @@ export interface AgentMessage {
    * `user_chrome` is Settings → Chrome on the Mac. The phone
    * shows the note's text, which names where. Older Macs never send it.
    */
-  fix?: 'user_chrome' | 'user_chrome_check' | 'disk';
+  fix?: 'user_chrome' | 'user_chrome_check' | 'disk' | 'waiting';
   /**
    * Which of the agent's conversations it was said in (`conversationOf`).
    * Absent on lines from before there were several: the first one's.

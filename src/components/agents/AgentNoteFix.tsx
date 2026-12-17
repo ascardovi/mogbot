@@ -17,22 +17,35 @@ import {
   type SettingsSectionRequest,
 } from '../../lib/settings';
 import { TextButton } from '../primitives/TextButton';
+import { scrollMotion } from '../../lib/motion';
 
 export { noteFixLabel };
 
 /** Where each fix is done: a part of Settings → Agents. */
-const SECTION: Record<NoteFix, SettingsSectionRequest> = {
+const SECTION: Record<Exclude<NoteFix, 'waiting'>, SettingsSectionRequest> = {
   user_chrome: 'agent-user-chrome',
   user_chrome_check: 'agent-user-chrome',
   disk: 'agent-disk',
 };
 
+/** "Waiting on you": the first card still open in this chat, brought into view. */
+function reviewOpenCards(from: HTMLElement | null) {
+  const chat = from?.closest('.agent-chat') ?? document;
+  chat
+    .querySelector<HTMLElement>('.agent-approval[data-status="pending"]')
+    ?.scrollIntoView({ block: 'center', behavior: scrollMotion() });
+}
+
 export function NoteFixLine({ message, arrived }: { message: AgentMessage; arrived?: boolean }) {
   const openModal = useOpenModal();
   const fix = message.fix!;
-  const open = () => {
+  const open = (e: { currentTarget: HTMLElement }) => {
+    if (fix === 'waiting') {
+      reviewOpenCards(e.currentTarget);
+      return;
+    }
     requestSettingsTabOnOpen('agents');
-    requestSettingsSectionOnOpen(SECTION[fix] ?? 'agent-user-chrome');
+    requestSettingsSectionOnOpen(SECTION[fix as keyof typeof SECTION] ?? 'agent-user-chrome');
     openModal('settings');
   };
   return (
