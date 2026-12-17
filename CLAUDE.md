@@ -191,7 +191,10 @@ these without updating that doc.
   (`go_hard_hardening_tests.rs`). A script's code (here-document, `python3 -c`, a file it just
   wrote) that writes to the network off this Mac asks at Bold like `curl -X POST`
   (`go_hard::code_sends_off_mac`); quoted text no program runs as shell (`echo`'s text, a commit
-  message, non-spawning inline code) is not read as commands (`go_hard_local_scripts_tests.rs`)
+  message, non-spawning inline code) is not read as commands (`go_hard_local_scripts_tests.rs`). A
+  script file it wrote in the last 30 minutes is judged by its text when it runs (older ones run
+  unread); comments run nothing; reading profiles and cargo/npm/git config runs, writing them asks
+  (`go_hard_script_files_tests.rs`)
 - **Your Chrome through our own extension** (`user_chrome/`, off by default): a Unix socket, never a port; the native host is the app's own binary and only our extension id starts it; app and host prove a per-launch token to each other; the extension relays only the page logic's CDP methods and expressions, in tabs the agent opened; `browser_gate` decides every call as for Claude in Chrome, any engine ([docs/design/own-browser-layer.md](docs/design/own-browser-layer.md))
 - **Agents never hold an app's token.** A connection made on a login card is reached through the
   bridge's relay (`agents/conn_relay.rs`), which adds the Keychain token and enforces the grant

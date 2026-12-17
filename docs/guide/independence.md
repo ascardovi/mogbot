@@ -83,7 +83,10 @@ a script file it just wrote) runs without a card when it works on files on this 
 rows, reading spreadsheets, rewriting a file. One whose code posts, uploads or mails somewhere other
 than this computer (`requests.post`, `fetch` with a body, `smtplib`) asks, as `curl -X POST` does.
 Beyond that, what a script does once it runs is work the agent does: only what the app can read in
-its code is checked, so a script that hides what it calls isn't caught.
+its code is checked, so a script that hides what it calls isn't caught. A script file the agent wrote in the
+last half hour is read the same way when it runs, and so is one it calls; an older one runs without
+being read. Reading your shell profiles, cargo or npm settings and launch agents never asks at Bold;
+changing them does.
 
 With "exact words" on (Settings → Independence), every send still shows you its words first, at
 Unleashed too. That one card is the OK for the whole send: allowing it covers every step that gets

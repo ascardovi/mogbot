@@ -1982,7 +1982,42 @@ runs; one going elsewhere, or whose address isn't written out, asks at Bold,
 and counts as a network write after outside content. A script that only
 reads and writes local files, or reads the web, runs. Like the other
 script checks it reads text, so a script that hides what it calls isn't
-seen. Relative paths
+seen.
+
+**Script files, comments and reads (2026-12-17).** A shell script the line
+runs by its path or with `sh`/`bash`/`zsh` (one it writes on the same line,
+or a file on disk no larger than 64 KB written in the last 30 minutes) is
+judged by its text, with every rule above: a script that only moves files
+in the agent's own folders runs, after outside content too; one with a push,
+a send, a delete outside the work folders, a credential, persistence or
+`sudo` in it asks, and so does a script it calls in turn that it can read.
+The file is read when the call is decided; the engine could change it before
+it runs only with another call, which is judged on its own, and the next run
+reads the new text. An older file, a binary or one it can't read keeps the
+old behaviour: it runs unread, as it did before (reading every older script
+in agents' homes would have put 17 new cards on the recorded ones). A `#`
+where a word starts is a comment and runs nothing (a script's `#!/bin/zsh`
+was read as a `zsh` handed the whole file); quoted text after `zsh
+file.sh` is the script's arguments, code only after `-c`, in a here-string
+or for `eval`; `xargs` naming its own program (`xargs -0 ls -t`) hands its
+input over as arguments, while `xargs env`, `xargs -I{} {}` and `xargs sh`
+still count; an interpreter's arguments after its inline code (`python3 -c
+"…" $f`) aren't code unless the code runs them (`exec(`, `os.system(`);
+single-quoted text is never a brace program unless the line hands text to a
+shell. Reading shell profiles, cargo/npm/git config and launch agents runs;
+writing them asks, by redirect, `tee`, `sed -i`, `cp`/`mv` or a terminal
+editor, and `~/.cargo/config(.toml)`, `~/.npmrc` and `~/.yarnrc(.yml)` are
+now written only with a card. `launchctl getenv|list|print` and `log
+show|stream` read; `launchctl setenv|load|bootstrap|unload|remove|kickstart`
+ask. Arithmetic (`$(($(wc -l < f)-1))`) is a number, its `$(…)` still
+judged; a `gh api` GET with a `--jq '{id, owner: …}'` filter reads, while a
+method other than GET, any field flag and every `gh` create, merge, close,
+edit, comment or review still ask (`go_hard_script_files_tests.rs`, with the
+cards from that morning). A card's "Can't be always allowed" reason names
+the command that is on the floor, not the first with a scary name: a
+signed-in request ending in `rm -f /tmp/me.json` says "it uses a
+credential", not "it deletes for good" (`remember::floor_reason`).
+Relative paths
 are only judged for `rm -r` (against the turn's folder), because the engine's
 shell keeps its folder between calls. What it can't parse runs: the list is
 what has to be right, and `go_hard_tests.rs` holds every item on it and the

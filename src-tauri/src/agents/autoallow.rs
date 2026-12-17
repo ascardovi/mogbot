@@ -1366,7 +1366,7 @@ impl<'a> Eval<'a> {
                 _ => self.ask(),
             },
             "launchctl" => match texts.first() {
-                Some(&"list") | Some(&"print") => self.bump(Class::Read),
+                Some(&"list") | Some(&"print") | Some(&"getenv") => self.bump(Class::Read),
                 _ => self.ask(),
             },
             "defaults" => match texts.first() {
