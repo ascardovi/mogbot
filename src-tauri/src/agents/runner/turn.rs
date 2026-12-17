@@ -735,6 +735,7 @@ async fn run_attempt(
 
     // An app-server conversation: stdin stays open for the turn, written by
     // one task (approval answers come from tasks of their own); `None` closes it.
+    let mut codex_briefing = None;
     let (writer, mut conversation) = if driver.converses() {
         let (conversation, first) = if driver == Driver::OpenCodeAcp {
             let mut servers = vec![super::opencode::McpServer {
@@ -794,7 +795,21 @@ async fn run_attempt(
             let conversation = if super::tidy::is_compacting(agent_id) {
                 conversation.compacting()
             } else {
-                conversation
+                let key = super::briefing::key_of(&system_prompt, None);
+                let fork = matches!(&branch, Some(super::rewind::Branch::CodexFork { .. }));
+                let changed = fork
+                    || (resuming
+                        && std::fs::read_to_string(super::briefing::codex_marker(
+                            &home,
+                            &session_id,
+                        ))
+                        .ok()
+                        .as_deref()
+                            != Some(key.as_str()));
+                if !resuming || changed {
+                    codex_briefing = Some(key);
+                }
+                conversation.refresh_briefing(changed)
             };
             (Conversation::Codex(conversation), first)
         };
@@ -1088,7 +1103,14 @@ async fn run_attempt(
                             session_confirmed = true;
                             this_session = Some(sid.clone());
                             let id = agent_id.to_string();
+                            // A new thread, or an update Codex acknowledged: marked
+                            // delivered. One an older Codex refused is offered again.
+                            let refused = matches!(&conversation, Some(Conversation::Codex(c)) if c.briefing_refused());
+                            let briefing = codex_briefing.take().filter(|_| !refused).map(|key| (super::briefing::codex_marker(&home, &sid), key));
                             let _ = tokio::task::spawn_blocking(move || {
+                                if let Some((path, key)) = briefing {
+                                    store::write_atomic(&path, key.as_bytes()).or_log("the Codex briefing key");
+                                }
                                 // The conversation a pick-up resumes.
                                 update_mark(&id, |m| m.session_id = Some(sid.clone()));
                                 store::update(&id, |a| {

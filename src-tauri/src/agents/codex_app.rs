@@ -50,6 +50,7 @@ const INTERRUPT: u64 = 4;
 /// (`super::quota`). Refused for authentication (an API-key login) clears
 /// the reading; any other error (an older Codex) is ignored.
 const RATE_LIMITS: u64 = 5;
+const BRIEFING: u64 = 6;
 
 /// Every method this needs from the installed Codex, by the schema file
 /// that has to list it.
@@ -223,6 +224,12 @@ pub struct Ask {
 #[derive(Debug)]
 pub struct Conversation {
     start: Value,
+    refresh: bool,
+    /// The briefing update Codex refused or didn't understand (an older
+    /// Codex): the turn went ahead on the old briefing, so it isn't marked
+    /// delivered and is offered again next turn.
+    briefing_refused: bool,
+    after_briefing: Vec<Out>,
     prompt: String,
     /// The reasoning effort for `turn/start` ([`Conversation::with_effort`]).
     effort: Option<String>,
@@ -298,6 +305,9 @@ impl Conversation {
         );
         let conversation = Self {
             start,
+            refresh: false,
+            briefing_refused: false,
+            after_briefing: Vec::new(),
             prompt: prompt.to_string(),
             effort: None,
             thread: None,
@@ -311,6 +321,18 @@ impl Conversation {
             compact: false,
         };
         (conversation, first)
+    }
+
+    /// On Codex 0.178 thread/resume ignores new developerInstructions.
+    /// Append the current briefing to the same thread before the user turn.
+    pub fn refresh_briefing(mut self, changed: bool) -> Self {
+        self.refresh = changed;
+        self
+    }
+
+    /// Whether Codex refused this turn's briefing update ([`Self::refresh_briefing`]).
+    pub fn briefing_refused(&self) -> bool {
+        self.briefing_refused
     }
 
     /// Start as a fork of `thread` through its turn `last_turn` (`rewind`):
@@ -421,6 +443,19 @@ impl Conversation {
             // A steer that came too late for its turn: nothing to do.
             return Vec::new();
         };
+        if id == BRIEFING && !self.after_briefing.is_empty() {
+            let next = std::mem::take(&mut self.after_briefing);
+            if msg.get("error").is_some() || !msg["result"].is_object() {
+                // Never a turn lost for it: carry on as before the update
+                // (the thread keeps its first briefing), and say so in the log.
+                tracing::warn!(
+                    error = %msg["error"],
+                    "[Agents] Codex didn't take the updated briefing (thread/inject_items); this turn runs on the thread's earlier briefing. A newer Codex fixes it."
+                );
+                self.briefing_refused = true;
+            }
+            return next;
+        }
         if let Some(message) = str_at(msg, "/error/message") {
             return match id {
                 INITIALIZE | START | TURN => self.end([Step::Failed(message.to_string())]),
@@ -489,6 +524,22 @@ impl Conversation {
                     Out::Send(request(TURN, "turn/start", turn)),
                 ];
                 out.extend(model);
+                if self.refresh {
+                    self.after_briefing = out;
+                    let instructions = self.start["params"]["developerInstructions"]
+                        .as_str()
+                        .unwrap_or_default();
+                    let text = format!("The following is the current briefing. It replaces the previous app briefing.\n\n{instructions}");
+                    return vec![Out::Send(request(
+                        BRIEFING,
+                        "thread/inject_items",
+                        json!({
+                            "threadId": thread,
+                            "items": [{ "type": "message", "role": "developer",
+                                "content": [{ "type": "input_text", "text": text }] }]
+                        }),
+                    ))];
+                }
                 out
             }
             TURN => {
@@ -1300,6 +1351,45 @@ mod tests {
             .iter()
             .any(|o| matches!(o, Out::Step(Step::Failed(w)) if w.contains("auto_review"))));
         assert!(c.over());
+    }
+
+    #[test]
+    fn a_changed_briefing_reaches_the_same_thread_before_the_task() {
+        let resumed = json!({"id": START, "result": {"thread":{"id":"t1"}, "approvalsReviewer":"user","approvalPolicy":"on-request"}});
+        let mut c = conversation(Some("t1")).0.refresh_briefing(true);
+        let out = c.on_message(&resumed);
+        let [Out::Send(request)] = out.as_slice() else {
+            panic!()
+        };
+        assert_eq!(request["method"], "thread/inject_items");
+        assert_eq!(request["params"]["threadId"], "t1");
+        let item = &request["params"]["items"][0];
+        assert_eq!(item["role"], "developer");
+        assert!(item["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Be brief."));
+        let ack = json!({"id":BRIEFING,"result":{}});
+        let out = c.on_message(&ack);
+        assert!(matches!(&out[0],Out::Step(Step::Session(s)) if s=="t1"));
+        assert!(matches!(&out[1],Out::Send(v) if v["method"]=="turn/start"));
+        assert!(c.on_message(&ack).is_empty());
+        let mut unchanged = conversation(Some("t1")).0.refresh_briefing(false);
+        assert!(
+            matches!(&unchanged.on_message(&resumed)[1],Out::Send(v) if v["method"]=="turn/start")
+        );
+        let mut failed = conversation(Some("t1")).0.refresh_briefing(true);
+        failed.on_message(&resumed);
+        // An older Codex without thread/inject_items: the turn still runs,
+        // on the old briefing, and the update is tried again next turn.
+        let out = failed
+            .on_message(&json!({"id":BRIEFING,"error":{"code":-32601,"message":"unsupported"}}));
+        assert!(!out.iter().any(|o| matches!(o, Out::Step(Step::Failed(_)))));
+        assert!(matches!(&out[0], Out::Step(Step::Session(s)) if s == "t1"));
+        assert!(matches!(&out[1], Out::Send(v) if v["method"] == "turn/start"));
+        assert!(failed.briefing_refused());
+        assert!(!c.briefing_refused());
+        assert!(!failed.over());
     }
 
     #[test]
