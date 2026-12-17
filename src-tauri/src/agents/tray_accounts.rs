@@ -423,11 +423,8 @@ async fn watch(app: &AppHandle) {
                 continue;
             };
             read_to.insert(f.path.clone(), to);
-            if let Some(resets_at) = lines
-                .iter()
-                .rev()
-                .find_map(|l| super::tab_accounts::limit_in(l))
-            {
+            let folders = wallet::engine_folders(Engine::Claude);
+            if let Some(resets_at) = super::tab_accounts::own_limit_in(&lines, &f.path, &folders) {
                 ran_out.push((f.clone(), resets_at));
             }
         }

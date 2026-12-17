@@ -194,7 +194,7 @@ export interface StackKey {
    * The refill that matters for it: out of usage, the used-up limit that
    * refills first; otherwise `shareLimit`'s.
    */
-  refillLimit: KeyLimit | null;
+  refillLimit: Pick<KeyLimit, 'countdown' | 'resetsAt' | 'resetsAtMs'> | null;
   changes: ChangeLine[];
   /**
    * The one fix for a sign-in problem. A duplicate's (`sign_in_other`) can
@@ -784,6 +784,20 @@ function paceOf(
   };
 }
 
+/**
+ * Whether this limit is the one an account is out on: its refill is the one
+ * the account waits for. An account out on its 5-hour limit keeps its weekly
+ * limit's own figure (79% used read as "Out until Sun" before).
+ */
+function outOn(line: UsageAccountLine, w: { resetsAt?: number }): boolean {
+  return (
+    line.out &&
+    line.outUntil !== undefined &&
+    w.resetsAt !== undefined &&
+    Math.abs(w.resetsAt - line.outUntil) <= 30 * MINUTE_MS
+  );
+}
+
 function limitsOf(line: UsageAccountLine | undefined, now: number): KeyLimit[] {
   if (!line || !line.signedIn) return [];
   const windows = line.windows.filter((w) => live(w, now));
@@ -797,7 +811,7 @@ function limitsOf(line: UsageAccountLine | undefined, now: number): KeyLimit[] {
     ...models,
   ]) {
     if (!pick || (pick.usedPercent === undefined && !pick.limited)) continue;
-    const left = line.out && !model ? 0 : leftOf(pick);
+    const left = !model && outOn(line, pick) ? 0 : leftOf(pick);
     const estimate = line.pace?.find(
       (x) =>
         x.kind === pick.kind &&
@@ -924,7 +938,7 @@ function keyOf(
   const left =
     !row.signedIn || same
       ? null
-      : row.tone === 'out'
+      : row.tone === 'out' || (line?.out && read)
         ? 0
         : read
           ? Math.min(...general.map((l) => l.left))
@@ -948,7 +962,9 @@ function keyOf(
     // A reading says a limit is used up before a turn has hit it.
     const spent = limits.find((l) => l.left === 0);
     state = 'out';
-    stateLabel = outUntil(spent?.resetsAt);
+    stateLabel = outUntil(
+      spent?.resetsAt ?? (line?.outUntil ? resetPhrase(line.outUntil, now) : undefined)
+    );
   } else if (row.inUse) {
     state = 'in_use';
     stateLabel = 'In use';
@@ -969,7 +985,17 @@ function keyOf(
           : 'calm';
   const week = general.find((l) => l.label === 'Weekly');
   const shareLimit = left === null ? null : (week ?? tightest);
-  const share = shareLimit ? shareLimit.left : left;
+  // Out on any limit, it adds nothing now, whatever its week has left.
+  const share = state === 'out' ? 0 : shareLimit ? shareLimit.left : left;
+  // Out until a refill none of its read limits has: that refill, not its week's.
+  const outRefill =
+    line?.outUntil !== undefined && line.outUntil > now
+      ? {
+          countdown: countdown(line.outUntil, now),
+          resetsAt: resetPhrase(line.outUntil, now),
+          resetsAtMs: line.outUntil,
+        }
+      : null;
   const used = share === null ? null : 100 - share;
   const readAt =
     used === null || !line
@@ -1026,7 +1052,7 @@ function keyOf(
       state === 'out'
         ? ([...general]
             .filter((l) => l.left === 0 && l.resetsAtMs !== undefined)
-            .sort((a, b) => (a.resetsAtMs as number) - (b.resetsAtMs as number))[0] ?? shareLimit)
+            .sort((a, b) => (a.resetsAtMs as number) - (b.resetsAtMs as number))[0] ?? outRefill)
         : shareLimit,
     changes: changeLines(row.engine, line?.changes, now),
     fix,

@@ -630,6 +630,57 @@ pub fn limit_in(line: &str) -> Option<Option<i64>> {
         .then_some(reported.or(failure.resets_at))
 }
 
+/// The newest usage-limit entry in `lines` that this chat's own account
+/// hit: `Some(resets_at)`. A chat carried to another account brings its
+/// whole transcript, the limit the last account ended on included, and that
+/// entry says nothing about this one (a carried chat marked the account it
+/// had moved to out until the other's refill, with every account then "out").
+pub fn own_limit_in(lines: &[String], path: &Path, folders: &[PathBuf]) -> Option<Option<i64>> {
+    lines
+        .iter()
+        .rev()
+        .filter_map(|l| limit_in(l).map(|resets_at| (l, resets_at)))
+        .find(|(l, _)| !carried(l, path, folders))
+        .map(|(_, resets_at)| resets_at)
+}
+
+/// Whether another account's copy of the chat at `path` holds this very
+/// entry (by Claude Code's own id for it, which a copy keeps). Which of the
+/// two hit the limit can't be told from the files, so neither is marked from
+/// it: a true limit is still marked by the tab or turn that hit it, and by
+/// the account's next reading.
+fn carried(line: &str, path: &Path, folders: &[PathBuf]) -> bool {
+    let uuid = serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|v| v.get("uuid")?.as_str().map(str::to_string))
+        .filter(|u| !u.is_empty());
+    let (Some(uuid), Some(session)) = (uuid, path.file_stem().and_then(|s| s.to_str())) else {
+        return false;
+    };
+    let here = path.canonicalize().ok();
+    folders
+        .iter()
+        .filter_map(|f| find_transcript(f, session))
+        .filter(|p| p.canonicalize().ok() != here)
+        .any(|p| holds_entry(&p, &uuid))
+}
+
+/// Whether a transcript has an API-error entry with this id.
+fn holds_entry(path: &Path, uuid: &str) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let own = format!("\"uuid\":\"{uuid}\"");
+    std::io::BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .any(|l| {
+            let l = String::from_utf8_lossy(&l);
+            l.contains(&own) && l.contains("isApiErrorMessage")
+        })
+}
+
 /// What a transcript gained since `from`: whole lines only, and how far
 /// they reach.
 pub fn read_new(path: &Path, from: u64) -> Option<(Vec<String>, u64)> {
@@ -685,8 +736,9 @@ async fn check(app: &AppHandle) {
             }
             continue;
         };
-        remember(&id, Some(transcript), read_to);
-        if let Some(resets_at) = lines.iter().rev().find_map(|l| limit_in(l)) {
+        remember(&id, Some(transcript.clone()), read_to);
+        let folders = wallet::engine_folders(Engine::Claude);
+        if let Some(resets_at) = own_limit_in(&lines, &transcript, &folders) {
             ran_out(app, &id, &run, resets_at).await;
         }
     }

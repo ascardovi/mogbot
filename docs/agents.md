@@ -5763,7 +5763,10 @@ or the Chief's `set_usage_mode`, which always asks on a card first):
   that ends on a usage limit whose reset is too far off to retry at is
   `Held`, not `Failed`. A background read that shows room on an account
   marked out clears the mark (and its twins'), when it names the window that
-  was out or both kinds (`wallet::back_by_reading`).
+  was out or both kinds, or is Claude's usage answer, which names every
+  window that applies (`wallet::back_by_reading`). A limit entry a chat
+  brought from another account's folder marks nobody
+  (`tab_accounts::own_limit_in`).
 - **One warning per window** (`saver::warn_now`, from the minute tick at
   most every 3 minutes): the first time the account turns run on next is past
   90% of a limit, or its pace (an estimate) runs out at least an hour before

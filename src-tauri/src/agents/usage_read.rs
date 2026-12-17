@@ -629,12 +629,15 @@ pub fn record(account: &Account, answer: Answer, of_engine: usize, now: i64) -> 
             via,
         },
     );
+    // Claude's usage answer names every window that applies; headers and
+    // Codex's snapshot may not.
+    let whole = engine == Engine::Claude && matches!(answer, Answer::Read(_));
     if let Answer::Read(reading) | Answer::ReadHeaders(reading) = answer {
         if let Some(at) = super::quota::limited_until(std::slice::from_ref(&reading), engine, now) {
             wallet::reported_out_with_twins(engine, &account.id, at, now);
         } else {
             // Marked out, and this reading shows room: no longer waited for.
-            wallet::back_by_reading(engine, &account.id, &reading, now);
+            wallet::back_by_reading(engine, &account.id, &reading, whole, now);
         }
         // The account's own reading, and a sample its pace learns from.
         usage_plan::archive(&account.id, &reading, now);

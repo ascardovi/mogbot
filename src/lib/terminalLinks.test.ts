@@ -5,8 +5,16 @@
  * Claude Code TUI case) must resolve as one clickable link.
  */
 
-import { describe, expect, it } from 'vitest';
-import { computeMultilineLinks, type LinkableBuffer, type LinkableLine } from './terminalLinks';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  computeMultilineLinks,
+  openInBrowser,
+  terminalLinkHandler,
+  type LinkableBuffer,
+  type LinkableLine,
+} from './terminalLinks';
+
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
 const COLS = 20;
 
@@ -127,5 +135,30 @@ describe('computeMultilineLinks', () => {
     const buf = fakeBuffer([fakeLine('no links here')]);
     expect(computeMultilineLinks(buf, 0, COLS)).toEqual([]);
     expect(computeMultilineLinks(buf, 5, COLS)).toEqual([]);
+  });
+});
+
+describe('terminalLinkHandler (links behind text, OSC 8)', () => {
+  it('opens a web address in the browser, with no prompt', async () => {
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    const confirm = vi.spyOn(window, 'confirm');
+    vi.mocked(openUrl).mockClear();
+    terminalLinkHandler.activate(
+      new MouseEvent('click'),
+      'https://example.com/service/website-redesign',
+      { start: { x: 1, y: 1 }, end: { x: 1, y: 1 } }
+    );
+    expect(openUrl).toHaveBeenCalledWith('https://example.com/service/website-redesign');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('never opens anything but a web address', async () => {
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    vi.mocked(openUrl).mockClear();
+    for (const uri of ['file:///Applications/Calculator.app', 'javascript:alert(1)', 'ssh://x']) {
+      openInBrowser(uri);
+    }
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(terminalLinkHandler.allowNonHttpProtocols).toBe(false);
   });
 });
