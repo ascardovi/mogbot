@@ -1475,7 +1475,7 @@ export const getAgentMessages = (
 /**
  * An agent's cards still waiting on you, wherever they are in its chat, and
  * those the app closed unanswered in the last week (`expired`), oldest first:
- * what Catch up lists without reading the chat back to them.
+ * what Needs you lists without reading the chat back to them.
  */
 export const getOpenCards = (agentId: string) =>
   invoke<AgentMessage[]>('agents_open_cards', { agentId });
@@ -3145,8 +3145,8 @@ export function mentionRuns(
 /** The "What's in flight" overview's place in the selection, beside agent ids (⌘K only). */
 export const TEAM_ID = '__team';
 
-/** Catch up's place in the selection: what waits on you, one at a time (sidebar top row, the bell, ⌘K). */
-export const CATCHUP_ID = '__catchup';
+/** Needs you, asked for through the agents intent (⌘K, ⌃⌥C): opens the queue, never a page. */
+export const NEEDS_YOU_ID = '__needsyou';
 
 /** A reply's first line as plain words, for a one-line row. */
 export function replyPreview(text: string): string {

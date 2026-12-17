@@ -1695,9 +1695,9 @@ thing:
 
 | Surface | Where "needs you" shows | Not also |
 | --- | --- | --- |
-| Sidebar | The bell beside the sidebar toggle counts it (`InFlightBell`, the amber pill wash), named **Needs you** ("Needs you · 2"); it opens What's in flight, whose first section is Needs you. Each waiting agent's row says it once, in its **Needs your OK** pill | No "Needs your OK · N" row in the list; no amber dot at the row's right |
-| Open chat | The card itself in its own chat; in any other chat the requests bar above the composer | Not in the header |
-| What's in flight | Its row under Needs you, with the cards answerable in place | |
+| Sidebar | The **Needs you** row under Search and the bell beside the sidebar toggle (`InFlightBell`, "Needs you · 2") both open the Needs you queue; with nothing waiting the bell opens What's in flight. Each waiting agent's row says it once, in its **Needs your OK** pill | No "Needs your OK · N" row in the list; no amber dot at the row's right |
+| Open chat | One waiting card shows as itself; two or more are one "Waiting on you: … · Review" line where they would have stacked. The **Needs you** bar above the composer counts what waits elsewhere, with **Review** | Not in the header |
+| What's in flight | Its row under Needs you; a row with cards opens the queue on them | No cards answered here |
 | Phone | The **Catch up** tab, its badge counting its rows (cards, not agents); the app opens there when anything waits (docs/mobile.md, "Catch up") | No bar for it on Agents; each waiting row keeps only its own label |
 
 The sidebar's right-hand column has one meaning: **unread** (the dot), with
@@ -1707,11 +1707,28 @@ rail, where pills aren't shown, the state dot rides on the agent's badge
 instead. The row is name + one status line; its role is the chat header name's tooltip
 and the row's tooltip, never cut to a few letters beside the name.
 
-Another agent's request shows in a chat one way: the requests bar above the
-composer ("Lead Gen needs your OK", "16 agents need your OK"), whose Review
-panel opens the same cards in place. A session's question reaches every chat
-its work touched; in a chat that isn't its owner's it is left out of the
-conversation and offered by that bar instead.
+**The Needs you queue** (`NeedsYouQueue.tsx`, order in `lib/needsYouQueue.ts`;
+17 Dec 2026, the owner: "you go back to open Mogbot and there's 8 bazillion
+different things… anything you need to review or do for your agent is in a
+clean queue"). Every card waiting on you, in one dialog, one at a time: the
+agent's key, the job it is for (the user's own ask that started that
+conversation, cut to a few words, else "For its own work"), "2 of 7", the
+card exactly as the chat draws it (`ApprovalCard`, answered through the same
+`answerApproval`, so sign-ins, secrets, questions, plans and drafts behave as
+they do in the chat), then **Open chat** and **Skip** (to the back, not
+answered). An answer brings the next one up by itself; at the end it says
+"Nothing is waiting on you." and closes. Under the card, "7 things from 3
+jobs" and one quiet row per job. Order: jobs holding a go-live / plan card
+first (one yes covers many steps), then a job an agent is stopped on right
+now, then oldest first; within a job its plan card, then oldest first; jobs
+keep their place while the queue is open. Opened from the sidebar row, the
+bell, the chat's bar and lines, ⌘K **Needs you**, ⌃⌥C and a notification for a
+card still waiting. The setup checklist's logins stay on the checklist. It
+replaced Catch up (a page with its own Allow / Deny that sent anything else
+to the chat) and the requests bar's Review panel (a third place answering the
+same cards). A session's question reaches every chat its work touched; in a
+chat that isn't its owner's it is left out of the conversation and waits in
+the queue instead.
 
 Vocabulary, one word per idea: a **request** (answered with **Allow /
 Deny**; "Needs your OK" wherever something waits on you — sidebar row, What's
@@ -2375,7 +2392,7 @@ Vercel, one GitHub issue, two comments); the Chief told the agent doing it
 "each action may still show an approval card", and each did. Now an agent
 with several outward steps ahead lists them once: `ask_plan {actions: [{kind,
 target, summary}], why}` raises one card, "Do these under your name?", a
-numbered list with Allow / Deny (desk, phone, Catch up, or a typed yes, as
+numbered list with Allow / Deny (desk, Needs you, the phone, or a typed yes, as
 above). When the user's own typed yes had no card to answer
 (`commands::agents::send_as`), the agent's reply just before it is kept for
 15 minutes, and an `ask_plan` from the turn answering that yes is granted
@@ -2463,7 +2480,7 @@ not refused… carry on with everything else, don't work around it by another
 route, list it under Waiting on you", and the turn goes on, every engine
 alike through the one broker path. The card record (call, plain words, when,
 conversation) is the parked state. The turn ends on one line under its
-reply, "Waiting on you: … · …" with **Review** (`NoteFix::Waiting`), so it's
+reply, "Waiting on you: … · …" with **Review**, which opens Needs you on that agent's first open card (`NoteFix::Waiting`), so it's
 there even if the model forgets to say it. A late Allow grants exactly that
 call once and starts a turn **in the conversation the card was raised in**
 (`runner::enqueue_app_in`; queued behind a turn already running); a late Deny
@@ -2538,35 +2555,12 @@ tool and input are stored on the card. The app's own confirmations (delete
 an agent) do expire, since they only mean something while asked. The sidebar
 shows "Needs your OK" while any card is open (`pendingApprovals`).
 
-**Answered where you are** (`AgentRequests.tsx`, counts in
-`lib/agentRequests.ts`). Other agents' open cards are offered in the chat
-you're in by one bar above the composer, in the Chief's chat for every
-agent, elsewhere for the agents that chat has worked with: "Lead Gen needs
-your OK" (one or two agents are named), "16 agents need your OK" past that,
-with what they are ("41 logins to add", "3 requests", "2 requests, 1 of them
-a login": a login is a secure input card) and **Review**. The bar has one
-height and one place, so the conversation never moves for it; it replaced a
-chip per agent at the foot of the chat, which after an import stacked sixteen
-deep under every message. Review opens one panel rising from the bar across
-the reading column, flush on it: open, the panel and the bar are one
-surface, the bar its foot (no header of its own, since the bar already says
-who and how many; the bar's **Done** is the one close), and the cards in it
-lie flat on that surface rather than as cards, and fields, boxed inside it.
-The agents in name order (so the list holds still as you answer it), each a row with its
-line ("4 logins: Slack bot token, Slack user token…", or the one request's
-title) that opens to its cards, answerable in place, and **Open chat**. With
-one or two agents every row starts open; past that, all start folded, so
-the whole list is in view before you pick. ↑ ↓ Home End
-move between agents, Esc or Done closes and returns focus to Review, a click
-elsewhere closes it where you clicked. An answered card stays, resolved, until
-the panel closes, and focus moves to the next Allow. Counts come only from the
-cards in each agent's loaded lines plus the registry's `pendingApprovals` for
-older ones ("2 more are further back in its chat"); nothing is estimated, and
-cards that were waiting before the bar existed show as they are. Answering it
-there answers it everywhere (one request id). A card already in the chat (a
-session's question) isn't offered twice. The phone has no such stack: its
-Chief chat shows only the Chief's own cards, and the agent list's "Needs you"
-section is where other agents' requests are. A run of the same request from one
+**Answered where you are.** Other agents' cards are answered in Needs you
+(above); the chat you're in shows its bar, "N things need you" (or "N more"
+beside its own card) with the agents' names and **Review**, counted from the
+registry's `pendingApprovals` (`needsYouRequests`), so nothing is estimated.
+Answering it there answers it everywhere (one request id). The phone has its own
+Catch up tab (unchanged for now). A run of the same request from one
 agent with nothing of yours between says "2 of 3 similar requests" on each
 card, counted from the cards that have arrived, never from how many might
 follow (`approvalSeries`).
@@ -3976,7 +3970,7 @@ The backend decides, since it knows when a message is recorded and when a turn e
 - Bursts across agents are capped (3 per 20s); the rest stay silent but still count. An approval is never capped, on the desk or a phone: the agent is blocked on it.
 - **Mute** (row context menu) stops OS notifications for that agent; a bell-off mark shows in its row. Unread and the badge still count it.
 - **Phones** hear each alert the desk decides on: over the socket of each connected phone that posts alerts (`companion/alerts.rs`) and through the push relay (`links.pushRelay` in `brand.json`; live for iPhone, not yet for Android), so a phone hears alerts even with the app closed. Not while the user is **at the desk** (`at_desk`: one of the app's windows has focus), where the banner here is enough. Mute and quiet hours apply to phones as here (docs/mobile.md, "Notifications").
-- **Dock badge** = how many agents need you, the same count as the sidebar bell, the review bar in the Chief's chat and the phone's icon badge (the phone's Catch up tab counts its rows instead, see "Needs you: one place per surface") (`needsYouCount`, `packages/companion-protocol/src/attention.ts`; Rust mirrors it in `notify::needs_you`, and both run `attention-cases.json`). The Chief counts like anyone; unread replies and usage limits don't. The mode toggle's badge is on whenever any non-hidden agent is waiting or unread. Approval cards don't add to unread; they count as pending until answered. It is refreshed whenever an agent's state changes, so a failed turn counts the moment it goes idle (its error line lands while it is still working).
+- **Dock badge** = how many agents need you, the same count as the sidebar bell and the phone's icon badge (the phone's Catch up tab counts its rows instead, see "Needs you: one place per surface") (`needsYouCount`, `packages/companion-protocol/src/attention.ts`; Rust mirrors it in `notify::needs_you`, and both run `attention-cases.json`). The Chief counts like anyone; unread replies and usage limits don't. The mode toggle's badge is on whenever any non-hidden agent is waiting or unread. Approval cards don't add to unread; they count as pending until answered. It is refreshed whenever an agent's state changes, so a failed turn counts the moment it goes idle (its error line lands while it is still working).
 - Clicking a notification focuses a window and emits `agents://open`; the app switches to Agents and opens that agent. Focusing a window clears the unread of the agent it shows.
 - Uses `tauri-plugin-notification` (2.8, click reporting on macOS). Not verified in a real build yet: the dev binary posts under another app's identity, so click-through should be checked in a signed build.
 
@@ -4507,7 +4501,7 @@ chats.
 - **Only choices are kept** (`<agents root>/team-setup.json`: agents, who was
   greeted, gaps, steps done/skipped). Everything else is read from the store
   each time, so a login saved in an agent's own chat ticks it off here. Its
-  logins are left out of the requests bar's counts, What's in flight's
+  logins are left out of the Needs you queue and bar, What's in flight's
   Needs your OK, the sidebar's rows and its bell's count
   (`withoutHeldLogins`), and the dock and phone push badges
   (`team_setup::hold`, which also holds the agents not met yet): the checklist holds them, so an import of
@@ -4525,11 +4519,8 @@ chats.
   cards are kept (they are the Logins step). The kept file is the mark: it
   never runs twice.
 
-**The requests bar.** In the Chief's chat, requests from agents still
-waiting to be set up belong to the checklist: `AgentRequestsBar` (its
-`setup` prop) leaves them out, gives way to the checklist's own bar when
-they are all there is, and otherwise ends its panel with "A few more are
-from the agents you imported" and a link that opens the checklist.
+**Needs you.** Requests from agents still waiting to be set up belong to the
+checklist: the queue leaves its logins out (`useResumableTeamSetup`).
 
 **Seams.** The Logins step is `SetupLogins` in `TeamSetupCard.tsx`, the slot
 for the logins work's "What your team needs" list (one Connect per service,
@@ -8077,7 +8068,7 @@ The draft card's title and account line are read, never guessed (`draftTitle`, `
 
 ## The working indicator
 
-One row at the end of the chat (`AgentWorkingIndicator`; the phone's `LiveStep`): the agent's key and one phrase from the step the Mac observed, never a new model call (`indicatorWords` in `packages/companion-protocol/src/workIndicator.ts`, shared). "Working on it" only before any step; the step's own words otherwise; "3 of 8" only when the step reports `progress` (a newer Mac field, not computed here); the timer from 8s (`formatDuration`); no new step or sign of life for a minute reads "Still working" without the shimmer; a chat with a waiting card says "Needs your OK on N" with a real Review (`needsOkLine`, `okWhat`) and the bar above the composer stands down. 40px tall (`--agents-working-height`), 10px under the last bubble or card (`--agents-working-gap`), phrases swap in over 150ms (`--agents-working-swap`). Harness scenarios `agents-working-*` (and `-390`). Bubbles: yours `--surface-inverse`/`--text-on-inverse`, the agent's `color-mix(text-primary 7%)`, `--radius-bubble` 18 with a 6px tail (`--radius-bubble-tail`); the phone's `surfaceBubbleUser`, `textOnBubbleUser`, `surfaceBubbleAgent`, `composer.tail`.
+One row at the end of the chat (`AgentWorkingIndicator`; the phone's `LiveStep`): the agent's key and one phrase from the step the Mac observed, never a new model call (`indicatorWords` in `packages/companion-protocol/src/workIndicator.ts`, shared). "Working on it" only before any step; the step's own words otherwise; "3 of 8" only when the step reports `progress` (a newer Mac field, not computed here); the timer from 8s (`formatDuration`); no new step or sign of life for a minute reads "Still working" without the shimmer; a chat with a waiting card says "Needs your OK on N" with a real Review that opens Needs you (`needsOkLine`, `okWhat`). 40px tall (`--agents-working-height`), 10px under the last bubble or card (`--agents-working-gap`), phrases swap in over 150ms (`--agents-working-swap`). Harness scenarios `agents-working-*` (and `-390`). Bubbles: yours `--surface-inverse`/`--text-on-inverse`, the agent's `color-mix(text-primary 7%)`, `--radius-bubble` 18 with a 6px tail (`--radius-bubble-tail`); the phone's `surfaceBubbleUser`, `textOnBubbleUser`, `surfaceBubbleAgent`, `composer.tail`.
 
 ### Reply to a message (`agents/reply.rs`)
 

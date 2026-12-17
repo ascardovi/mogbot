@@ -7,7 +7,7 @@
  * - `agents-bigchat-loading`: its first read never answers. Quiet loading
  *   rows where the lines will be; never the welcome, never a blank pane.
  * - `agents-bigchat-loaded`: the newest page, at the bottom.
- * - `agents-catchup-stale`: Catch up with 90 requests the app closed (days
+ * - `agents-needs-you-stale`: Needs you with 90 requests the app closed (days
  *   old, asked again since) and two fresh ones blocking live jobs.
  *
  * Fictional: every name and figure here is made up.
@@ -95,7 +95,7 @@ const bigChat = (loading: boolean) => ({
       : [],
 });
 
-/* ------------------------------------------------- Catch up, 90 stale + 2 */
+/* ------------------------------------------------ Needs you, 90 stale + 2 */
 
 const H = 60 * MIN;
 const DAY = 24 * H;
@@ -186,7 +186,7 @@ const CARDS: Record<string, unknown[]> = {
   ],
 };
 
-const staleCatchUp = {
+const staleQueue = {
   agents_overview: overview([
     { ...CHIEF, pendingApprovals: 1 },
     FISHER,
@@ -218,28 +218,14 @@ export const agentsBigChatScenarios: Scenario[] = [
     commands: bigChat(false),
   },
   {
-    id: 'agents-catchup-stale',
-    title: 'Agents — Catch up with 90 expired requests and 2 fresh',
+    id: 'agents-needs-you-stale',
+    title: 'Agents — Needs you with 90 expired requests and 2 fresh',
     looksRightWhen:
-      'Catch up opens on the newest card someone is blocked on: Janitor or Fisher Farms App Lead, minutes old, titled with what it does (“Run the script grab.sh in the scratchpad folder”, “Run the “df” command, then 3 more steps”), never “Run a command” or “Do these under your name?”. Up next lists the other fresh one, then the Chief’s day-old “Run a script: git”. Below, one quiet line: “90 older requests expired” with Show and Clear. None of the 90 is a row in Up next or counted.',
+      'Needs you opens on a card someone is blocked on right now (Janitor or Fisher Farms App Lead, minutes old), never the Chief’s day-old one first; the count says “1 of 3” at most. None of the 90 expired requests is in the queue or counted.',
     openSelector: AGENTS_TAB,
     viewport: { width: 1420, height: 900 },
-    steps: [{ click: '.agents-catchup-row' }],
-    requires: '.agents-catchup__expired-line',
-    commands: staleCatchUp,
-  },
-  {
-    id: 'agents-catchup-stale-shown',
-    title: 'Agents — Catch up: the expired requests shown',
-    looksRightWhen:
-      'As agents-catchup-stale, with Show pressed: under “90 older requests expired · Hide · Clear”, muted rows each naming its own push (“Push branch aeo/live-with-audit to cd5751b7”, “Push the homepage branch…”), “Chief of Staff · Expired” and an age in days. No Allow or Deny on them.',
-    openSelector: AGENTS_TAB,
-    viewport: { width: 1420, height: 900 },
-    steps: [
-      { click: '.agents-catchup-row' },
-      { click: '.agents-catchup__expired-line button', text: 'Show' },
-    ],
-    requires: '.agents-catchup__expired .agents-catchup__row',
-    commands: staleCatchUp,
+    steps: [{ click: '.agents-needs-you-row' }],
+    requires: '.needs-you__body',
+    commands: staleQueue,
   },
 ];

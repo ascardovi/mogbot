@@ -321,6 +321,7 @@ export const TEAM = [
     minutesAgo: 90,
     role: 'Finds and qualifies agency leads.',
     status: status('waiting', 'Waiting for your OK'),
+    pendingApprovals: 1,
     preview: 'Needs your OK: Send an email · Gmail',
   }),
   agent('native', 'Native App', {
@@ -2267,7 +2268,7 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-team',
     title: 'Agents — a working team, Chief of Staff open',
     looksRightWhen:
-      'Agent list under the Agents | Projects toggle and conversation search. Beside the sidebar toggle, a bell with a small “1” on an amber wash (labelled “Needs you · 1”; it opens What’s in flight); no “Needs your OK · N” row in the list. The agents (pinned first, then most recent): each row is the name alone (no role cut to a few letters) and one status line; Lead Gen’s says “Needs your OK” in its pill with no amber dot at the right; the right-hand column shows only Finance’s unread dot and Acme Site’s spinner; pin marks small and faint. The header’s controls are words: Usage, Routines, Model ⌄, then … The Chief of Staff conversation with its name and role centred in the header band, no engine control. “4 messages with Acme Site · working on the pricing table” sits centred, no empty slot after the dot. Above the composer, one bar: an amber dot, “Lead Gen needs your OK”, “1 request”, Review. New agent / Import agents are short rows in secondary text, with no gap between them.',
+      'Agent list under the Agents | Projects toggle and conversation search. Beside the sidebar toggle, a bell with a small “1” on an amber wash (labelled “Needs you · 1”; it opens What’s in flight); no “Needs your OK · N” row in the list. The agents (pinned first, then most recent): each row is the name alone (no role cut to a few letters) and one status line; Lead Gen’s says “Needs your OK” in its pill with no amber dot at the right; the right-hand column shows only Finance’s unread dot and Acme Site’s spinner; pin marks small and faint. The header’s controls are words: Usage, Routines, Model ⌄, then … The Chief of Staff conversation with its name and role centred in the header band, no engine control. “4 messages with Acme Site · working on the pricing table” sits centred, no empty slot after the dot. Above the composer, one bar: an amber dot, “1 thing needs you”, “Lead Gen”, Review (it opens Needs you). New agent / Import agents are short rows in secondary text, with no gap between them.',
     command: 'agents.open',
     requires: '.agent-chat .agent-bubble--agent',
     commands: {
@@ -2279,25 +2280,12 @@ export const agentsScenarios: Scenario[] = [
     },
   },
   {
-    id: 'agents-inline-request',
-    title: 'Agents — answering Lead Gen’s request from the Chief’s chat',
+    id: 'agents-needs-you',
+    title: 'Agents — Needs you, one card at a time',
     looksRightWhen:
-      'In the Chief of Staff chat, the requests bar’s panel is open above the composer: Lead Gen’s row expanded (chevron turned) to its own Allow / Deny card, compact, showing the email; Deny is one click, a … beside it holds “Deny with a note…”.',
-    command: 'agents.open',
-    requires: '.agent-requests-panel .agent-approval',
-    steps: [{ click: '.agent-requests__review' }],
-    commands: {
-      agents_overview: liveOverview,
-      agents_messages: messagesFor,
-    },
-  },
-  {
-    id: 'agents-catch-up',
-    title: 'Agents — Catch up, one decision at a time',
-    looksRightWhen:
-      'The Agents sidebar starts with a “Catch up” row and its count. The main pane is Catch up: a header with “N left” and a thin bar; one card in the middle (the agent, how long ago, a tag, the request as a line, why in two lines, and for a send the exact words) with a Deny and a neutral black-and-white Allow, then Open chat and Later quieter; “Up next” on the right lists what comes after. Allow is never an accent colour.',
-    command: 'agents.catchUp',
-    requires: '.agents-catchup__card',
+      'The Agents sidebar starts with a “Needs you” row and its count. Over the chat, the Needs you dialog: the agent’s key and name, what job it is for and how long ago, “1 of N”; the card exactly as the chat draws it, Deny and a neutral Allow; Open chat and Skip under it. Allow is never an accent colour.',
+    command: 'agents.needsYou',
+    requires: '.needs-you__body .agent-approval',
     commands: {
       agents_overview: liveOverview,
       agents_messages: messagesFor,
@@ -3801,9 +3789,9 @@ export const agentsScenarios: Scenario[] = [
     id: 'agents-team-overview',
     title: 'Agents — What’s in flight (⌘K)',
     looksRightWhen:
-      'Opened from ⌘K; the agent list has no Team row and no row is selected. The header reads “What’s in flight”. The main column shows four sections in a fixed order, one line per agent (“Name · what · when”): Needs you (Lead Gen, open with its Gmail card answerable in place, a chevron and Open chat), Working (Acme Site · “Editing PricingTable.tsx”, with the loader), Scheduled next (Finance’s two active check-ins, soonest first, the paused one absent), Done recently (newest first, “2m ago” times). Rows share the sidebar’s badge and type.',
+      'Opened from ⌘K; the agent list has no Team row and no row is selected. The header reads “What’s in flight”. The main column shows four sections in a fixed order, one line per agent (“Name · what · when”): Needs you (Lead Gen’s one line, opening Needs you on its Gmail card, and Open chat), Working (Acme Site · “Editing PricingTable.tsx”, with the loader), Scheduled next (Finance’s two active check-ins, soonest first, the paused one absent), Done recently (newest first, “2m ago” times). Rows share the sidebar’s badge and type.',
     command: 'agents.team',
-    requires: '.agents-team .agent-approval',
+    requires: '.agents-team .agents-team__ask',
     commands: {
       agents_overview: overview(),
       agents_messages: messagesFor,

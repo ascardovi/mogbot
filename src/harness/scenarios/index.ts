@@ -28,7 +28,7 @@ import { agentsTasksScenarios } from './agentsTasks';
 import { agentsHandoffsScenarios } from './agentsHandoffs';
 import { keyboardHelpScenarios } from './keyboardHelp';
 import { agentsQaScenarios } from './agentsQa';
-import { agentsCatchUpScenarios } from './agentsCatchUp';
+import { agentsNeedsYouScenarios } from './agentsNeedsYou';
 import { agentsBigChatScenarios } from './agentsBigChat';
 import { agentsBriefBlocksScenarios } from './agentsBriefBlocks';
 import { agentsPreviewScenarios } from './agentsPreview';
@@ -112,7 +112,7 @@ export const scenarios: Scenario[] = [
   ...agentsHandoffsScenarios,
   ...keyboardHelpScenarios,
   ...agentsQaScenarios,
-  ...agentsCatchUpScenarios,
+  ...agentsNeedsYouScenarios,
   ...agentsBigChatScenarios,
   ...agentsBriefBlocksScenarios,
   ...agentsPreviewScenarios,

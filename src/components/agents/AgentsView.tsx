@@ -22,11 +22,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { HomeSidebar } from '../workspace/HomeSidebar';
-import { AgentsSidebar, AgentsSidebarActions, CatchUpRow, InFlightBell } from './AgentsSidebar';
+import { AgentsSidebar, AgentsSidebarActions, NeedsYouRow, InFlightBell } from './AgentsSidebar';
 import { SideBySideToggle } from '../workspace/SideBySideToggle';
 import { DropdownDivider, DropdownItem } from '../primitives/Dropdown';
 import { PhoneMenuItem } from '../phone/PhoneIndicator';
-import { AgentsCatchUp } from './AgentsCatchUp';
+import { NeedsYouQueue, useOpenNeedsYou } from './NeedsYouQueue';
 import { AgentsSearchPopover, AgentsTopSearch } from './AgentsSearchBox';
 import { EngineSignInModal, type EngineSetup } from './EngineSignInModal';
 import { AgentChat } from './AgentChat';
@@ -68,7 +68,7 @@ import {
   sortAgents,
   stopAgent,
   TEAM_ID,
-  CATCHUP_ID,
+  NEEDS_YOU_ID,
   updateAgent,
   type Agent,
   type AgentEngine,
@@ -154,7 +154,6 @@ function readSelected(): string | null {
     // "What's in flight" (the sidebar’s bell, or ⌘K) is a detour, never where Agents reopens.
     const id = localStorage.getItem(SELECTED_KEY);
     return id === TEAM_ID ||
-      id === CATCHUP_ID ||
       id === USAGE_ID ||
       id === ROUTINES_ID ||
       // A mission's page, from before Missions were removed (17 Dec 2026).
@@ -251,15 +250,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
   // "What's in flight" (the sidebar’s bell or ⌘K), else the last agent you had open, else the Chief of Staff.
   const teamOpen = selectedId === TEAM_ID;
-  // Catch up (the sidebar's top row, the bell, ⌘K): what waits on you, one at a time.
-  const catchUpOpen = selectedId === CATCHUP_ID;
   // Usage (the sidebar's usage row, ⌘K, a chat's account chip): a detour too.
   const usageOpen = selectedId === USAGE_ID;
   // Routines (the sidebar's Routines row, ⌘K): every agent's routines in one list.
   const routinesOpen = selectedId === ROUTINES_ID;
   const roomOpen = room !== null;
   const selected =
-    teamOpen || catchUpOpen || usageOpen || routinesOpen || roomOpen
+    teamOpen || usageOpen || routinesOpen || roomOpen
       ? null
       : (selectedId && agentsById.get(selectedId)) ||
         agents.find((a) => a.isMain) ||
@@ -315,13 +312,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   useEffect(() => {
     if (!selected) {
       // On "What's in flight" no conversation is on screen, so replies still count as unread.
-      if (teamOpen || catchUpOpen || usageOpen) void focusAgent(null);
+      if (teamOpen || usageOpen) void focusAgent(null);
       return;
     }
     writeSelected(selected.id);
     void focusAgent(selected.id);
     readChat(selected.id);
-  }, [selected?.id, teamOpen, catchUpOpen, usageOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, teamOpen, usageOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // On launch the chat Agents reopens on is known before the list of agents
   // is: its reads start now, beside the list's, rather than after it.
   useEffect(() => {
@@ -369,8 +366,9 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   }, []);
   const openAppsForAll = useCallback(() => openApps(), [openApps]);
   const openInFlight = useCallback(() => setSelectedId(TEAM_ID), []);
-  const openCatchUp = useCallback(() => setSelectedId(CATCHUP_ID), []);
-  const closeCatchUp = useCallback(() => setSelectedId(null), []);
+  // Needs you (the sidebar's top row, the bell, ⌘K, a chat's bar): one queue over whatever is open.
+  const openNeedsYou = useOpenNeedsYou();
+  const openQueue = useCallback(() => openNeedsYou(), [openNeedsYou]);
   const openUsage = useCallback(() => setSelectedId(USAGE_ID), []);
   // ⌘K "Pause all routines…" opens Routines on that question.
   const [routinesAsk, setRoutinesAsk] = useState<BulkAsk | null>(null);
@@ -495,9 +493,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
     onNewAgent: openNew,
     onImportAgents: openImportFrom,
     onApps: openAppsForAll,
-    onOpenAgent: openAgent,
+    onOpenAgent: (id) => (id === NEEDS_YOU_ID ? openNeedsYou() : openAgent(id)),
     onNotification: ({ agentId, messageId, conversation, roomId }) => {
-      if (roomId) openAgent(roomKey(roomId));
+      // A card still waiting opens in Needs you; anything else where it was said.
+      const said = getAgentsSnapshot().messages[roomId ? roomKey(roomId) : agentId];
+      if (said?.some((m) => m.id === messageId && m.approval?.status === 'pending')) {
+        openNeedsYou(messageId);
+      } else if (roomId) openAgent(roomKey(roomId));
       else openMessage(agentId, messageId, conversation);
     },
     onSearch: focusSearch,
@@ -607,7 +609,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   // (the review bar, the phone's Home bar and tab badge, the Dock badge).
   // An agent whose only requests are the checklist's logins is counted once, there.
   const teamSetup = useTeamSetup();
-  // Who is waiting on you (Catch up names them) and how many: one count everywhere.
+  // Who is waiting on you (Needs you names them) and how many: one count everywhere.
   const waitingNames = useMemo(
     () => sortAgents(agentsNeedingYou(agents, teamSetup)),
     [agents, teamSetup]
@@ -1086,8 +1088,8 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 <>
                   <InFlightBell
                     count={needsYouCount}
-                    current={teamOpen || catchUpOpen}
-                    onOpen={needsYouCount > 0 ? openCatchUp : openInFlight}
+                    current={teamOpen}
+                    onOpen={needsYouCount > 0 ? openQueue : openInFlight}
                   />
                   <SideBySideToggle />
                 </>
@@ -1137,12 +1139,11 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                 </>
               }
               pinnedContent={
-                <CatchUpRow
+                <NeedsYouRow
                   count={needsYouCount}
                   waiting={waitingNames}
-                  open={catchUpOpen}
                   collapsed={sidebarProps.isSidebarHidden ?? false}
-                  onOpen={openCatchUp}
+                  onOpen={openQueue}
                 />
               }
               listContent={
@@ -1184,13 +1185,11 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   ? roomKey(room.id)
                   : teamOpen
                     ? TEAM_ID
-                    : catchUpOpen
-                      ? CATCHUP_ID
-                      : usageOpen
-                        ? USAGE_ID
-                        : routinesOpen
-                          ? ROUTINES_ID
-                          : (shown?.id ?? null)
+                    : usageOpen
+                      ? USAGE_ID
+                      : routinesOpen
+                        ? ROUTINES_ID
+                        : (shown?.id ?? null)
               }
             >
               {error && !loaded ? (
@@ -1217,13 +1216,6 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
                   onOpenAgent={openAgent}
                   ask={routinesAsk}
                   onAsked={clearRoutinesAsk}
-                />
-              ) : catchUpOpen ? (
-                <AgentsCatchUp
-                  onOpenAgent={openAgent}
-                  onOpenMessage={openMessage}
-                  onClose={closeCatchUp}
-                  onOpenInFlight={openInFlight}
                 />
               ) : teamOpen ? (
                 <AgentsTeamView
@@ -1326,6 +1318,7 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           onSetUpEngine={(engine, step) => setEngineSetup({ engine, step })}
         />
         <ChiefIdeasModal onPick={pickIdea} onReadyMade={() => openNew(ROLE_TEMPLATES[0]?.id)} />
+        <NeedsYouQueue onOpenMessage={openMessage} />
         <ImportAgentsModal
           isOpen={importOpen}
           initialPath={importPath}

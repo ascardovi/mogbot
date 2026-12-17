@@ -32,7 +32,7 @@ import { ANNOUNCEMENT, showAnnouncementAgain } from '../lib/announcements';
 import type { AppView } from '../lib/types';
 import {
   AGENT_EVENTS,
-  CATCHUP_ID,
+  NEEDS_YOU_ID,
   OTHER_APP_NAME,
   otherAppExists,
   sendAgentMessage,
@@ -436,13 +436,13 @@ export function useAgentsNavCommands({ setView }: { setView: (view: AppView) => 
           ]
         : []),
       {
-        id: 'agents.catchUp',
-        title: 'Catch up',
+        id: 'agents.needsYou',
+        title: 'Needs you',
         icon: <CollaboratorsIcon size={14} />,
         category: 'navigation',
-        keywords: ['needs you', 'approvals', 'waiting', 'decisions', 'requests', 'one at a time'],
+        keywords: ['review', 'approvals', 'waiting', 'decisions', 'requests', 'catch up', 'queue'],
         run: () => {
-          requestAgentsIntent({ kind: 'open', agentId: CATCHUP_ID });
+          requestAgentsIntent({ kind: 'open', agentId: NEEDS_YOU_ID });
           setView('agents');
         },
       },

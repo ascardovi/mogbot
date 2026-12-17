@@ -366,8 +366,6 @@
   :is(
     .agents-list__row.is-current,
     .agents-search__hit.is-current,
-    .agents-catchup__row.is-selected,
-    button.agents-catchup__row:hover,
     .account-switcher__row[aria-current='page']
   ) {
   --text-secondary: var(--color-gray-300);
@@ -918,12 +916,12 @@ body[data-agent-dragging] * {
   position: relative;
 }
 
-/* The Catch up tile's count: amber, on the tile's corner (rail only). */
-.agents-catchup-row__tile {
+/* The Needs you tile's count: amber, on the tile's corner (rail only). */
+.agents-needs-you-row__tile {
   position: relative;
 }
 
-.agents-catchup-row__count {
+.agents-needs-you-row__count {
   position: absolute;
   top: calc(var(--spacing-xs) * -1);
   right: calc(var(--spacing-xs) * -1);

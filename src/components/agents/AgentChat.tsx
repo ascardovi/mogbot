@@ -42,7 +42,7 @@ import { IconButton } from '../primitives/IconButton';
 import { CompactModeToggle } from '../workspace/ModeToggle';
 import { TextButton } from '../primitives/TextButton';
 import { AgentComposer, LiveSecretHint } from './AgentComposer';
-import { AgentRequestsBar } from './AgentRequests';
+import { NeedsYouBar, WaitingLine, useOpenNeedsYou } from './NeedsYouQueue';
 import { AgentKey } from './AgentKey';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
 import { AgentLine, ConversationBar, ConversationBars } from './AgentCard';
@@ -87,7 +87,6 @@ import {
   FIRST_CONVERSATION,
   cardToOpen,
   conversationKey,
-  conversationOf,
   loadedConversation,
 } from '../../lib/agentConversations';
 import {
@@ -226,11 +225,9 @@ import {
 } from '../../lib/announcements';
 import { ChromeNotice } from './ChromeNotice';
 import { reachedForChrome } from '../../lib/userChrome';
-import { WaitingForYouBar } from './WaitingForYouBar';
 import { TeamSetupCard } from './TeamSetupCard';
 import {
   progressLine,
-  quietAgentIds,
   SETUP_BAR_TITLE,
   setupAnchorTs,
   setupItemIndex,
@@ -561,10 +558,6 @@ export const AgentChat = memo(function AgentChat({
     const card = cardToOpen(allLines);
     if (card) onOpenMessage(agent.id, card.message.id, card.conversation);
   }, [agent.id, viewing, allLines, waitsOnYou, jumpTo, onOpenMessage]);
-  const reviewCard = useCallback(
-    (message: AgentMessage) => onOpenMessage?.(agent.id, message.id, conversationOf(message)),
-    [agent.id, onOpenMessage]
-  );
   // A reply lands whole: its words aren't drawn while they are being written
   // (the working line stays until the finished message arrives), so the
   // history never holds a growing draft (docs/guide/chat.md).
@@ -1118,47 +1111,32 @@ export const AgentChat = memo(function AgentChat({
   const firstOpen = !agent.isMain && agent.status.state === 'idle' && showsStarters(agent, shown);
   const livePeerLines = useMemo(() => newestPeerGroups(items), [items]);
   const similar = useMemo(() => approvalSeries(items), [items]);
-  // Who this chat has worked with, and the cards already in it: for the
-  // other agents' requests offered at its foot.
-  const peerIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const item of items) {
-      if (item.type === 'peer-group') ids.add(item.peer.id);
-      else if (item.type === 'message' && item.message.peer) ids.add(item.message.peer.id);
-    }
-    return ids;
-  }, [items]);
+  // Cards waiting in this chat. One shows as itself; two or more never stack:
+  // they are one "Waiting on you" line where the newest was, and live in
+  // Needs you (the owner, 17 Dec 2026: "there's 8 bazillion different things").
+  const waitingHereCards = useMemo(
+    () =>
+      items.flatMap((item) =>
+        item.type === 'message' &&
+        item.message.kind === 'approval' &&
+        item.message.approval?.status === 'pending'
+          ? [item.message]
+          : []
+      ),
+    [items]
+  );
+  const stacked = waitingHereCards.length > 1 ? waitingHereCards : null;
   // "Setting up your team", in the Chief's chat after an import. Its logins
   // are answered on it, so they aren't offered again as "Review X's request".
   const teamSetup = useTeamSetup();
   const setupHere = agent.isMain ? teamSetup : null;
   // First run's "bring your agents over", step by step in this chat.
   const guideLive = useImportGuide(agent.isMain);
-  const shownRequestIds = useMemo(() => {
-    const ids = new Set(listed.flatMap((m) => (m.approval ? [m.approval.requestId] : [])));
-    // Cards an admin brought here are already answerable in the chat.
-    for (const m of listed) for (const d of m.decide ?? []) ids.add(d.approval.requestId);
-    if (setupHere && !setupHere.complete) {
-      for (const step of setupHere.steps) {
-        for (const l of step.logins ?? []) ids.add(l.requestId);
-      }
-    }
-    return ids;
-  }, [listed, setupHere]);
   // The card sits where it was posted, like a message: everything said
   // after it comes below it (-1: above the lines loaded so far).
   const setupAt = useMemo(
     () => (setupHere ? setupItemIndex(items, setupAnchorTs(setupHere, listed), hasOlder) : -1),
     [setupHere, items, listed, hasOlder]
-  );
-  // The agents still being set up: their requests open the checklist, not
-  // the requests panel.
-  const setupBarTarget = useMemo(
-    () =>
-      setupHere && !setupHere.complete
-        ? { agentIds: quietAgentIds(setupHere), onOpen: showTeamSetup }
-        : undefined,
-    [setupHere]
   );
   // These read only the turn's state and start, and a take-over's: not the
   // activity line that changes with every step.
@@ -1309,23 +1287,17 @@ export const AgentChat = memo(function AgentChat({
   }, [shown, failed, turn]);
   // A card left open after the turn ended is not "working": no dots, no Stop.
   const working = agent.status.state === 'working';
-  // Waiting on a card of this chat, the row says "Needs your OK on N" with a real
-  // Review in place of the status, and the bar above the composer stays out of it.
-  // What waits on you, said on the working row with a real Review: it brings
-  // the first waiting card into view.
+  // What waits on you, said on the working row with a real Review: it opens
+  // Needs you on the first waiting card.
+  const openNeedsYou = useOpenNeedsYou();
   const needsOk = useMemo(() => {
     const pending = (messages ?? []).filter((m) => m.approval?.status === 'pending');
     if (pending.length === 0) return undefined;
     return {
       line: needsOkLine(pending.map((m) => m.approval!)),
-      onReview: () => {
-        const row = messagesRef.current?.querySelector<HTMLElement>(
-          `[data-message-ids~="${CSS.escape(pending[0].id)}"]`
-        );
-        row?.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-      },
+      onReview: () => openNeedsYou(pending[0].id),
     };
-  }, [messages]);
+  }, [messages, openNeedsYou]);
   const waitingHere = agent.status.state === 'waiting' && !!needsOk;
   // The working line stays until the reply is there; it lands whole.
   const indicator = usePresence(working || waitingHere);
@@ -2066,6 +2038,11 @@ export const AgentChat = memo(function AgentChat({
               />
             );
           case 'approval':
+            if (stacked?.some((c) => c.id === m.id)) {
+              return m.id === stacked[stacked.length - 1].id ? (
+                <WaitingLine key={m.id} cards={stacked} arrived={arrived} />
+              ) : null;
+            }
             return (
               <ApprovalCard
                 key={m.id}
@@ -2142,6 +2119,7 @@ export const AgentChat = memo(function AgentChat({
       onOpenAgent,
       livePeerLines,
       similar,
+      stacked,
       jumpTo,
       drivingId,
       aliases,
@@ -2489,20 +2467,15 @@ export const AgentChat = memo(function AgentChat({
                           // The phone is driving a tab in this Mac's Chrome: said in every conversation.
                           { id: 'phoneSignin', node: <PhoneSigninBar /> },
                           {
-                            id: 'waiting',
-                            node: needsOk ? null : (
-                              <WaitingForYouBar
-                                agent={agent}
-                                messages={allLines ?? []}
-                                onReview={onOpenMessage ? reviewCard : undefined}
-                              />
+                            id: 'needsYou',
+                            node: engineReady && (
+                              <NeedsYouBar agentId={agent.id} here={waitingHereCards.length} />
                             ),
                           },
                           { id: 'import', node: agent.isMain && <ImportTalkBar /> },
                           {
-                            // What the import left to do opens its checklist, not the
-                            // requests panel: those logins are on the card (and left out
-                            // of the requests bar's counts through `shownRequestIds`).
+                            // What the import left to do opens its checklist: those
+                            // logins are on the card, not in Needs you.
                             id: 'setup',
                             node: setupHere && !setupHere.complete && (
                               <ConversationBar
@@ -2519,19 +2492,6 @@ export const AgentChat = memo(function AgentChat({
                                     Continue
                                   </Button>
                                 }
-                              />
-                            ),
-                          },
-                          {
-                            id: 'requests',
-                            node: engineReady && (
-                              <AgentRequestsBar
-                                agent={agent}
-                                peerIds={peerIds}
-                                askers={foreignOwners}
-                                shownRequestIds={shownRequestIds}
-                                onOpenAgent={onOpenAgent}
-                                setup={setupBarTarget}
                               />
                             ),
                           },

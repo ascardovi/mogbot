@@ -17,7 +17,8 @@ import {
   type SettingsSectionRequest,
 } from '../../lib/settings';
 import { TextButton } from '../primitives/TextButton';
-import { scrollMotion } from '../../lib/motion';
+import { getAgentsSnapshot } from '../../lib/agentsStore';
+import { useOpenNeedsYou } from './NeedsYouQueue';
 
 export { noteFixLabel };
 
@@ -28,20 +29,15 @@ const SECTION: Record<Exclude<NoteFix, 'waiting'>, SettingsSectionRequest> = {
   disk: 'agent-disk',
 };
 
-/** "Waiting on you": the first card still open in this chat, brought into view. */
-function reviewOpenCards(from: HTMLElement | null) {
-  const chat = from?.closest('.agent-chat') ?? document;
-  chat
-    .querySelector<HTMLElement>('.agent-approval[data-status="pending"]')
-    ?.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-}
-
 export function NoteFixLine({ message, arrived }: { message: AgentMessage; arrived?: boolean }) {
   const openModal = useOpenModal();
+  const openNeedsYou = useOpenNeedsYou();
   const fix = message.fix!;
-  const open = (e: { currentTarget: HTMLElement }) => {
+  const open = () => {
+    // "Waiting on you": Needs you, on this agent's first card still open.
     if (fix === 'waiting') {
-      reviewOpenCards(e.currentTarget);
+      const lines = getAgentsSnapshot().messages[message.agentId] ?? [];
+      openNeedsYou(lines.find((m) => m.approval?.status === 'pending')?.id);
       return;
     }
     requestSettingsTabOnOpen('agents');

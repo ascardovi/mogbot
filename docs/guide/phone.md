@@ -106,3 +106,8 @@ Settings on the phone also lists your **Dictation words**, the names and terms d
 ## Files from your agents
 
 Tap a file an agent sent to open it in the phone's viewer (videos play there). Files of any size open: while a big one downloads, the file shows how much has come ("4.2 MB of 20 MB"). Once a file has opened, it opens again straight away without downloading. Files you send from the phone can still be up to 25 MB each.
+
+### After installing from the App Store
+
+Open the phone app and connect to your Mac once. With notifications allowed, the app
+registers its current Apple push token even if you previously used a development build.

@@ -271,11 +271,10 @@ export interface BarSpec {
 /** The fixed order bars stack in, top to bottom. */
 export const BAR_ORDER = [
   'phoneSignin',
-  'waiting',
+  'needsYou',
   'takeover',
   'import',
   'setup',
-  'requests',
   'engine',
   'secret',
   'dictation',

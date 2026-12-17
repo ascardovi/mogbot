@@ -1,7 +1,7 @@
 /**
  * Every visible agent's open cards (and those closed unanswered in the last
  * week), read from the Mac wherever they are in its chat
- * (`agents_open_cards`), merged into the lines already loaded. Catch up lists
+ * (`agents_open_cards`), merged into the lines already loaded. Needs you lists
  * from this, so a card further up a long chat than its loaded page is still
  * there, and the chat itself never has to read back to it.
  *

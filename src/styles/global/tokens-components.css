@@ -31,7 +31,6 @@
   /* An agent row: its name and one line under it. Fixed, so a step's words,
      a wrap or a state change never moves the rows below. */
   --size-agents-list-row: 52px;
-  /* Catch up on the desk (direction 2): the queue beside the open card. */
   /* Chat bubbles, Grok's measurements (chat-spec-vs-grok.md): a faint ink tint
      for the agent's (4% in dark, 6% in light), 7x12 padding, 15/20 type, and
      the user's bubble at most 560px. */
@@ -43,9 +42,6 @@
   --agents-composer-button-radius: var(--radius-6);
   /* The quiet header's hint dot (spec-header-dropdown.md). */
   --size-hint-dot: 6px;
-  /* Catch up's entry (spec-catchup-entry, A): the hero's corners, the mid-run
-     bar's width, and the rows dimmed while the Mac can't be read. */
-  --catchup-head-button-pad: 10px; /* css-ok: the spec's 10px ghost-button padding in the Catch up header */
   /* The quiet header's name button: 32 tall. */
   --size-quiet-name-button: 32px;
   /* The quiet header's ⌄ panel: 344 wide, 30px rows, 14px task marks; it
@@ -64,20 +60,7 @@
   --size-agent-menu: 316px;
   --size-agent-tasks: 320px;
   --size-task-mark: 18px;
-  --size-catchup-queue: 360px;
-  --size-catchup-pane-min: 520px;
-  --size-catchup-card: 640px;
-  --size-catchup-narrow: 880px;
-  --size-catchup-action: 36px;
-  --catchup-title-size: 22px;
-  --catchup-row-size: 13.5px;
-  --catchup-card-radius: 16px;
-  --catchup-dot: 7px;
-  --catchup-ring: 48px;
-  --catchup-tile: 28px;
-  --catchup-meta-size: 12.5px;
-  --catchup-key-row: 32px;
-  --catchup-key-card: 28px;
+  --size-task-line-dot: 7px;
   /* The usage bar on the Agents foot's one line, beside its words. */
   --size-usage-line-bar: 48px;
   /* The band at the bottom of the sidebar list that fades into the footer. */

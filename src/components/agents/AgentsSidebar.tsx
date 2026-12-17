@@ -291,8 +291,8 @@ export function InFlightBell({
   current: boolean;
   onOpen: () => void;
 }) {
-  // "Needs you": what the bell counts (the phone's place for it is Catch up). The view
-  // it opens leads with its Needs you section (What's in flight is the rest).
+  // "Needs you": what the bell counts. With something waiting it opens the
+  // queue; with nothing, What's in flight.
   const label = count > 0 ? `Needs you · ${count}` : 'Needs you · nothing right now';
   return (
     <span className="agents-inflight-anchor agents-inflight">
@@ -316,22 +316,20 @@ export function InFlightBell({
 }
 
 /**
- * Catch up: one row under the search panel's border that never scrolls, the
+ * Needs you: one row under the search panel's border that never scrolls, the
  * height and hairline of a conversation row, so it lines up with the list.
- * A neutral tile where an agent's key sits; under the name, who is waiting
- * (an amber pill, never an agent's colour), or "All clear".
+ * It opens the queue (`NeedsYouQueue`). A neutral tile where an agent's key
+ * sits; under the name, who is waiting (an amber pill), or "Nothing right now".
  */
-export function CatchUpRow({
+export function NeedsYouRow({
   count,
   waiting,
-  open,
   collapsed,
   onOpen,
 }: {
   count: number;
   /** The agents waiting on you, in list order: their names make the second line. */
   waiting: readonly { name: string }[];
-  open: boolean;
   collapsed: boolean;
   onOpen: () => void;
 }) {
@@ -342,20 +340,19 @@ export function CatchUpRow({
     <button
       type="button"
       tabIndex={0}
-      className={`agents-list__row agents-catchup-row${open ? ' is-current' : ''}`}
-      aria-current={open ? 'page' : undefined}
+      className="agents-list__row agents-needs-you-row"
       onClick={onOpen}
     >
-      <span className="agents-catchup-row__tile" aria-hidden="true">
+      <span className="agents-needs-you-row__tile" aria-hidden="true">
         <CollaboratorsIcon size={14} />
         {/* The rail has no line to read: the count rides the tile's corner. */}
         {collapsed && count > 0 && (
-          <span className="agents-catchup-row__count">{count > 99 ? '99+' : count}</span>
+          <span className="agents-needs-you-row__count">{count > 99 ? '99+' : count}</span>
         )}
       </span>
       <span className="agents-list__text">
         <span className="agents-list__name">
-          <span className="agents-list__name-text">Catch up</span>
+          <span className="agents-list__name-text">Needs you</span>
         </span>
         {count > 0 ? (
           <span className="agents-list__preview agents-list__preview--pill">
@@ -365,7 +362,7 @@ export function CatchUpRow({
             {who && <span className="agents-list__rest">{who}</span>}
           </span>
         ) : (
-          <span className="agents-list__preview">All clear</span>
+          <span className="agents-list__preview">Nothing right now</span>
         )}
       </span>
     </button>

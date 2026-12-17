@@ -265,7 +265,7 @@
    when there is open work): muted, one line, no fill or border. */
 .agent-chat__subtitle {
   overflow: hidden;
-  font-size: var(--catchup-meta-size);
+  font-size: var(--font-size-12);
   color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
