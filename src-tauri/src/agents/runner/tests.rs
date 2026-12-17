@@ -615,11 +615,13 @@ fn the_recap_starts_after_the_last_fresh_start() {
     divider.fresh = true;
     let log = vec![
         said(MessageKind::User, "The old budget is secret"),
-        said(MessageKind::Agent, "Noted"),
+        said(MessageKind::Agent, "Which budget?"),
         divider,
         said(MessageKind::User, "New topic"),
         said(MessageKind::Agent, "Sure"),
     ];
+    // A routine or teammate can speak first after the switch.
+    assert!(recap_open(&log[..3]).is_empty());
     assert_eq!(recap_lines(&log), vec!["User: New topic", "You: Sure"]);
     assert_eq!(recap_lines(&log[..2]).len(), 2, "no divider: all of it");
 }
