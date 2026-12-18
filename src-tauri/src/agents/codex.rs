@@ -309,16 +309,74 @@ fn version_at_least(text: &str, (major, minor): (u64, u64)) -> bool {
 }
 
 /// `/bin/zsh -lc 'npm test'` → `npm test`: the command, as the agent wrote it.
-pub(super) fn unwrap_shell(command: &str) -> &str {
+///
+/// Codex shows the script it hands the shell as one quoted word. With no
+/// single quote in it that word is `'…'`; with one (a quoted address, a
+/// `--jq '…'` filter) it is `"…"` with `\"`, `\\`, `` \` `` and `\$` escaped,
+/// or a run of both kinds side by side. Left wrapped, the whole script read
+/// as a single word nothing could judge, so reads asked on a card (observed
+/// 18 Dec 2026: a plain `curl` GET of a public API and `gh api … --jq '…'`
+/// from Codex agents, each a card at Bold).
+///
+/// Only that exact shape is undone ([`one_quoted_word`]): anything else (a
+/// bare `\'`, a `$` or a backtick the outer quotes would have filled in,
+/// text after the word) is left as written, which asks.
+pub(super) fn unwrap_shell(command: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
     let inner = command
         .split_once(" -lc ")
         .or_else(|| command.split_once(" -c "))
         .filter(|(shell, _)| shell.starts_with('/') && !shell.contains(' '))
         .map_or(command, |(_, rest)| rest);
-    inner
+    let stripped = inner
         .strip_prefix('\'')
         .and_then(|s| s.strip_suffix('\''))
-        .unwrap_or(inner)
+        .unwrap_or(inner);
+    // Not a wrapped script, or one whose single quotes hold no quote.
+    if inner.len() == command.len() || (stripped.len() != inner.len() && !stripped.contains('\'')) {
+        return Cow::Borrowed(stripped);
+    }
+    match one_quoted_word(inner) {
+        Some(script) => Cow::Owned(script),
+        None => Cow::Borrowed(stripped),
+    }
+}
+
+/// The text of one shell word made only of quoted runs set side by side
+/// (`'…'` and `"…"`), as the shell would read it; `None` for anything else.
+/// Inside `"…"` only `\"`, `\\`, `` \` `` and `\$` are escapes, and a bare `$`
+/// or backtick (which the shell would fill in) is refused rather than
+/// guessed at.
+fn one_quoted_word(word: &str) -> Option<String> {
+    let mut out = String::with_capacity(word.len());
+    let mut chars = word.chars().peekable();
+    while let Some(open) = chars.next() {
+        match open {
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    c => out.push(c),
+                }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' => match chars.next()? {
+                        c @ ('"' | '\\' | '`' | '$') => out.push(c),
+                        // Any other pair is kept as written, as the shell does.
+                        c => {
+                            out.push('\\');
+                            out.push(c);
+                        }
+                    },
+                    '$' | '`' => return None,
+                    c => out.push(c),
+                }
+            },
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// What a Codex item is doing, as a timeline step: the item as the Claude
@@ -344,7 +402,7 @@ pub(super) fn call(item: &Value) -> Option<(String, Value)> {
     let (name, input) = match item.get("type")?.as_str()? {
         "command_execution" => (
             "Bash".to_string(),
-            serde_json::json!({ "command": unwrap_shell(item.get("command")?.as_str()?) }),
+            serde_json::json!({ "command": unwrap_shell(item.get("command")?.as_str()?).as_ref() }),
         ),
         "file_change" => (
             "Edit".to_string(),
@@ -769,5 +827,57 @@ mod tests {
         assert_eq!(unwrap_shell("/bin/zsh -lc 'npm test'"), "npm test");
         assert_eq!(unwrap_shell("/bin/bash -c ls"), "ls");
         assert_eq!(unwrap_shell("git status"), "git status");
+    }
+
+    /// Observed 18 Dec 2026 (fictional data here): Codex wraps a script
+    /// holding a single quote in double quotes. Left wrapped, a public GET
+    /// and a `gh api` read each asked on a card.
+    #[test]
+    fn a_double_quoted_script_is_read_as_the_shell_reads_it() {
+        assert_eq!(
+            unwrap_shell(
+                "/bin/zsh -lc \"cd maps && curl -fsS 'https://api.example.test/v1/height?lat=1.5,2.5' -o h.json\""
+            ),
+            "cd maps && curl -fsS 'https://api.example.test/v1/height?lat=1.5,2.5' -o h.json"
+        );
+        assert_eq!(
+            unwrap_shell(
+                "/bin/zsh -lc \"gh api repos/acme/site/commits/abc/status --jq '{state: .state}'\""
+            ),
+            "gh api repos/acme/site/commits/abc/status --jq '{state: .state}'"
+        );
+        // Its escapes: a quote, a backslash, a dollar and a backtick.
+        assert_eq!(
+            unwrap_shell(r#"/bin/zsh -lc "echo 'a' \"b\" \$HOME \`id\` c\\d""#),
+            r#"echo 'a' "b" $HOME `id` c\d"#
+        );
+        // Quoted runs side by side are one word.
+        assert_eq!(
+            unwrap_shell(r#"/bin/zsh -lc "echo it's"' done!'"#),
+            "echo it's done!"
+        );
+    }
+
+    /// Anything the outer shell would fill in, or that isn't one quoted
+    /// word, is never guessed at: it stays as written (and so asks).
+    #[test]
+    fn a_wrapper_that_isnt_one_quoted_word_is_left_alone() {
+        for kept in [
+            // A bare `$` or backtick inside double quotes.
+            r#"/bin/zsh -lc "curl https://x.example.test/?k=$TOKEN -d 'a'""#,
+            r#"/bin/zsh -lc "echo `cat ~/.ssh/id_ed25519` 'a'""#,
+            // Words after the script.
+            r#"/bin/zsh -lc "echo 'a'" extra"#,
+            // An unclosed quote.
+            r#"/bin/zsh -lc "echo 'a'"#,
+        ] {
+            let inner = kept.split_once(" -lc ").map(|(_, r)| r).unwrap_or(kept);
+            assert_eq!(unwrap_shell(kept), inner, "{kept}");
+        }
+        // Codex's own quoting of a quote in single quotes: as before.
+        assert_eq!(
+            unwrap_shell("/bin/zsh -lc 'ls '\\''~/x'\\'' && true'"),
+            "ls '\\''~/x'\\'' && true"
+        );
     }
 }

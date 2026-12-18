@@ -3141,6 +3141,10 @@ async fn ask_inner(
     if super::expiry::already_expired(&caller.id, &key) {
         return Answer::NotYet;
     }
+    // Already on its way to the go-live card from this turn (`set_aside_now`).
+    if runner::set_aside_already(&caller.id, &key) {
+        return Answer::NotYet;
+    }
     // The user allowed this very card after its wait ran out
     // (`answer_late`): asked again exactly as before, it goes through once.
     if plan.is_none() && call.is_none() && take_card_grant(&caller.id, &key) {
@@ -3201,6 +3205,24 @@ async fn ask_inner(
             Some(runner::from_outside(&caller.id) || super::exposure::read_outside(&caller.id));
     }
     let pointer = approval.title.clone();
+    // A teammate on a handed-off job: the user is asked once, on the go-live
+    // card in the chat where they asked for it (`runner::parked`). No card
+    // waits here, nothing points at one and nothing is announced; the call
+    // is parked at once and the agent carries on.
+    if runner::straight_to_go_live(&caller.id) {
+        card.approval = Some(approval.clone());
+        if runner::record_quietly(app, card.clone()).is_ok()
+            && runner::set_aside_now(app, caller, &approval)
+        {
+            super::notify::refresh_badge(app);
+            return Answer::NotYet;
+        }
+        // Not a step the go-live card can grant: it waits here, as before.
+        store::refresh_pending(&caller.id);
+        super::notify::refresh_badge(app);
+        runner::point_to_card(app, caller, &pointer);
+        return wait_on_card(app, caller, request_id, rx).await;
+    }
     card.approval = Some(approval);
     let _ = runner::record(app, card);
     store::refresh_pending(&caller.id);
@@ -3567,7 +3589,12 @@ pub fn answer_late(
         return Ok(());
     }
     match grant {
-        LateGrantOf::Call(tool, input) => grant_once(agent_id, &tool, &input),
+        LateGrantOf::Call(tool, input) => {
+            grant_once(agent_id, &tool, &input);
+            // "Allow lets it send there again … until the task finishes":
+            // the turn this wakes is that task (`data_out::carry`).
+            super::data_out::carry(agent_id, &tool, &input);
+        }
         LateGrantOf::Card(key) => grant_card_once(agent_id, &key),
     }
     // Said in the chat, so the turn that follows isn't a mystery.

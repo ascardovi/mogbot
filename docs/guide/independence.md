@@ -79,12 +79,16 @@ own download and install tools (`certutil -urlcache`, `bitsadmin`, `mshta`, `msi
 
 At Bold, the first time in a task that an agent sends data to a site (a request with a body, an
 upload, `scp` or `rsync` to another computer), it asks you once: "Send data to example.com?". Allow
-lets it send there again without asking until the task finishes; the next task asks again. That
+lets it send there again without asking until the task finishes; the next task asks again. If you
+answer after the agent has moved on (or on a "Do these under your name?" card for a teammate), the
+task is the work your Allow starts: the site stays allowed while the agent finishes it. That
 Allow covers sending data written in the command to that site, nothing more: anything worked out as it runs (`$(…)`, a `$NAME`) or read from a file (a body, header or query starting `@`, or curl's `--variable`), a
 signed-in request (a token or cookie), a delete, or a post to an app's API (Slack, GitHub, Vercel, a
 payment service) still asks as it always did. Feeding a file to `ssh`, `nc` or `openssl` counts as sending it. Reading a page never
 asks, and neither does sending to this computer (`localhost`). Data put in a web address itself (a
-GET request's query) isn't caught by this. A script the agent runs (`python3 -c …`, a here-document,
+GET request's query) isn't caught by this, and neither is the same thing written as `curl -G` with
+its values on the line; a value read from a file, worked out as it runs, or that looks like a key
+or password still asks. A script the agent runs (`python3 -c …`, a here-document,
 a script file it just wrote) runs without a card when it works on files on this computer: counting
 rows, reading spreadsheets, rewriting a file. One whose code posts, uploads or mails somewhere other
 than this computer (`requests.post`, `fetch` with a body, `smtplib`) asks, as `curl -X POST` does.

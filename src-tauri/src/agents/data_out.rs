@@ -24,12 +24,66 @@ use super::go_hard::{base, commands, unwrapped};
 static ALLOWED: LazyLock<Mutex<HashMap<String, HashSet<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// A turn starts: no host is allowed yet.
+/// Hosts allowed on a card answered after its turn had moved on (a late
+/// Allow, or a hand-off's go-live card): kept for the turn that Allow wakes,
+/// with when. The card said "Allow lets it send there again without asking,
+/// until the task finishes", and the task is done by that next turn.
+/// Observed 18 Dec 2026: the same site asked three times in four minutes,
+/// each Allow granting one exact call and nothing for the retry after it
+/// (a header added after a 406, then the same call again after a 502).
+static CARRIED: LazyLock<Mutex<HashMap<String, Carried>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+type Carried = (HashSet<String>, std::time::SystemTime);
+
+/// How long a late Allow's hosts wait for the turn it wakes (the same hour
+/// its one call stays granted, `mcp`'s late grants).
+const CARRY_FOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// A turn starts: no host is allowed yet, except those the user allowed on
+/// a card since the last one ([`carry`]).
 pub fn begin_turn(agent_id: &str) {
-    ALLOWED
+    begin_turn_at(agent_id, std::time::SystemTime::now());
+}
+
+fn begin_turn_at(agent_id: &str, now: std::time::SystemTime) {
+    let carried = CARRIED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(agent_id);
+        .remove(agent_id)
+        // By the wall clock: a clock set back ends it (a card, never more).
+        .filter(|(_, at)| now.duration_since(*at).is_ok_and(|age| age < CARRY_FOR))
+        .map(|(hosts, _)| hosts);
+    let mut allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
+    match carried {
+        Some(hosts) if !hosts.is_empty() => {
+            allowed.insert(agent_id.to_string(), hosts);
+        }
+        _ => {
+            allowed.remove(agent_id);
+        }
+    }
+}
+
+/// The user allowed this call on a card nobody was waiting on any more
+/// (`mcp::answer_late`, `runner::go_live`): the hosts it sends data to are
+/// allowed for the turn that Allow starts, as the card said. Nothing for a
+/// call that sends no data.
+pub fn carry(agent_id: &str, tool: &str, input: &serde_json::Value) {
+    carry_at(agent_id, tool, input, std::time::SystemTime::now());
+}
+
+fn carry_at(agent_id: &str, tool: &str, input: &serde_json::Value, at: std::time::SystemTime) {
+    let hosts = of_call(tool, input);
+    if hosts.is_empty() {
+        return;
+    }
+    let mut carried = CARRIED.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = carried
+        .entry(agent_id.to_string())
+        .or_insert_with(|| (HashSet::new(), at));
+    entry.0.extend(hosts);
+    entry.1 = at;
 }
 
 /// The hosts allowed so far in the agent's turn.
@@ -162,6 +216,7 @@ pub fn new_hosts(command: &str, allowed: &[String]) -> Vec<String> {
 /// Every outside host the command line sends a body or a file to.
 pub fn hosts(command: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let dynamic = super::go_hard::curl_dynamic(command, 0);
     for words in commands(command) {
         let all: Vec<&str> = words.iter().map(String::as_str).collect();
         let rest = unwrapped(&all);
@@ -170,7 +225,7 @@ pub fn hosts(command: &str) -> Vec<String> {
         };
         let name = base(prog).to_ascii_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
-        let mut found = sends_to(&name, args);
+        let mut found = sends_to(&name, args, dynamic);
         // `ssh host 'cat > k' < ~/.ssh/id_rsa`: a network client fed a
         // file or a here-string sends it there.
         let fed = args.iter().enumerate().any(|(i, a)| {
@@ -301,7 +356,144 @@ fn client_host(prog: &str, args: &[&str]) -> Vec<String> {
     }
 }
 
-fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
+/// A `curl` short-flag word that sends a body: `-d`, `-F` or `-T`, alone
+/// or in a cluster (`-sSd`, `-sGd`), before any flag that takes a value
+/// (what follows that one is its value, not flags).
+fn short_cluster_sends(a: &str) -> bool {
+    let Some(flags) = a.strip_prefix('-').filter(|f| !f.starts_with('-')) else {
+        return false;
+    };
+    for ch in flags.chars() {
+        if matches!(ch, 'd' | 'F' | 'T') {
+            return true;
+        }
+        if "owHuAebcKxmXrCEUYyz".contains(ch) {
+            return false;
+        }
+    }
+    false
+}
+
+/// `curl -G` / `--get` with every `-d` / `--data*` value written on the
+/// line: curl puts that data in the address and sends a GET, so it is a
+/// read with a query, like the same address typed out (`go_hard`'s `curl`
+/// reads `-G` the same way). Observed 18 Dec 2026: an OpenStreetMap query
+/// (`curl -G … --data-urlencode 'data=…'`) asked "sends data to" four times
+/// in one afternoon.
+///
+/// Never when something other than the words on the line would go out: a
+/// value read from a file (`@file`, `--data-urlencode name@file`), a form or
+/// upload (`-F`, `-T`, `--json`), `--variable` / `--expand-*`, or a method
+/// named that writes. A value worked out as the line runs (`$VAR`, `$(…)`,
+/// a backtick) is the caller's to refuse (`dynamic` in [`sends_to`]).
+fn get_with_query_on_the_line(args: &[&str]) -> bool {
+    let reads = |m: &str| matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD");
+    // On the line, and not a file: `@f`, or `name@f` for `--data-urlencode`.
+    let inline = |v: Option<&str>, urlencode: bool| {
+        v.is_some_and(|v| {
+            !v.starts_with('@')
+                && !(urlencode && v.split_once('@').is_some_and(|(n, _)| !n.contains('=')))
+        })
+    };
+    let mut get = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        let next = args.get(i + 1).copied();
+        if a == "--get" {
+            get = true;
+        } else if a == "-X" || a == "--request" {
+            if !next.is_some_and(reads) {
+                return false;
+            }
+            i += 2;
+            continue;
+        } else if let Some(m) = a.strip_prefix("--request=") {
+            if !reads(m) {
+                return false;
+            }
+        } else if a.starts_with("--form")
+            || a.starts_with("--upload-file")
+            || a.starts_with("--json")
+            || a.starts_with("--variable")
+            || a.starts_with("--expand-")
+            || a.starts_with("--url-query")
+        {
+            return false;
+        } else if a.starts_with("--data") {
+            let urlencode = a.starts_with("--data-urlencode");
+            match a.split_once('=') {
+                Some((_, v)) => {
+                    if !inline(Some(v), urlencode) {
+                        return false;
+                    }
+                }
+                None => {
+                    if !inline(next, urlencode) {
+                        return false;
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            let flags = &a[1..];
+            for (n, ch) in flags.char_indices() {
+                let rest = &flags[n + ch.len_utf8()..];
+                match ch {
+                    'G' => get = true,
+                    'F' | 'T' => return false,
+                    'X' => {
+                        let m = if rest.is_empty() { next } else { Some(rest) };
+                        if !m.is_some_and(reads) {
+                            return false;
+                        }
+                        if rest.is_empty() {
+                            i += 1;
+                        }
+                        break;
+                    }
+                    'd' => {
+                        let v = if rest.is_empty() { next } else { Some(rest) };
+                        if !inline(v, false) {
+                            return false;
+                        }
+                        if rest.is_empty() {
+                            i += 1;
+                        }
+                        break;
+                    }
+                    // Short flags that take a value end the cluster.
+                    'o' | 'w' | 'H' | 'u' | 'A' | 'e' | 'b' | 'c' | 'K' | 'x' | 'm' | 'r' | 'C'
+                    | 'E' | 'U' | 'Y' | 'y' | 'z' => {
+                        // `-H @file` reads a file into the request.
+                        let v = if rest.is_empty() { next } else { Some(rest) };
+                        if ch == 'K' || (ch == 'H' && v.is_some_and(|v| v.contains('@'))) {
+                            return false;
+                        }
+                        if rest.is_empty() {
+                            i += 1;
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        } else if a.starts_with("--config")
+            || (a == "--header" && next.is_some_and(|v| v.contains('@')))
+            || (a.starts_with("--header=") && a.contains('@'))
+        {
+            // A config file, or `-H @file`: read into the request.
+            return false;
+        }
+        i += 1;
+    }
+    get
+}
+
+/// `dynamic`: the line's `curl` words are worked out as it runs
+/// (`go_hard::curl_dynamic`), so what goes out can't be read from them.
+fn sends_to(prog: &str, args: &[&str], dynamic: bool) -> Vec<String> {
     let lower: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
     let flag = |f: &[&str]| lower.iter().any(|a| f.iter().any(|f| a.starts_with(f)));
     let urls = || url_hosts(args);
@@ -312,15 +504,13 @@ fn sends_to(prog: &str, args: &[&str]) -> Vec<String> {
         "curl" => {
             // Case matters: `-f` is --fail and `-D` dumps headers.
             let body = args.iter().any(|a| {
-                (a.starts_with("-d") && !a.starts_with("--"))
-                    || a.starts_with("--data")
+                a.starts_with("--data")
                     || *a == "--json"
-                    || a.starts_with("-F")
                     || a.starts_with("--form")
-                    || a.starts_with("-T")
                     || a.starts_with("--upload-file")
+                    || short_cluster_sends(a)
             });
-            if body {
+            if body && !(get_with_query_on_the_line(args) && !dynamic) {
                 curl_hosts(args)
             } else {
                 Vec::new()

@@ -14,6 +14,13 @@
 //!   that prepared it. Allow there grants each step exactly as it was asked
 //!   and hands it back to that agent, whose answer comes back to report
 //!   ([`go_live`]).
+//! - That go-live card is the only card such a step gets. A teammate's ask
+//!   on a handed-off job is set aside the moment it is made
+//!   ([`straight_to_go_live`], [`set_aside_now`]): no grace, no card waiting
+//!   in its own chat, no "is waiting on your OK in its chat" line and no
+//!   notification for it. The user is asked once, where they asked for the
+//!   job (the owner, 18 Dec 2026: 13 of a day's 26 cards were the same ask
+//!   shown a second time).
 //! - A late Allow or No on a card starts a turn in the conversation it was
 //!   raised in ([`enqueue_app_in`], `mcp::answer_late`); a card nobody
 //!   answered in a day expires with a line the agent's next turn is told
@@ -32,6 +39,14 @@ static PARKED: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
 /// Steps teammates parked on a job this agent handed them, waiting for this
 /// agent's turn to end (or go further up).
 static FORWARDED: LazyLock<Mutex<HashMap<String, Vec<Parked>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Steps a teammate asked for on a handed-off job, set aside the moment
+/// they were asked ([`set_aside_now`]): taken with the rest when its turn
+/// ends. In memory, like the turn itself: its card in the chat is already
+/// closed, so a quit mid-turn leaves nothing asking (the agent was told
+/// "parked", and asks again when it next needs it).
+static SET_ASIDE: LazyLock<Mutex<HashMap<String, Vec<Parked>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// What a teammate's answer says about its parked steps, for its asker.
@@ -101,6 +116,70 @@ fn take_forwarded(agent_id: &str) -> Vec<Parked> {
     lock!(FORWARDED).remove(agent_id).unwrap_or_default()
 }
 
+/// Whom this turn's parked steps go up to: the first agent it owes an
+/// answer that still exists. `None` for the user's own turn.
+pub(crate) fn hands_up_to(agent_id: &str) -> Option<AgentRef> {
+    let asker = lock!(RUNTIMES)
+        .get(agent_id)
+        .and_then(|r| r.owed.first().cloned());
+    asker.filter(|a| store::get(&a.id).is_ok())
+}
+
+/// Whether an ask made now in this agent's turn skips its own chat and goes
+/// straight to the go-live card: the turn answers another agent alone (none
+/// of the user's own words in it, `delegated`) and its answer goes back up
+/// to an agent that still exists. A turn the user is talking to keeps its
+/// card and its grace: they are right there to tap it.
+pub(crate) fn straight_to_go_live(agent_id: &str) -> bool {
+    goes_straight_up(delegated(agent_id), hands_up_to(agent_id).is_some())
+}
+
+/// [`straight_to_go_live`], from what the turn is. Pure.
+pub fn goes_straight_up(delegated: bool, has_asker: bool) -> bool {
+    delegated && has_asker
+}
+
+/// Keep a step for this turn's go-live card. `false` when the same ask is
+/// already kept (asked twice in one turn: still one step).
+pub fn keep_set_aside(agent_id: &str, item: Parked) -> bool {
+    let mut map = lock!(SET_ASIDE);
+    let list = map.entry(agent_id.to_string()).or_default();
+    if list.iter().any(|i| i.key == item.key) {
+        return false;
+    }
+    list.push(item);
+    true
+}
+
+/// Whether this turn already set aside an ask with this key.
+pub fn set_aside_already(agent_id: &str, key: &str) -> bool {
+    lock!(SET_ASIDE)
+        .get(agent_id)
+        .is_some_and(|l| l.iter().any(|i| i.key == key))
+}
+
+fn take_set_aside(agent_id: &str) -> Vec<Parked> {
+    lock!(SET_ASIDE).remove(agent_id).unwrap_or_default()
+}
+
+/// A teammate on a handed-off job just raised this card (already written to
+/// its chat, quietly): it becomes a step for the go-live card and its own
+/// card closes at once, so the user is asked once, in the chat where they
+/// asked. `false` when the card isn't one an Allow there could grant (it
+/// then waits in the agent's own chat as before).
+pub(crate) fn set_aside_now(
+    app: &AppHandle,
+    agent: &store::Agent,
+    approval: &store::Approval,
+) -> bool {
+    let Some(item) = item_for(agent, approval) else {
+        return false;
+    };
+    keep_set_aside(&agent.id, item);
+    set_aside(app, &agent.id, &approval.request_id);
+    true
+}
+
 /// The line a teammate's answer carries up about what it parked, once.
 pub(super) fn take_told_up(agent_id: &str) -> Option<String> {
     lock!(TOLD_UP).remove(agent_id)
@@ -159,6 +238,21 @@ pub(super) fn item_for(agent: &store::Agent, a: &store::Approval) -> Option<Park
         kind,
         target,
     })
+}
+
+/// A turn's own steps for its go-live card: those still on a card in its
+/// chat, then those set aside as they were asked, each ask once.
+pub fn join_steps(parked: &[Parked], early: &[Parked]) -> Vec<Parked> {
+    let mut items = parked.to_vec();
+    for item in early {
+        if !items
+            .iter()
+            .any(|i| i.request_id == item.request_id || i.key == item.key)
+        {
+            items.push(item.clone());
+        }
+    }
+    items
 }
 
 /// The go-live plan for a job's parked steps, as the card in the user's chat
@@ -222,7 +316,10 @@ pub(super) fn end_turn(app: &AppHandle, agent_id: &str) {
         .filter_map(|id| store::find_approval(agent_id, id).ok().flatten())
         .filter_map(|a| item_for(&me, &a))
         .collect();
-    let mut items = mine.clone();
+    // Asks set aside the moment they were made (`set_aside_now`): their
+    // cards are closed already.
+    let early = take_set_aside(agent_id);
+    let mut items = join_steps(&mine, &early);
     for item in take_forwarded(agent_id) {
         if !items.iter().any(|i| i.request_id == item.request_id) {
             items.push(item);
@@ -251,7 +348,10 @@ pub(super) fn end_turn(app: &AppHandle, agent_id: &str) {
         forward(&asker.id, items);
         return;
     }
-    if items.iter().all(|i| i.agent.id == agent_id) {
+    // All its own cards, all still up in its chat: a line pointing at them.
+    // A step whose card was closed early needs the go-live card to be asked
+    // at all (its asker has gone since).
+    if early.is_empty() && items.iter().all(|i| i.agent.id == agent_id) {
         let mut line = new_message(agent_id, MessageKind::Note, waiting_line(&items));
         line.fix = Some(store::NoteFix::Waiting);
         let _ = record_in_turn(app, line);
@@ -347,7 +447,12 @@ pub fn go_live(app: &AppHandle, root_id: &str, card: &str, allow: bool) -> bool 
             for i in &mine {
                 match (&i.plan, &i.tool, &i.input) {
                     (Some(plan), _, _) => plan_grant::grant(&agent.id, plan, now),
-                    (None, Some(tool), Some(input)) => mcp::grant_once(&agent.id, tool, input),
+                    (None, Some(tool), Some(input)) => {
+                        mcp::grant_once(&agent.id, tool, input);
+                        // A site it sends data to stays allowed for the turn
+                        // this starts, as its card said (`data_out::carry`).
+                        crate::agents::data_out::carry(&agent.id, tool, input);
+                    }
                     _ => mcp::grant_card_once(&agent.id, &i.key),
                 }
             }

@@ -280,3 +280,135 @@ fn many_expired_cards_leave_one_line_per_conversation() {
         "Expired unanswered: Push 1. Ask again if you still want it."
     );
 }
+
+fn as_ref(a: &store::Agent) -> AgentRef {
+    AgentRef {
+        id: a.id.clone(),
+        name: a.name.clone(),
+    }
+}
+
+/// Put `agent` in a running turn: answering `asker` alone (a hand-off), or
+/// with the user's own message in it.
+fn in_turn(agent: &store::Agent, asker: Option<&store::Agent>, user_asked: bool) {
+    lock!(RUNTIMES).insert(
+        agent.id.clone(),
+        Runtime {
+            running: true,
+            origin: asker.filter(|_| !user_asked).map(|a| a.id.clone()),
+            user_asked,
+            owed: asker.map(as_ref).into_iter().collect(),
+            ..Default::default()
+        },
+    );
+}
+
+/// The owner, 18 Dec 2026: 13 of a day's 26 cards were a teammate's ask
+/// shown a second time. A teammate (here "Map Lab", fictional) working on a
+/// job the Chief handed it raised a card in its own chat, with a "Map Lab is
+/// waiting on your OK in its chat" line in the Chief's; when its turn ended
+/// the card closed and the same ask came back as a go-live card in the
+/// Chief's chat. Now such an ask goes straight to the go-live card.
+#[test]
+fn a_teammates_ask_on_a_handed_off_job_goes_straight_to_the_go_live_card() {
+    with_root(|| {
+        let chief = agent("Chief");
+        let lab = agent("Map Lab");
+        // Answering the Chief alone: straight up, to the Chief.
+        in_turn(&lab, Some(&chief), false);
+        assert_eq!(hands_up_to(&lab.id).map(|a| a.id), Some(chief.id.clone()));
+        assert!(straight_to_go_live(&lab.id));
+        // The user's own message is in the turn: they are right there, so
+        // the card and its grace stay in this chat.
+        in_turn(&lab, Some(&chief), true);
+        assert!(!straight_to_go_live(&lab.id));
+        // The user's own turn, nobody to hand up to.
+        in_turn(&lab, None, true);
+        assert!(hands_up_to(&lab.id).is_none());
+        assert!(!straight_to_go_live(&lab.id));
+        // Its asker was deleted since: the card stays where it can be seen.
+        in_turn(&lab, Some(&chief), false);
+        store::delete(&chief.id).unwrap();
+        assert!(!straight_to_go_live(&lab.id));
+        // Not in a turn at all.
+        lock!(RUNTIMES).remove(&lab.id);
+        assert!(!straight_to_go_live(&lab.id));
+    });
+    assert!(goes_straight_up(true, true));
+    assert!(!goes_straight_up(true, false));
+    assert!(!goes_straight_up(false, true));
+}
+
+/// What `set_aside_now` does to the records: the step is kept for the
+/// go-live card, and the teammate's own card is closed at once, so nothing
+/// waits in its chat and it isn't counted as needing the user. One ask, one
+/// card: the go-live card.
+#[test]
+fn a_step_set_aside_as_it_is_asked_leaves_no_card_waiting_in_the_teammates_chat() {
+    with_root(|| {
+        let chief = agent("Chief");
+        let lab = agent("Map Lab");
+        let input =
+            json!({ "command": "curl -d 'area=1,2,3,4' https://maps.example/api/interpreter" });
+        let mut asked = card("r1", "Bash", input.clone());
+        asked.summary = Some(
+            "This task sends data to maps.example. Allow lets it send there again without asking, until the task finishes."
+                .into(),
+        );
+        post(&lab.id, asked.clone(), store::now_ms());
+        assert_eq!(store::get(&lab.id).unwrap().pending_approvals, 1);
+        // Kept as a step, exactly as asked.
+        let item = item_for(&lab, &asked).unwrap();
+        assert!(keep_set_aside(&lab.id, item.clone()));
+        assert!(set_aside_already(&lab.id, &expiry::key_for(&asked)));
+        // The same ask again in the same turn is still one step, and
+        // `mcp::ask_inner` raises no second card for it.
+        assert!(!keep_set_aside(&lab.id, item.clone()));
+        // Another call is another step.
+        let other = card("r2", "Bash", json!({ "command": "git push origin main" }));
+        assert!(!set_aside_already(&lab.id, &expiry::key_for(&other)));
+        // Its own card closes at once.
+        store::expire_card(&lab.id, "r1", expiry::Expiry::MovedOn).unwrap();
+        store::refresh_pending(&lab.id);
+        assert_eq!(store::get(&lab.id).unwrap().pending_approvals, 0);
+        assert!(store::pending_approvals(&lab.id).unwrap().is_empty());
+        let closed = store::find_approval(&lab.id, "r1").unwrap().unwrap();
+        assert_eq!(closed.status, ApprovalStatus::Expired);
+        // A closed card can't be parked a second time when the turn ends.
+        assert!(item_for(&lab, &closed).is_none());
+        // The turn ends: the step is taken once, and the Chief's go-live
+        // card lists it once, named with the agent that prepared it.
+        let early = take_set_aside(&lab.id);
+        assert_eq!(early, vec![item.clone()]);
+        assert!(take_set_aside(&lab.id).is_empty());
+        let steps = join_steps(&[], &early);
+        let plan = go_live_plan(&chief.id, &steps);
+        assert_eq!(plan.actions.len(), 1);
+        assert_eq!(
+            plan.actions[0].summary,
+            "Map Lab: This task sends data to maps.example. Allow lets it send there again without asking, until the task finishes."
+        );
+        // Allow on it grants the exact call it asked for.
+        assert_eq!(steps[0].tool.as_deref(), Some("Bash"));
+        assert_eq!(steps[0].input.as_ref(), Some(&input));
+    });
+}
+
+/// A turn's steps for its go-live card: cards still up in its chat first,
+/// then those set aside early, the same ask never twice.
+#[test]
+fn early_and_parked_steps_join_without_repeats() {
+    with_root(|| {
+        let lab = agent("Map Lab");
+        let a = item_for(&lab, &card("r1", "Bash", json!({ "command": "git push" }))).unwrap();
+        let b = item_for(
+            &lab,
+            &card("r2", "Bash", json!({ "command": "vercel --prod" })),
+        )
+        .unwrap();
+        // The same call asked again under another card id.
+        let again = item_for(&lab, &card("r3", "Bash", json!({ "command": "git push" }))).unwrap();
+        let steps = join_steps(&[a.clone()], &[again, b.clone(), b.clone()]);
+        assert_eq!(steps, vec![a, b]);
+    });
+}

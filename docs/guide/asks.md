@@ -18,6 +18,11 @@ it and stops. When the answer lands, that agent picks it up on its own and tells
 the conversation where you asked, even if you asked the same teammate something else in another chat.
 You can watch the teammate work in its own chat meanwhile.
 
+If the teammate needs your OK for something (a push, a send), you are asked once, in the chat where
+you asked: a "Do these under your name?" card listing every step left, each with the agent that
+prepared it. Nothing waits for you in the teammate's own chat. Allow, and each agent does its step
+and reports back.
+
 Some asks are refused straight away, and the agent tells you why:
 
 - **The teammate is paused.** Resume it from its chat, then ask again.

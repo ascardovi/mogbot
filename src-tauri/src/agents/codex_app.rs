@@ -745,7 +745,7 @@ impl Conversation {
                 let command = str_at(params, "/command").unwrap_or("");
                 let call = (
                     "Bash".to_string(),
-                    json!({ "command": super::codex::unwrap_shell(command) }),
+                    json!({ "command": super::codex::unwrap_shell(command).as_ref() }),
                 );
                 vec![ask(
                     Some(call),

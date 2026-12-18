@@ -2332,9 +2332,15 @@ fn text_asks(command: &str, depth: u8) -> bool {
     // opens a line with `{"a", …`, `IFS=` in a string) is no shell line.
     // Bodies a shell runs are kept (`without_heredoc_data`).
     let line = without_heredoc_data(command);
+    // A pipe is read on the line without that data too: a script's text
+    // written to a file (`cat > fix.py <<'EOF'`) is full of `|` that pipe
+    // nothing (a closure's `|w|`, a regex, a table), and an apostrophe in
+    // one of its comments left a quote open so the rest read as a pipe into
+    // a program (observed 18 Dec 2026: a card for writing and running a
+    // local Python script). A body a shell runs is still on `line`.
     if sets_word_split(&line)
         || brace_program(&line)
-        || pipes_code_in(command)
+        || pipes_code_in(&line)
         || substituted_code(command)
         || heredoc_made_code(command)
         || xargs_hands_paths(&line)
@@ -4771,6 +4777,11 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
             if !off_mac() {
                 return false;
             }
+            // `-G`: the `-d` values go in the address (`data_out` lets that
+            // run as the read it is), so they are read as a query here.
+            let get = args.iter().any(|a| {
+                *a == "--get" || (a.starts_with('-') && !a.starts_with("--") && a.contains('G'))
+            });
             let mut it = args.iter().copied();
             while let Some(a) = it.next() {
                 let (flag, inline) = match a.split_once('=') {
@@ -4778,9 +4789,20 @@ fn leaks_secret(prog: &str, args: &[&str], ctx: &Ctx) -> bool {
                     _ if a.starts_with("-H") && a.len() > 2 && !a.starts_with("--") => {
                         ("-H", Some(&a[2..]))
                     }
+                    _ if get && a.starts_with("-d") && a.len() > 2 && !a.starts_with("--") => {
+                        ("-d", Some(&a[2..]))
+                    }
                     _ => (a, None),
                 };
                 match flag {
+                    f if get && (f == "-d" || f.starts_with("--data")) => {
+                        let v = inline.or_else(|| it.next()).unwrap_or("");
+                        if holds_secret(v, secrets)
+                            || carries_secret(&format!("https://x.invalid/?{v}"), secrets)
+                        {
+                            return true;
+                        }
+                    }
                     "-H" | "--header" | "--proxy-header" => {
                         let v = inline.or_else(|| it.next()).unwrap_or("");
                         if header_carries_secret(v, secrets) {
@@ -6116,7 +6138,7 @@ fn curl_config(args: &[&str]) -> bool {
 /// lexer runs a backtick as its own command and expands names, so curl's
 /// own words can't show it (CTO rounds 3 and 4, 3 Dec). Read in text
 /// handed to a shell too, nested.
-fn curl_dynamic(command: &str, depth: u8) -> bool {
+pub(super) fn curl_dynamic(command: &str, depth: u8) -> bool {
     let chars: Vec<char> = command.chars().collect();
     let mut stmts: Vec<String> = Vec::new();
     let mut cur = String::new();
