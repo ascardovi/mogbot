@@ -53,6 +53,16 @@ pub(super) fn args(
         format!("mcp__{}", prompts::SERVER_KEY),
         "--append-system-prompt-file".into(),
         system_prompt_file.to_string(),
+        // Since 2.1.267 a resumed session reuses the prompt it started with,
+        // so a change to what the prompt carries (the agent's level, the
+        // stricter one for a turn answering outside text, declined apps,
+        // saved skills, the Chief's team, a bound agent's memory) never
+        // reached it until a new conversation. Rendered fresh instead: the
+        // prompt is the same from turn to turn unless one of those changed,
+        // so the cache holds, and a real change is read on the next turn.
+        // Verified on 2.1.352.
+        "--system-prompt-snapshot".into(),
+        "off".into(),
     ]);
     for dir in add_dirs {
         args.extend(["--add-dir".to_string(), dir.clone()]);
@@ -148,6 +158,12 @@ mod tests {
             .position(|a| a == "--append-system-prompt-file")
             .unwrap();
         assert_eq!(turn[at + 1], "/s/prompt.md");
+        // Read fresh each turn, so a change reaches a resumed conversation.
+        let at = turn
+            .iter()
+            .position(|a| a == "--system-prompt-snapshot")
+            .unwrap();
+        assert_eq!(turn[at + 1], "off");
         // `pkill -f vite` matches argv: nothing there may be a briefing's size.
         let total: usize = turn.iter().map(String::len).sum();
         assert!(total < 2048, "argv is {total} bytes");

@@ -792,13 +792,19 @@ Codex 0.166 on this Mac):
   `pre_tokens` 29,470 → `post_tokens` 9,602, and a `result` with no
   `assistant` event); the summary kept the fictional project and its open
   ask. `--settings` with `autoCompactEnabled` is accepted.
-- Observed (`claude --help`): `--system-prompt-snapshot` is on by default:
-  the system prompt (ours included) is recorded on a conversation's first
-  request and reused verbatim on every resume **until it is compacted**. So a
-  changed policy, level or (for a bound agent) memory reaches an old
-  conversation only after a compaction or a fresh start; the tidy is also
-  what refreshes it. The bound agent's memory section now says it may be
-  older than the file.
+- Observed (`claude --help`): `--system-prompt-snapshot` is on by default
+  (since 2.1.267): the system prompt (ours included) is recorded on a
+  conversation's first request and reused verbatim on every resume **until
+  it is compacted**. So a changed level, declined app, saved skill, the
+  Chief's team or (for a bound agent) memory reached an old conversation only
+  after a compaction or a fresh start. Every turn now passes
+  `--system-prompt-snapshot off` (`claude::args`), so the prompt is read
+  fresh and a change arrives on the next turn, as Codex's does
+  (`codex_app::refresh_briefing`). Our prompt is the same from turn to turn
+  unless one of those changed, so the cache still holds; a change costs one
+  rewrite of the conversation's cache. Checked on 2.1.352: with the snapshot
+  on, a resumed session answered from its first prompt; with it off, from the
+  new one.
 - Documented ([context-window](https://code.claude.com/docs/en/context-window.md),
   [memory](https://code.claude.com/docs/en/memory.md)): after compaction the
   system prompt still applies and the project-root CLAUDE.md is re-read from

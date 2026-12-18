@@ -64,9 +64,10 @@ An agent's briefing is what it's told to do and how. Change it in the agent's ed
 agent**), or tell the Chief what to change. A new agent opens with a short welcome in its
 own voice and three things you can tap to start.
 
-When a briefing changes, an existing Codex conversation gets the update on its next turn,
-and keeps its chat and history. An older Codex can't take the update: the conversation
-carries on with its earlier briefing until Codex is updated or you start a new conversation.
+When a briefing changes, an existing conversation gets the update on its next turn,
+and keeps its chat and history, on Claude Code and Codex alike. An older Codex can't take
+the update: the conversation carries on with its earlier briefing until Codex is updated or
+you start a new conversation.
 
 ## Edit agent
 
