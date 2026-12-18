@@ -908,7 +908,9 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len());
     let mut quote: Option<char> = None;
-    let mut pending: Vec<(String, bool)> = Vec::new();
+    // Each here-document waiting for its body: its closing word, `<<-`,
+    // and whether that word was quoted (the shell then fills nothing in).
+    let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut line_start = 0;
     let mut i = 0;
     while i < chars.len() {
@@ -935,10 +937,29 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                 continue;
             }
             '\'' | '"' => quote = Some(c),
+            // A comment: its `<<` opens nothing, so the lines after it are
+            // commands, not a body (`echo hi # <<X`).
+            '#' if i == line_start
+                || chars[i - 1].is_whitespace()
+                || matches!(chars[i - 1], ';' | '&' | '|' | '(' | ')') =>
+            {
+                while i < chars.len() && chars[i] != '\n' {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                continue;
+            }
             '<' if chars.get(i + 1) == Some(&'<') => {
                 if chars.get(i + 2) == Some(&'<') {
                     out.push_str("<<<");
                     i += 3;
+                    continue;
+                }
+                // `$((1<<2))`: a shift, not a here-document.
+                let before: String = chars[line_start..i].iter().collect();
+                if before.matches("((").count() > before.matches("))").count() {
+                    out.push_str("<<");
+                    i += 2;
                     continue;
                 }
                 let mut j = i + 2;
@@ -950,17 +971,24 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                     j += 1;
                 }
                 let mut delim = String::new();
+                let mut quoted = false;
                 while let Some(&d) = chars.get(j) {
                     if d.is_whitespace() || matches!(d, ';' | '&' | '|' | '<' | '>' | '(' | ')') {
                         break;
                     }
+                    // `<<EOF\` then a new line: the line carries on (`| bash`).
+                    if d == '\\' && chars.get(j + 1) == Some(&'\n') {
+                        break;
+                    }
                     if d != '\'' && d != '"' && d != '\\' {
                         delim.push(d);
+                    } else {
+                        quoted = true;
                     }
                     j += 1;
                 }
                 if !delim.is_empty() {
-                    pending.push((delim, tabs));
+                    pending.push((delim, tabs, quoted));
                 }
                 out.extend(&chars[i..j]);
                 i = j;
@@ -969,13 +997,26 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
             '\n' if !pending.is_empty() => {
                 out.push('\n');
                 let line: String = chars[line_start..i].iter().collect();
-                let runs = line
+                // The shell's name however it is quoted (`"bash"`, `ba''sh`,
+                // `\bash`), a program named by a variable (`$sh <<EOF`), or
+                // a pipe whose other end is past the body (`cat <<EOF |`).
+                let bare: String = line
+                    .chars()
+                    .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                    .collect();
+                let runs = bare
                     .split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
-                    .any(|w| RUNS_ITS_INPUT.contains(&base(w)));
+                    .any(|w| RUNS_ITS_INPUT.contains(&base(w)))
+                    || bare.trim_end().ends_with('|')
+                    || bare.trim_end().ends_with("|&")
+                    || bare
+                        .split([';', '&', '|', '(', ')', '{', '}'])
+                        .filter_map(|seg| seg.split_whitespace().find(|w| !is_assignment(w)))
+                        .any(|w| w.starts_with(['$', '`']));
                 let rest: String = chars[i + 1..].iter().collect();
                 let mut bodies = rest.split_inclusive('\n');
                 let mut used = 0;
-                for (delim, tabs) in pending.drain(..) {
+                for (delim, tabs, quoted) in pending.drain(..) {
                     let mut closed = false;
                     let mut data = String::new();
                     for body in bodies.by_ref() {
@@ -993,6 +1034,21 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
                                 for lit in string_literals(&data) {
                                     out.push_str(&lit);
                                     out.push('\n');
+                                }
+                            }
+                            // An unquoted closing word: the shell runs each
+                            // `$(…)` and backtick in the body as it writes
+                            // it, so those are kept as commands.
+                            if !quoted {
+                                match heredoc_substitutions(&data) {
+                                    Some(runs) => {
+                                        for run in runs {
+                                            out.push_str(": ");
+                                            out.push_str(&run);
+                                            out.push('\n');
+                                        }
+                                    }
+                                    None => out.push_str(&data),
                                 }
                             }
                             out.push_str(body);
@@ -1020,6 +1076,57 @@ pub(super) fn without_heredoc_data(src: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Each `$(…)` and backtick run in a here-document body whose closing word
+/// was unquoted (the shell fills them in); `None` when one never closes
+/// (the caller keeps the body).
+fn heredoc_substitutions(data: &str) -> Option<Vec<String>> {
+    let chars: Vec<char> = data.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '`' => {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != '`' {
+                    if chars[j] == '\\' {
+                        j += 1;
+                    }
+                    j += 1;
+                }
+                if j >= chars.len() {
+                    return None;
+                }
+                out.push(chars[i..=j].iter().collect::<String>());
+                i = j;
+            }
+            '$' if chars.get(i + 1) == Some(&'(') => {
+                let mut depth = 0usize;
+                let mut j = i + 1;
+                loop {
+                    match chars.get(j)? {
+                        '\\' => j += 1,
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                out.push(chars[i..=j].iter().collect::<String>());
+                i = j;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(out)
 }
 
 /// Quoted text given to a program that only matches or edits text with it:

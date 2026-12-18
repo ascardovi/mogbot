@@ -3593,7 +3593,9 @@ pub fn answer_late(
             grant_once(agent_id, &tool, &input);
             // "Allow lets it send there again … until the task finishes":
             // the turn this wakes is that task (`data_out::carry`).
-            super::data_out::carry(agent_id, &tool, &input);
+            // In the conversation that turn runs in; the card it was is
+            // the one the user read, so every site on it is covered.
+            super::data_out::carry(agent_id, conversation.as_deref(), &tool, &input, None);
         }
         LateGrantOf::Card(key) => grant_card_once(agent_id, &key),
     }

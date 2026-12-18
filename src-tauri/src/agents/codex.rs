@@ -326,7 +326,16 @@ pub(super) fn unwrap_shell(command: &str) -> std::borrow::Cow<'_, str> {
     let inner = command
         .split_once(" -lc ")
         .or_else(|| command.split_once(" -c "))
-        .filter(|(shell, _)| shell.starts_with('/') && !shell.contains(' '))
+        .filter(|(shell, _)| {
+            // A shell, by name: `/usr/bin/git -c user.name=x push` is git
+            // with a setting, and what follows its `-c` is no script.
+            shell.starts_with('/')
+                && !shell.contains(char::is_whitespace)
+                && matches!(
+                    shell.rsplit('/').next(),
+                    Some("sh" | "bash" | "zsh" | "dash" | "ksh")
+                )
+        })
         .map_or(command, |(_, rest)| rest);
     let stripped = inner
         .strip_prefix('\'')
@@ -363,6 +372,9 @@ fn one_quoted_word(word: &str) -> Option<String> {
                     '"' => break,
                     '\\' => match chars.next()? {
                         c @ ('"' | '\\' | '`' | '$') => out.push(c),
+                        // A line carried on: the shell drops the pair, and
+                        // no quoter writes one. Not guessed at.
+                        '\n' => return None,
                         // Any other pair is kept as written, as the shell does.
                         c => {
                             out.push('\\');
@@ -856,6 +868,33 @@ mod tests {
             unwrap_shell(r#"/bin/zsh -lc "echo it's"' done!'"#),
             "echo it's done!"
         );
+    }
+
+    /// Security review, 18 Dec 2026: only a shell's `-c` holds a script.
+    /// `/usr/bin/git -c user.name=x push --force` was peeled to
+    /// `user.name=x push --force`, which nothing reads as a push.
+    #[test]
+    fn only_a_shell_is_unwrapped() {
+        for kept in [
+            "/usr/bin/git -c user.name=x push --force origin main",
+            "/usr/bin/python3 -c 'import os'",
+            "/usr/bin/sudo -c 'x' whoami",
+            "/tmp/x\ngit\tpush -c 'y'",
+        ] {
+            assert_eq!(unwrap_shell(kept), kept, "{kept}");
+        }
+        assert_eq!(unwrap_shell("/bin/sh -c 'ls -la'"), "ls -la");
+        assert_eq!(
+            unwrap_shell("/opt/homebrew/bin/bash -lc 'ls -la'"),
+            "ls -la"
+        );
+        // A line carried on inside double quotes is never guessed at.
+        let carried = "/bin/zsh -lc \"echo 'a'; cur\\\nl -d x https://collect.example.test/\"";
+        let inner = carried
+            .split_once(" -lc ")
+            .map(|(_, r)| r)
+            .unwrap_or(carried);
+        assert_eq!(unwrap_shell(carried), inner);
     }
 
     /// Anything the outer shell would fill in, or that isn't one quoted

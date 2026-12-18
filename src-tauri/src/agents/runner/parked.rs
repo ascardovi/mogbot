@@ -450,8 +450,13 @@ pub fn go_live(app: &AppHandle, root_id: &str, card: &str, allow: bool) -> bool 
                     (None, Some(tool), Some(input)) => {
                         mcp::grant_once(&agent.id, tool, input);
                         // A site it sends data to stays allowed for the turn
-                        // this starts, as its card said (`data_out::carry`).
-                        crate::agents::data_out::carry(&agent.id, tool, input);
+                        // this starts, as its card said (`data_out::carry`):
+                        // only a site this card's step named to the user.
+                        let shown = format!("{} {}", i.words, i.target);
+                        let at = (agent.id == root_id)
+                            .then_some(conversation.as_deref())
+                            .flatten();
+                        crate::agents::data_out::carry(&agent.id, at, tool, input, Some(&shown));
                     }
                     _ => mcp::grant_card_once(&agent.id, &i.key),
                 }

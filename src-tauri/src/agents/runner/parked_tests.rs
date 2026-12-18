@@ -408,7 +408,7 @@ fn early_and_parked_steps_join_without_repeats() {
         .unwrap();
         // The same call asked again under another card id.
         let again = item_for(&lab, &card("r3", "Bash", json!({ "command": "git push" }))).unwrap();
-        let steps = join_steps(&[a.clone()], &[again, b.clone(), b.clone()]);
+        let steps = join_steps(std::slice::from_ref(&a), &[again, b.clone(), b.clone()]);
         assert_eq!(steps, vec![a, b]);
     });
 }

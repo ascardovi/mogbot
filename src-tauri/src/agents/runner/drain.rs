@@ -708,7 +708,15 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
             batch_outside(&agent_id) || forked_outside,
         );
         super::full_send::begin(&agent_id);
-        crate::agents::data_out::begin_turn(&agent_id);
+        // A site allowed on a late card is this turn's only in that card's
+        // conversation, and never when the turn answers outside text.
+        crate::agents::data_out::begin_turn(
+            &agent_id,
+            current.as_ref().map_or(super::conversations::FIRST, |a| {
+                super::conversations::loaded(a)
+            }),
+            batch_outside(&agent_id),
+        );
         super::results::discard(&agent_id);
         super::dev_servers::begin(&agent_id);
         if let Some(copy) = &made {

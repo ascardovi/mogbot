@@ -2060,6 +2060,17 @@ closure's `|w|` read as a pipe into a program, and the write asked ("Runs on
 this Mac.", observed 18 Dec 2026). A script the line writes and then runs is
 still read as that script (`script_run`, `interpreter_script`).
 
+What counts as data is narrow, because everything else leans on it (security
+review, 18 Dec 2026; each of these ran `git push` unread). A body is kept as
+commands when the shell is named in quotes or by a variable (`"bash" <<EOF`,
+`$sh <<EOF`), when the line ends in a pipe whose other end is past the body
+(`cat <<EOF |`), or when the line carries on after the closing word's `\`.
+With an unquoted closing word the shell runs each `$(…)` and backtick in the
+body, so those are kept and judged (`heredoc_substitutions`); a quoted word
+(`<<'EOF'`) leaves the body as text. A `<<` in `$((1<<2))` or after a `#`
+opens no here-document, so the lines after it are read as the commands they
+are.
+
 **Scripts that write to the network ask.** The code of every script a line
 runs through an interpreter (a here-document it reads, inline code, a
 script it wrote or wrote in the last minutes) is read for a network write:
@@ -2573,7 +2584,11 @@ Observed 18 Dec 2026: one site asked three times in four minutes, each Allow
 granting a single exact call while the agent's retry differed (a header
 added after a 406, then the same call again after a 502). What that covers
 is unchanged: data written on the line to that site, never a file, a
-credential, another method or another site. It leaves the line "Allowed
+credential, another method or another site. The allowance waits for
+that turn: a turn answering outside text or one in another conversation that
+starts first doesn't take it, and on a go-live card only a site the step's
+own words named is kept (a push that also posted somewhere is granted as
+that one call, no more). It leaves the line "Allowed
 after it had stopped waiting · <title>. Picking it back up." and queues a turn
 telling the agent the user allowed exactly that and nothing else. A late Deny
 just records the No. **Stop** withdraws an agent's open cards as "Expired —
@@ -6381,6 +6396,10 @@ api` reads); replayed with the wrapper peeled, none asks. The double-quoted
 form is undone only when it is exactly one quoted word; a bare `$` or
 backtick inside it (which the outer shell would fill in), a `\'` outside
 quotes, or anything after the word leaves it as written, which asks.
+Only a shell's `-c` is peeled (`sh`, `bash`, `zsh`, `dash`, `ksh`, by
+name): `/usr/bin/git -c user.name=x push --force` is git with a setting, and
+was once read as the script `user.name=x push --force`, which nothing takes
+for a push.
 
 A decline carries no message, so what the agent is told ("the user said no,
 and told you: …", or "hasn't answered yet") goes as `turn/steer` just before
