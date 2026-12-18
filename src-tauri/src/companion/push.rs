@@ -718,6 +718,17 @@ pub async fn set_push(
         (None, None) => true,
         _ => false,
     };
+    // Every one, so "the phone never sent its token" can be read from the
+    // log. Never the token itself.
+    tracing::info!(
+        device = %device_id,
+        environment = ?environment,
+        has_token = next.is_some(),
+        had_token = before.push.is_some(),
+        previous_environment = ?before.push.as_ref().map(|t| t.environment),
+        changed = !unchanged,
+        "[Companion] devices.setPush"
+    );
     if !unchanged {
         let clearing = next.is_none();
         c.registry.write(|s| {

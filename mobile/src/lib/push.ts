@@ -49,6 +49,8 @@ export type PhonePush =
   | 'mac_outdated'
   /** iOS Settings has notifications off for this app: there is no token to give. */
   | 'denied'
+  /** Never asked: the pairing flow's alerts step or Settings asks, once. */
+  | 'not_asked'
   /** The build has no push entitlement with Apple (it can't say which Apple service its tokens are for). */
   | 'no_entitlement'
   /** Apple (or Google) wouldn't hand this phone a token. */
@@ -89,6 +91,11 @@ export function pushLine(
       return {
         value: 'Off in Settings',
         footer: `Notifications are off for this app in ${os === 'android' ? 'Android' : 'iOS'} Settings, so this phone has no way to be woken. Turn them on there, then come back.`,
+      };
+    case 'not_asked':
+      return {
+        value: 'Not turned on',
+        footer: `Turn on notifications above so ${comp.your} can wake this phone with the app closed.`,
       };
     case 'no_entitlement':
       return {
@@ -138,23 +145,42 @@ const noteWhy = (why: PhonePush) => {
 /**
  * Tell the Mac this phone's token, if it may have one. Never asks for
  * permission. `call` is the session's request function.
+ *
+ * Sent on every connect, whatever was stored before: a phone that upgrades
+ * from a build that registered a development token hands over its current
+ * one (and environment) without pairing again; the Mac replaces it.
+ *
+ * Allowed to notify but with no token to give (no entitlement, or Apple or
+ * Google gave none): the Mac is told (`token: null`) so it stops sending to
+ * a token this phone no longer has. Its answer for that is "off", which is
+ * the Mac's view; the phone keeps its own reason, which is the true one.
+ * Notifications turned off in Settings keep the token at the Mac: turning
+ * them back on there works at once, with no connect needed.
  */
 export async function registerPush(
-  call: (token: string | null, environment: PushEnvironment) => Promise<{ status: PushStatus }>
+  call: (token: string | null, environment?: PushEnvironment) => Promise<{ status: PushStatus }>
 ): Promise<void> {
   if (!isOfficialBuild()) return setApp({ push: 'self_build' });
   // An official Android build without Firebase has no token to give.
   if (!canReceivePush()) return;
   // iOS simulators have no APNs token; Android emulators with Google Play do get FCM ones.
   if (Platform.OS === 'ios' && !Device.isDevice) return;
-  const { granted } = await Notifications.getPermissionsAsync();
-  if (!granted) return noteWhy('denied');
+  const { granted, status: permission } = await Notifications.getPermissionsAsync();
+  if (!granted)
+    return noteWhy(
+      permission === Notifications.PermissionStatus.UNDETERMINED ? 'not_asked' : 'denied'
+    );
   const env = await environment();
-  if (!env) return noteWhy('no_entitlement');
-  const token: unknown = await Notifications.getDevicePushTokenAsync()
-    .then((t): unknown => t.data)
-    .catch(() => null);
-  if (typeof token !== 'string') return noteWhy('no_token');
+  const token: unknown = env
+    ? await Notifications.getDevicePushTokenAsync()
+        .then((t): unknown => t.data)
+        .catch(() => null)
+    : null;
+  if (!env || typeof token !== 'string') {
+    noteWhy(env ? 'no_token' : 'no_entitlement');
+    await call(null, env ?? undefined).catch(() => null);
+    return;
+  }
   const { status } = await call(token, env);
   if (getApp().push !== status) setApp({ push: status });
 }

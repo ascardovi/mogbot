@@ -92,6 +92,22 @@ there are no `console` calls (a test asserts it) and Workers Logs are off in
 1. **Phone.** After the user allows notifications (the "Turn on alerts" card
    after pairing, or Settings, and never at launch), an official build calls
    `devices.setPush { token, environment }` on every connect.
+   - The environment is the provisioning profile's `aps-environment`; an App
+     Store or TestFlight install has no profile (expo-application answers
+     null), so a null profile with release type `APP_STORE` is `production`.
+     Until phone 1.1.3 that null was read as "no entitlement" and no store
+     iPhone ever sent its token.
+   - Sent on every connect whatever the phone stored, so a phone that once
+     registered a development token replaces it (token and environment) on
+     its first connect after updating, without pairing again.
+   - Notifications allowed but no token to give (no entitlement, or Apple or
+     Google gave none): `devices.setPush { token: null }`, so the Mac forgets
+     the old token and stops sending to it. The phone's Settings keeps its own
+     reason ("This build can't register", "No token from Apple"), not the
+     Mac's `off`. Notifications turned off in iOS Settings keep the token at
+     the Mac, so turning them back on works without a connect.
+   - The Mac logs every `devices.setPush` (device, environment, whether it has
+     a token, changed or not; never the token): `[Companion] devices.setPush`.
    - A self-built app doesn't ask, and Settings says "Needs the official
      build".
 2. **Mac.** `companion/push.rs` keeps the token on the device record. When

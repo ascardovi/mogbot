@@ -94,6 +94,15 @@ and summed up in one when they end.
 If the app on your computer is too old to wake the phone, the phone's Settings says **Update your
 Mac** (or computer): until you do, notifications arrive only while the phone app is open.
 
+With the app closed, the phone is woken through the notification service. After pairing, the phone
+asks once whether it may show notifications; if you said Not now, **Settings → Notifications → On this
+phone** says **Not asked yet** and tapping it asks. Its **When the app is closed** row says whether your
+computer can wake the phone (**On**), or why not: **This build can’t register**, **No token from
+Apple**, or **Off on your Mac**. After updating the app from the App Store or TestFlight, open it once
+while it can reach your computer: it hands over its new notification token itself, with no pairing again.
+Phone app 1.1.2 and earlier, installed from the App Store or TestFlight, never handed it over, so
+those iPhones were only notified while the app was open.
+
 While you dictate on the phone, its screen stays on, so it can't lock mid-sentence and lose your
 words. It locks as usual once you stop.
 
@@ -106,8 +115,3 @@ Settings on the phone also lists your **Dictation words**, the names and terms d
 ## Files from your agents
 
 Tap a file an agent sent to open it in the phone's viewer (videos play there). Files of any size open: while a big one downloads, the file shows how much has come ("4.2 MB of 20 MB"). Once a file has opened, it opens again straight away without downloading. Files you send from the phone can still be up to 25 MB each.
-
-### After installing from the App Store
-
-Open the phone app and connect to your Mac once. With notifications allowed, the app
-registers its current Apple push token even if you previously used a development build.
