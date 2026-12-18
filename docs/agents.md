@@ -698,8 +698,7 @@ or a model change clears it.
 Two layers, both set by one choice for the whole app, the **conversation length**
 (`agents/length.rs`): **400k** by default, or **the full window**. It's shown by every
 composer as a size chip ("120k of 400k", from the engine's own reading only), whose
-popover has the two choices and Start fresh; in Settings → Agents; and on the chat's
-tidy line ("… nothing lost · Use the full 1M", while on 400k). **Every turn** has the
+popover has the two choices and Start fresh; and in Settings → Agents. **Every turn** has the
 engine's own compaction on and tuned, so nothing in the user's config can leave an
 agent to run into the wall mid-task. **Between turns** the app tidies a conversation
 that has grown past 70% of its window or (on 400k) 200k tokens, whichever comes first,

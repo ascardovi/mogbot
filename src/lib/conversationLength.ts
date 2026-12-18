@@ -22,9 +22,6 @@ export const STANDARD_WINDOW = 400_000;
 /** Mirrors `tidy::TIDY_TOKENS`: on 400k, the app tidies between turns from here. */
 export const TIDY_TOKENS = 200_000;
 
-/** Mirrors `tidy::LINE`: the chat's line for a tidy. */
-export const TIDY_LINE = "Tidied this conversation's memory — nothing lost";
-
 export const LENGTH_TITLE = 'Conversation length';
 export const LENGTH_DETAIL =
   'When a long chat is summarised, for every agent. Each message re-reads the whole conversation, so the full 1M can cost up to 2.5× more per message.';

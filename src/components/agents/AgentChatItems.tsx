@@ -113,8 +113,6 @@ import { useCardGuard } from './useCardGuard';
 import { useProseLinks } from './useProseLinks';
 import { ProseImages, useProsePaths } from './useProsePaths';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
-import { TidyLineChoice } from './ConversationLength';
-import { TIDY_LINE } from '../../lib/conversationLength';
 import {
   connectorTextParts,
   GATE_ALLOW,
@@ -887,11 +885,7 @@ export const NoteLine = memo(function NoteLine({
   const note = (
     <div className="agent-note" data-arrived={arrived || undefined} data-message-ids={message.id}>
       {at < 0 || !message.peer ? (
-        <>
-          {message.text}
-          {/* A tidy: where a chat was summarised, the other length is offered. */}
-          {message.text === TIDY_LINE && <TidyLineChoice agent={agent} />}
-        </>
+        message.text
       ) : (
         <>
           {message.text.slice(0, at)}

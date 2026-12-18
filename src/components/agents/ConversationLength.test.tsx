@@ -18,11 +18,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   }),
 }));
 
-import {
-  ConversationLengthChip,
-  ConversationLengthSetting,
-  TidyLineChoice,
-} from './ConversationLength';
+import { ConversationLengthChip, ConversationLengthSetting } from './ConversationLength';
 import { lengthLimit, resetConversationLength, tokens } from '../../lib/conversationLength';
 import type { Agent } from '../../lib/agents';
 
@@ -112,29 +108,6 @@ describe('the chip', () => {
 });
 
 describe('elsewhere', () => {
-  it('the tidy line offers the full 1M only while on 400k', async () => {
-    render(<TidyLineChoice agent={agent({ used: 370_000, window: 1_000_000 })} />);
-    await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Use the full 1M' }));
-    await flush();
-    expect(saved).toBe('full');
-    expect(screen.queryByRole('button', { name: 'Use the full 1M' })).toBeNull();
-  });
-
-  it('the tidy line offers nothing on a 200k model, or before a reading', async () => {
-    const { rerender } = render(
-      <TidyLineChoice agent={agent({ used: 180_000, window: 200_000 })} />
-    );
-    await flush();
-    expect(screen.queryByRole('button', { name: 'Use the full 1M' })).toBeNull();
-    rerender(<TidyLineChoice agent={agent(undefined)} />);
-    await flush();
-    expect(screen.queryByRole('button', { name: 'Use the full 1M' })).toBeNull();
-    rerender(<TidyLineChoice />);
-    await flush();
-    expect(screen.queryByRole('button', { name: 'Use the full 1M' })).toBeNull();
-  });
-
   it('Settings shows and changes the same choice', async () => {
     saved = 'full';
     render(<ConversationLengthSetting />);
