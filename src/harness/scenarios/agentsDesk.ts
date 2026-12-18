@@ -164,8 +164,7 @@ export const agentsDeskScenarios: Scenario[] = [
       openAcme,
       openSteps,
       {
-        click:
-          '[data-message-ids="desk-pricing"] .agent-work__step:nth-child(3) .agent-work__exact-toggle',
+        click: '.agent-activity .agent-work__step:nth-child(3) .agent-work__exact-toggle',
       },
     ],
     commands: deskCommands,
@@ -177,7 +176,11 @@ export const agentsDeskScenarios: Scenario[] = [
       'A dialog titled “What it was told” with Copy all and a close button in its header. A muted line says when it was given, that the app wrote it on top of the agent’s own instructions, that it is read-only and secrets are blanked. Then folding sections, each led by the app’s small chevron (never the browser’s black triangle), turned down when open: “Who it is” open with its text in a recessed box in the reading face, the body inset on the header’s edges; “How you talk”, “How much to do on your own”, “Secrets” (whose text shows [secret:STRIPE_KEY], never a value) and “Its instructions and memory” folded. Nothing is editable.',
     requires: '.agent-briefing__section',
     openSelector: AGENTS_TAB,
-    steps: [openAcme, openSteps, { click: '.agent-work .text-button', text: 'What it was told' }],
+    steps: [
+      openAcme,
+      openSteps,
+      { click: '.agent-activity .text-button', text: 'What it was told' },
+    ],
     commands: deskCommands,
   },
   {

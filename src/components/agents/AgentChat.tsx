@@ -36,6 +36,7 @@ import {
   InfoIcon,
   PaperclipIcon,
   PencilIcon,
+  ListIcon,
 } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
@@ -110,6 +111,7 @@ import { useQuoteSelection } from './useQuoteSelection';
 import { ReplyContext, type ReplyApi } from './ReplyContext';
 import { AgentMenu } from './AgentMenu';
 import { AgentTasksPanel } from './AgentTasksPanel';
+import { ActivityPanel, ActivityProvider, useActivityPanel } from './AgentActivity';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
@@ -136,6 +138,7 @@ import { DecideCards } from './AgentAdmin';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
 import { lastStepAt, turnChatter } from '../../../packages/companion-protocol/src/chatter';
 import { TurnChatterContext } from './AgentWork';
+import { turnPeerLines } from '../../lib/agentWork';
 import { ChangeCard, useAgentProjects } from './AgentProject';
 import { ResultCardView, ResultChatProvider } from './AgentResult';
 import { AgentGalleryProvider } from './AgentGallery';
@@ -730,6 +733,26 @@ export const AgentChat = memo(function AgentChat({
   );
   const openReach = useOpenReach();
   const [tasksOpen, setTasksOpen] = useState(false);
+  // What a turn is doing, beside the chat: one panel, for this conversation.
+  const activityPanel = useActivityPanel(chatKey);
+  const showActivity = activityPanel.api.toggle;
+  const liveTurn = agent.status.state === 'idle' ? undefined : agent.status.work?.startedAt;
+  useCommands(
+    () => [
+      {
+        id: 'agents.showActivity',
+        title: 'Show what it’s doing',
+        icon: <ListIcon size={14} />,
+        category: 'action',
+        keywords: ['activity', 'steps', 'live', 'feed', 'working', 'progress', 'watch'],
+        when: () => liveTurn !== undefined,
+        run: () => {
+          if (liveTurn !== undefined) showActivity({ agentId: agent.id, startedAt: liveTurn });
+        },
+      },
+    ],
+    [agent.id, liveTurn, showActivity]
+  );
   const [usageOpen, setUsageOpen] = useState(false);
   /** A starter's brief typed in with its blank still empty: not sendable as it is. */
   const [unfilled, setUnfilled] = useState<string | null>(null);
@@ -1007,16 +1030,27 @@ export const AgentChat = memo(function AgentChat({
       ),
     [owned, runStart, runLast, jumpTo]
   );
-  const hiddenKey = [...chatter.hidden].join(' ');
+  // What it sent teammates mid-turn goes there too (`turnPeerLines`): only
+  // once the running turn has a step, so the row above the composer opens it.
+  const peers = useMemo(
+    () => turnPeerLines(owned, runLast === null ? null : runStart, jumpTo),
+    [owned, runStart, runLast, jumpTo]
+  );
+  const hiddenKey = [...chatter.hidden, ...peers.hidden].join(' ');
   const listed = useMemo(() => {
     if (!hiddenKey) return owned;
     const hidden = new Set(hiddenKey.split(' '));
     return owned.filter((m) => !hidden.has(m.id));
   }, [owned, hiddenKey]);
-  const chatterLines = useMemo(
-    () => ({ byAnchor: chatter.byAnchor, live: chatter.live, openAgent: onOpenAgent }),
-    [chatter, onOpenAgent]
-  );
+  const chatterLines = useMemo(() => {
+    const byTime = (a: AgentMessage, b: AgentMessage) => a.ts - b.ts;
+    const byAnchor = new Map(chatter.byAnchor);
+    for (const [id, sent] of peers.byAnchor) {
+      byAnchor.set(id, [...(byAnchor.get(id) ?? []), ...sent].sort(byTime));
+    }
+    const live = [...chatter.live, ...peers.live].sort(byTime);
+    return { byAnchor, live, openAgent: onOpenAgent };
+  }, [chatter, peers, onOpenAgent]);
   // The agent's open copy of its project: only its newest card offers Keep /
   // Discard, and that card reads the live status (it waits while working).
   const copyId = agent.copy?.id;
@@ -2208,430 +2242,447 @@ export const AgentChat = memo(function AgentChat({
           <ResultChatProvider value={resultChat}>
             <BlockReplyContext.Provider value={blockReply}>
               <div className="agent-chat-dock">
-                <section
-                  ref={sectionRef}
-                  className="agent-chat"
-                  data-color={agent.color}
-                  data-colorway={agentColorway(agent)}
-                  data-dropping={dropping || undefined}
-                  aria-label={`Conversation with ${agent.name}`}
-                  {...accentScope}
-                  style={{ ...accentScope.style, ...bubbleVars }}
-                  {...dropHandlers}
-                >
-                  <ChatAnnouncer chatId={agent.id} messages={messages} agentName={agent.name} />
-                  <header className="agent-chat__header" data-window-drag>
-                    {compact && (
-                      <CompactModeToggle
-                        mode="agents"
-                        onProjects={compact.onGoProjects}
-                        className="agent-chat__mode"
-                      />
-                    )}
-                    {compact ? (
-                      <LiveAgentSwitcher
-                        currentId={agent.id}
-                        title={title}
-                        label={`${agent.name}. Switch agent`}
-                        onOpenAgent={onOpenAgent}
-                        onGoHome={compact.onGoHome}
-                      />
-                    ) : (
-                      <div className="agent-chat__title">{quietTitle}</div>
-                    )}
-                    <div className="agent-chat__actions">
-                      {/* Compact: the title is the agent menu, so it sits with the actions. */}
-                      {/* Narrow: no conversation button; ⋯ → Conversations opens its list here. */}
-                      {compact && (
-                        <span className="agent-chat__conversations-anchor">
-                          {conversationSwitcher}
-                        </span>
-                      )}
-                      <ConversationPagePin agent={agent} conversation={viewing} />
-                      {/* Nothing to schedule or pick a model for until Claude Code is here. */}
-                      {engineReady && (
-                        <span className="agent-chat__anchors" aria-hidden="true">
-                          <AgentUsageRing
-                            agent={agent}
-                            open={usageOpen}
-                            onOpenChange={setUsageOpen}
-                          />
-                          <AgentSchedulePopover
-                            agent={agent}
-                            open={scheduleOpen}
-                            onOpenChange={openSchedule}
-                            startWhen={scheduleWhen}
-                            startEditing={scheduleRoutine}
-                          />
-                        </span>
-                      )}
-                      <AgentMenu
-                        agent={agent}
-                        engineReady={engineReady}
-                        onTasks={() => setTasksOpen(true)}
-                        onUsage={() => setUsageOpen(true)}
-                        onRoutines={() => setScheduleOpen(true)}
-                        onConversations={viewing ? () => setConversationsOpen(true) : undefined}
-                        onModel={() => actions.onEdit(agent)}
-                        onApps={openReach ? () => openReach(agent.id) : undefined}
-                        teamIndependence={teamIndependence}
-                        actions={actions}
-                        onPause={(a, paused) => void setAgentPaused(a.id, paused)}
-                        onFiles={() => setFilesOpen(true)}
-                      />
-                      <AgentFilesModal
-                        agent={agent}
-                        isOpen={filesOpen}
-                        onClose={() => setFilesOpen(false)}
-                      />
-                      <RememberModal
-                        key={remembering?.id ?? 'none'}
-                        agent={agent}
-                        message={remembering}
-                        onClose={() => setRemembering(null)}
-                      />
-                    </div>
-                  </header>
-
-                  {/* This conversation's living page, kept current by the agent. */}
-                  <ConversationPage agent={agent} conversation={viewing} />
-
-                  {/* Focusable, so the history scrolls with the keyboard (arrows, Page Up). */}
-                  <div
-                    className="agent-chat__scroll"
-                    ref={scrollRef}
-                    onScroll={onScroll}
-                    onKeyDown={typeIntoComposer}
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Messages"
+                <ActivityProvider value={activityPanel.api}>
+                  <section
+                    ref={sectionRef}
+                    className="agent-chat"
+                    data-color={agent.color}
+                    data-colorway={agentColorway(agent)}
+                    data-dropping={dropping || undefined}
+                    aria-label={`Conversation with ${agent.name}`}
+                    {...accentScope}
+                    style={{ ...accentScope.style, ...bubbleVars }}
+                    {...dropHandlers}
                   >
-                    <ImportGuideProvider value={guideLive}>
-                      <div
-                        className="agent-chat__messages"
-                        ref={messagesRef}
-                        data-fade={fadeIn || undefined}
-                        data-greeting={(greetingOnly && engineReady) || undefined}
-                      >
-                        {/* Asked once, for an install that never answered it. On a
+                    <ChatAnnouncer chatId={agent.id} messages={messages} agentName={agent.name} />
+                    <header className="agent-chat__header" data-window-drag>
+                      {compact && (
+                        <CompactModeToggle
+                          mode="agents"
+                          onProjects={compact.onGoProjects}
+                          className="agent-chat__mode"
+                        />
+                      )}
+                      {compact ? (
+                        <LiveAgentSwitcher
+                          currentId={agent.id}
+                          title={title}
+                          label={`${agent.name}. Switch agent`}
+                          onOpenAgent={onOpenAgent}
+                          onGoHome={compact.onGoHome}
+                        />
+                      ) : (
+                        <div className="agent-chat__title">{quietTitle}</div>
+                      )}
+                      <div className="agent-chat__actions">
+                        {/* Compact: the title is the agent menu, so it sits with the actions. */}
+                        {/* Narrow: no conversation button; ⋯ → Conversations opens its list here. */}
+                        {compact && (
+                          <span className="agent-chat__conversations-anchor">
+                            {conversationSwitcher}
+                          </span>
+                        )}
+                        <ConversationPagePin agent={agent} conversation={viewing} />
+                        {/* Nothing to schedule or pick a model for until Claude Code is here. */}
+                        {engineReady && (
+                          <span className="agent-chat__anchors" aria-hidden="true">
+                            <AgentUsageRing
+                              agent={agent}
+                              open={usageOpen}
+                              onOpenChange={setUsageOpen}
+                            />
+                            <AgentSchedulePopover
+                              agent={agent}
+                              open={scheduleOpen}
+                              onOpenChange={openSchedule}
+                              startWhen={scheduleWhen}
+                              startEditing={scheduleRoutine}
+                            />
+                          </span>
+                        )}
+                        <AgentMenu
+                          agent={agent}
+                          engineReady={engineReady}
+                          onTasks={() => setTasksOpen(true)}
+                          onUsage={() => setUsageOpen(true)}
+                          onRoutines={() => setScheduleOpen(true)}
+                          onConversations={viewing ? () => setConversationsOpen(true) : undefined}
+                          onModel={() => actions.onEdit(agent)}
+                          onApps={openReach ? () => openReach(agent.id) : undefined}
+                          teamIndependence={teamIndependence}
+                          actions={actions}
+                          onPause={(a, paused) => void setAgentPaused(a.id, paused)}
+                          onFiles={() => setFilesOpen(true)}
+                        />
+                        <AgentFilesModal
+                          agent={agent}
+                          isOpen={filesOpen}
+                          onClose={() => setFilesOpen(false)}
+                        />
+                        <RememberModal
+                          key={remembering?.id ?? 'none'}
+                          agent={agent}
+                          message={remembering}
+                          onClose={() => setRemembering(null)}
+                        />
+                      </div>
+                    </header>
+
+                    {/* This conversation's living page, kept current by the agent. */}
+                    <ConversationPage agent={agent} conversation={viewing} />
+
+                    {/* Focusable, so the history scrolls with the keyboard (arrows, Page Up). */}
+                    <div
+                      className="agent-chat__scroll"
+                      ref={scrollRef}
+                      onScroll={onScroll}
+                      onKeyDown={typeIntoComposer}
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Messages"
+                    >
+                      <ImportGuideProvider value={guideLive}>
+                        <div
+                          className="agent-chat__messages"
+                          ref={messagesRef}
+                          data-fade={fadeIn || undefined}
+                          data-greeting={(greetingOnly && engineReady) || undefined}
+                        >
+                          {/* Asked once, for an install that never answered it. On a
               first run it comes after the greeting and its starters (below),
               so the Chief speaks first. */}
-                        {agent.isMain && engineReady && !greetingOnly && <ImportGuideAsk />}
-                        {/* Its lines aren't in yet: quiet rows where they'll be, never
+                          {agent.isMain && engineReady && !greetingOnly && <ImportGuideAsk />}
+                          {/* Its lines aren't in yet: quiet rows where they'll be, never
               the welcome (that is only for a chat known to be empty). */}
-                        {body === 'loading' ? (
-                          <ChatLoading />
-                        ) : body === 'unreadable' ? (
-                          <div className="agent-chat__empty" role="status">
-                            <p className="agent-chat__empty-hint">
-                              Couldn’t read this conversation from this Mac.
-                            </p>
-                            <TextButton
-                              tabIndex={0}
-                              onClick={() => chatKey && void loadMessages(chatKey)}
-                            >
-                              Try again
-                            </TextButton>
-                          </div>
-                        ) : items.length === 0 ? (
-                          <div className="agent-chat__empty">
-                            <AgentKey
-                              id={agent.id}
-                              name={agent.name}
-                              color={agent.color}
-                              size="lg"
-                            />
-                            <p className="agent-chat__empty-name">{agent.name}</p>
-                            {agent.isMain ? (
-                              <>
-                                <p className="agent-chat__empty-role">
-                                  Tell me what you’re working on and I’ll put a team together. I
-                                  create agents, hand them the work, and bring you what comes back.
-                                </p>
-                                {engineReady && chiefStarters}
-                              </>
-                            ) : (
-                              <>
-                                {agent.role && (
-                                  <p className="agent-chat__empty-role">{agent.role}</p>
-                                )}
-                                <p className="agent-chat__empty-hint">
-                                  It remembers what you tell it. Anything risky comes to you first,
-                                  for you to Allow or Deny.
-                                </p>
-                                <TextButton tabIndex={0} onClick={() => actions.onEdit(agent)}>
-                                  View instructions
-                                </TextButton>
-                                {engineReady && templateStarters}
-                                {engineReady && !template && (
-                                  <div className="agent-chat__starters">
-                                    {AGENT_STARTERS.map((text) => (
-                                      <Button
-                                        key={text}
-                                        tabIndex={0}
-                                        variant="secondary"
-                                        onClick={() => sendStarter(text)}
-                                      >
-                                        {text}
-                                      </Button>
-                                    ))}
-                                  </div>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        ) : (
-                          // What it said on the way, for the steps under the rows.
-                          <TurnChatterContext.Provider value={chatterLines}>
-                            {rows}
-                          </TurnChatterContext.Provider>
-                        )}
-                        {/* The Chief spoke first (its stored greeting); the ways in sit
+                          {body === 'loading' ? (
+                            <ChatLoading />
+                          ) : body === 'unreadable' ? (
+                            <div className="agent-chat__empty" role="status">
+                              <p className="agent-chat__empty-hint">
+                                Couldn’t read this conversation from this Mac.
+                              </p>
+                              <TextButton
+                                tabIndex={0}
+                                onClick={() => chatKey && void loadMessages(chatKey)}
+                              >
+                                Try again
+                              </TextButton>
+                            </div>
+                          ) : items.length === 0 ? (
+                            <div className="agent-chat__empty">
+                              <AgentKey
+                                id={agent.id}
+                                name={agent.name}
+                                color={agent.color}
+                                size="lg"
+                              />
+                              <p className="agent-chat__empty-name">{agent.name}</p>
+                              {agent.isMain ? (
+                                <>
+                                  <p className="agent-chat__empty-role">
+                                    Tell me what you’re working on and I’ll put a team together. I
+                                    create agents, hand them the work, and bring you what comes
+                                    back.
+                                  </p>
+                                  {engineReady && chiefStarters}
+                                </>
+                              ) : (
+                                <>
+                                  {agent.role && (
+                                    <p className="agent-chat__empty-role">{agent.role}</p>
+                                  )}
+                                  <p className="agent-chat__empty-hint">
+                                    It remembers what you tell it. Anything risky comes to you
+                                    first, for you to Allow or Deny.
+                                  </p>
+                                  <TextButton tabIndex={0} onClick={() => actions.onEdit(agent)}>
+                                    View instructions
+                                  </TextButton>
+                                  {engineReady && templateStarters}
+                                  {engineReady && !template && (
+                                    <div className="agent-chat__starters">
+                                      {AGENT_STARTERS.map((text) => (
+                                        <Button
+                                          key={text}
+                                          tabIndex={0}
+                                          variant="secondary"
+                                          onClick={() => sendStarter(text)}
+                                        >
+                                          {text}
+                                        </Button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          ) : (
+                            // What it said on the way, for the steps under the rows.
+                            <TurnChatterContext.Provider value={chatterLines}>
+                              {rows}
+                            </TurnChatterContext.Provider>
+                          )}
+                          {/* The Chief spoke first (its stored greeting); the ways in sit
               under it until the user says something. */}
-                        {/* The Chief asks where their agents are first; its starters
+                          {/* The Chief asks where their agents are first; its starters
               are the other way in, under it. */}
-                        {greetingOnly && engineReady && <ImportGuideAsk />}
-                        {/* The first question is only about bringing agents over;
+                          {greetingOnly && engineReady && <ImportGuideAsk />}
+                          {/* The first question is only about bringing agents over;
               the starters come once it's answered ("I'm starting fresh"
               asks what to do and puts them under that). */}
-                        {((greetingOnly && importChoice !== 'undecided') || freshAsked) &&
-                          engineReady &&
-                          chiefStarters}
-                        {/* Mogbot for Chrome: missing or not connected, and only once the
+                          {((greetingOnly && importChoice !== 'undecided') || freshAsked) &&
+                            engineReady &&
+                            chiefStarters}
+                          {/* Mogbot for Chrome: missing or not connected, and only once the
               newest turn reached for the user's Chrome; never after a plain reply. */}
-                        {engineReady && !busy && reachedForChrome(shown) && <ChromeNotice />}
-                        {/* Our one-time note after an update; ahead of the phone offer, which
+                          {engineReady && !busy && reachedForChrome(shown) && <ChromeNotice />}
+                          {/* Our one-time note after an update; ahead of the phone offer, which
               then waits for the next launch. */}
-                        {announcing && <ChiefAnnouncement chiefId={agent.id} />}
-                        {/* Its open lines from the old task list, once (`old_todos`). */}
-                        {engineReady && !busy && <OldTodosCard key={agent.id} agentId={agent.id} />}
-                        {/* The phone, offered once the first thing asked for is back. */}
-                        {agent.isMain &&
-                          engineReady &&
-                          onSetUpPhone &&
-                          !busy &&
-                          !announcementPending &&
-                          !announcementAnsweredThisLaunch() &&
-                          importChoice !== 'undecided' &&
-                          importChoice !== 'bringing' &&
-                          reachedFirstResult(shown) && <ChiefPhoneOffer onSetUp={onSetUpPhone} />}
-                        {/* A ready-made agent the Chief just made: only "Created by" so
+                          {announcing && <ChiefAnnouncement chiefId={agent.id} />}
+                          {/* Its open lines from the old task list, once (`old_todos`). */}
+                          {engineReady && !busy && (
+                            <OldTodosCard key={agent.id} agentId={agent.id} />
+                          )}
+                          {/* The phone, offered once the first thing asked for is back. */}
+                          {agent.isMain &&
+                            engineReady &&
+                            onSetUpPhone &&
+                            !busy &&
+                            !announcementPending &&
+                            !announcementAnsweredThisLaunch() &&
+                            importChoice !== 'undecided' &&
+                            importChoice !== 'bringing' &&
+                            reachedFirstResult(shown) && <ChiefPhoneOffer onSetUp={onSetUpPhone} />}
+                          {/* A ready-made agent the Chief just made: only "Created by" so
               far, so its own starters sit under it until the user speaks. */}
-                        {templateFirstOpen && engineReady && !firstOpen && templateStarters}
-                        {/* A new agent's welcome, then three things it can do now. */}
-                        {firstOpen && engineReady && (
-                          <AgentStarters starters={agent.starters ?? []} onSend={sendStarter} />
-                        )}
-                        {items.length > 0 && (
-                          <FreshHint
-                            agent={agent}
-                            onStartFresh={() => actions.onStartFresh(agent)}
-                          />
-                        )}
-                        {items.length === 0 && indicator.mounted && (
-                          <WorkingIndicator
-                            activity={activity}
-                            work={agent.status.work}
-                            agent={rowAgent}
-                            bare={importTalking}
-                            entering={indicator.entering}
-                            leaving={indicator.leaving}
-                            onExited={indicator.onExited}
-                          />
-                        )}
-                      </div>
-                    </ImportGuideProvider>
-                  </div>
+                          {templateFirstOpen && engineReady && !firstOpen && templateStarters}
+                          {/* A new agent's welcome, then three things it can do now. */}
+                          {firstOpen && engineReady && (
+                            <AgentStarters starters={agent.starters ?? []} onSend={sendStarter} />
+                          )}
+                          {items.length > 0 && (
+                            <FreshHint
+                              agent={agent}
+                              onStartFresh={() => actions.onStartFresh(agent)}
+                            />
+                          )}
+                          {items.length === 0 && indicator.mounted && (
+                            <WorkingIndicator
+                              activity={activity}
+                              work={agent.status.work}
+                              agent={rowAgent}
+                              bare={importTalking}
+                              entering={indicator.entering}
+                              leaving={indicator.leaving}
+                              onExited={indicator.onExited}
+                            />
+                          )}
+                        </div>
+                      </ImportGuideProvider>
+                    </div>
 
-                  <div className="agent-chat__footer">
-                    {jump.mounted && (
-                      <IconButton
-                        tabIndex={0}
-                        className="agent-chat__jump"
-                        data-leaving={jump.leaving || undefined}
-                        onAnimationEnd={jump.leaving ? jump.onExited : undefined}
-                        icon={<ArrowDownIcon size={14} />}
-                        onClick={scrollToBottom}
-                        aria-label="Jump to latest"
-                        title="Jump to latest"
-                      />
-                    )}
+                    <div className="agent-chat__footer">
+                      {jump.mounted && (
+                        <IconButton
+                          tabIndex={0}
+                          className="agent-chat__jump"
+                          data-leaving={jump.leaving || undefined}
+                          onAnimationEnd={jump.leaving ? jump.onExited : undefined}
+                          icon={<ArrowDownIcon size={14} />}
+                          onClick={scrollToBottom}
+                          aria-label="Jump to latest"
+                          title="Jump to latest"
+                        />
+                      )}
 
-                    {/* This conversation's state, in one stack in a fixed order: you're
+                      {/* This conversation's state, in one stack in a fixed order: you're
               driving it, an import, what its engine can't do, a key in the
               draft, dictation blocked. Two at most; the rest fold. A bar that
               fails to draw leaves the composer and the history working. */}
-                    <AreaBoundary where="agent-bars" resetKey={agent.id}>
-                      <ConversationBars
-                        bars={[
-                          // The phone is driving a tab in this Mac's Chrome: said in every conversation.
-                          { id: 'phoneSignin', node: <PhoneSigninBar /> },
-                          {
-                            id: 'needsYou',
-                            node: engineReady && (
-                              <NeedsYouBar agentId={agent.id} here={waitingHereCards.length} />
-                            ),
-                          },
-                          { id: 'import', node: agent.isMain && <ImportTalkBar /> },
-                          {
-                            // What the import left to do opens its checklist: those
-                            // logins are on the card, not in Needs you.
-                            id: 'setup',
-                            node: setupHere && !setupHere.complete && (
-                              <ConversationBar
-                                state="waiting"
-                                data-testid="team-setup-bar"
-                                title={SETUP_BAR_TITLE}
-                                detail={progressLine(setupHere)}
-                                actions={
-                                  <Button
-                                    size="compact"
-                                    variant="secondary"
-                                    onClick={showTeamSetup}
-                                  >
-                                    Continue
-                                  </Button>
-                                }
-                              />
-                            ),
-                          },
-                          {
-                            id: 'engine',
-                            node: engineReady && cantAsk && (
-                              <ConversationBar
-                                data-testid="agent-cant-ask"
-                                title={`${ENGINE_LABEL[agent.engine]} can’t stop to ask you here`}
-                                detail={`Anything that needs your OK is refused instead. Updating ${ENGINE_LABEL[agent.engine]} fixes this.`}
-                              />
-                            ),
-                          },
-                          {
-                            id: 'secret',
-                            node: engineReady && (
-                              <LiveSecretHint agentId={agent.id} agentName={agent.name} />
-                            ),
-                          },
-                          {
-                            id: 'dictation',
-                            node: blocked && (
-                              <ConversationBar
-                                role="alert"
-                                state="waiting"
-                                title={
-                                  dictation.preparing === null
-                                    ? blocked.message
-                                    : `${blocked.message} ${Math.round(dictation.preparing * 100)}%`
-                                }
-                                actions={
-                                  <>
-                                    <TextButton onClick={dictation.dismissBlocked}>
-                                      Dismiss
-                                    </TextButton>
-                                    {blocked.settings && (
-                                      <Button
-                                        size="compact"
-                                        variant="secondary"
-                                        onClick={() => {
-                                          const url = blocked.settings;
-                                          if (url) void openPrivacySettings(url);
-                                        }}
-                                      >
-                                        Open System Settings
-                                      </Button>
-                                    )}
-                                  </>
-                                }
-                              />
-                            ),
-                          },
-                        ]}
-                      />
-                    </AreaBoundary>
+                      <AreaBoundary where="agent-bars" resetKey={agent.id}>
+                        <ConversationBars
+                          bars={[
+                            // The phone is driving a tab in this Mac's Chrome: said in every conversation.
+                            { id: 'phoneSignin', node: <PhoneSigninBar /> },
+                            {
+                              id: 'needsYou',
+                              node: engineReady && (
+                                <NeedsYouBar agentId={agent.id} here={waitingHereCards.length} />
+                              ),
+                            },
+                            { id: 'import', node: agent.isMain && <ImportTalkBar /> },
+                            {
+                              // What the import left to do opens its checklist: those
+                              // logins are on the card, not in Needs you.
+                              id: 'setup',
+                              node: setupHere && !setupHere.complete && (
+                                <ConversationBar
+                                  state="waiting"
+                                  data-testid="team-setup-bar"
+                                  title={SETUP_BAR_TITLE}
+                                  detail={progressLine(setupHere)}
+                                  actions={
+                                    <Button
+                                      size="compact"
+                                      variant="secondary"
+                                      onClick={showTeamSetup}
+                                    >
+                                      Continue
+                                    </Button>
+                                  }
+                                />
+                              ),
+                            },
+                            {
+                              id: 'engine',
+                              node: engineReady && cantAsk && (
+                                <ConversationBar
+                                  data-testid="agent-cant-ask"
+                                  title={`${ENGINE_LABEL[agent.engine]} can’t stop to ask you here`}
+                                  detail={`Anything that needs your OK is refused instead. Updating ${ENGINE_LABEL[agent.engine]} fixes this.`}
+                                />
+                              ),
+                            },
+                            {
+                              id: 'secret',
+                              node: engineReady && (
+                                <LiveSecretHint agentId={agent.id} agentName={agent.name} />
+                              ),
+                            },
+                            {
+                              id: 'dictation',
+                              node: blocked && (
+                                <ConversationBar
+                                  role="alert"
+                                  state="waiting"
+                                  title={
+                                    dictation.preparing === null
+                                      ? blocked.message
+                                      : `${blocked.message} ${Math.round(dictation.preparing * 100)}%`
+                                  }
+                                  actions={
+                                    <>
+                                      <TextButton onClick={dictation.dismissBlocked}>
+                                        Dismiss
+                                      </TextButton>
+                                      {blocked.settings && (
+                                        <Button
+                                          size="compact"
+                                          variant="secondary"
+                                          onClick={() => {
+                                            const url = blocked.settings;
+                                            if (url) void openPrivacySettings(url);
+                                          }}
+                                        >
+                                          Open System Settings
+                                        </Button>
+                                      )}
+                                    </>
+                                  }
+                                />
+                              ),
+                            },
+                          ]}
+                        />
+                      </AreaBoundary>
 
-                    {engineReady ? (
-                      <AgentComposer
-                        agentId={agent.id}
-                        agentName={agent.name}
-                        inputRef={inputRef}
-                        micRef={micRef}
-                        dictation={composerDictation}
-                        mentionSet={mentionSet}
-                        staged={staged}
-                        onRemoveStaged={attachments.remove}
-                        onPaste={attachments.onPaste}
-                        quotes={quotes}
-                        onRemoveQuote={removeQuote}
-                        revising={revising}
-                        onClearRevising={clearRevising}
-                        replying={replying}
-                        onCancelReplying={() => setReplying(null)}
-                        editing={editing?.text ?? null}
-                        onCancelEditing={cancelEditing}
-                        editingCode={editCode}
-                        busy={busy}
-                        working={working}
-                        onEscape={onEscape}
-                        onStop={stopNow}
-                        onSend={send}
-                        onPickFiles={pickFiles}
-                        unfilled={unfilled}
-                        lastSent={lastSent}
-                      />
-                    ) : (
-                      <div className="agent-composer agent-composer--blocked" role="status">
-                        <InfoIcon size={14} className="agent-composer__blocked-icon" />
-                        <span className="agent-composer__blocked-text">
-                          {engineInstalled
-                            ? `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which is signed out on ${THIS_COMPUTER}.`
-                            : `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which isn’t installed on ${THIS_COMPUTER} yet.`}
-                        </span>
-                        <Button tabIndex={0} variant="primary" onClick={onSetUpEngine}>
-                          {engineInstalled ? 'Sign in' : `Set up ${ENGINE_LABEL[agent.engine]}`}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-
-                  {quoting.anchor && (
-                    <Button
-                      size="compact"
-                      className="agent-chat__quote"
-                      style={{ top: quoting.anchor.top, left: quoting.anchor.left }}
-                      // Keep the selection: a mousedown here would otherwise clear it.
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => quoting.quote()}
-                    >
-                      Quote <kbd className="agent-chat__kbd">⌘L</kbd>
-                    </Button>
-                  )}
-
-                  <GoBackPicker
-                    open={picking}
-                    messages={ownRecent}
-                    state={goBack}
-                    onPick={pickGoBack}
-                    onClose={() => setPicking(false)}
-                  />
-                  <GoBackConfirm
-                    ask={goBackAsk}
-                    agentName={agent.name}
-                    project={agent.project ? agent.project.split('/').filter(Boolean).pop() : null}
-                    page={livingPage?.title}
-                    code={rewindCode}
-                    busy={goingBack}
-                    onCancel={() => setGoBackAsk(null)}
-                    onConfirm={() => void confirmGoBack()}
-                  />
-
-                  <div className="agent-chat__drop" aria-hidden={!dropping}>
-                    <div className="agent-chat__drop-label">
-                      <span className="agent-chat__drop-icon">
-                        <PaperclipIcon size={18} />
-                      </span>
-                      Drop files for {agent.name}
+                      {engineReady ? (
+                        <AgentComposer
+                          agentId={agent.id}
+                          agentName={agent.name}
+                          inputRef={inputRef}
+                          micRef={micRef}
+                          dictation={composerDictation}
+                          mentionSet={mentionSet}
+                          staged={staged}
+                          onRemoveStaged={attachments.remove}
+                          onPaste={attachments.onPaste}
+                          quotes={quotes}
+                          onRemoveQuote={removeQuote}
+                          revising={revising}
+                          onClearRevising={clearRevising}
+                          replying={replying}
+                          onCancelReplying={() => setReplying(null)}
+                          editing={editing?.text ?? null}
+                          onCancelEditing={cancelEditing}
+                          editingCode={editCode}
+                          busy={busy}
+                          working={working}
+                          onEscape={onEscape}
+                          onStop={stopNow}
+                          onSend={send}
+                          onPickFiles={pickFiles}
+                          unfilled={unfilled}
+                          lastSent={lastSent}
+                        />
+                      ) : (
+                        <div className="agent-composer agent-composer--blocked" role="status">
+                          <InfoIcon size={14} className="agent-composer__blocked-icon" />
+                          <span className="agent-composer__blocked-text">
+                            {engineInstalled
+                              ? `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which is signed out on ${THIS_COMPUTER}.`
+                              : `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which isn’t installed on ${THIS_COMPUTER} yet.`}
+                          </span>
+                          <Button tabIndex={0} variant="primary" onClick={onSetUpEngine}>
+                            {engineInstalled ? 'Sign in' : `Set up ${ENGINE_LABEL[agent.engine]}`}
+                          </Button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </section>
+
+                    {quoting.anchor && (
+                      <Button
+                        size="compact"
+                        className="agent-chat__quote"
+                        style={{ top: quoting.anchor.top, left: quoting.anchor.left }}
+                        // Keep the selection: a mousedown here would otherwise clear it.
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => quoting.quote()}
+                      >
+                        Quote <kbd className="agent-chat__kbd">⌘L</kbd>
+                      </Button>
+                    )}
+
+                    <GoBackPicker
+                      open={picking}
+                      messages={ownRecent}
+                      state={goBack}
+                      onPick={pickGoBack}
+                      onClose={() => setPicking(false)}
+                    />
+                    <GoBackConfirm
+                      ask={goBackAsk}
+                      agentName={agent.name}
+                      project={
+                        agent.project ? agent.project.split('/').filter(Boolean).pop() : null
+                      }
+                      page={livingPage?.title}
+                      code={rewindCode}
+                      busy={goingBack}
+                      onCancel={() => setGoBackAsk(null)}
+                      onConfirm={() => void confirmGoBack()}
+                    />
+
+                    <div className="agent-chat__drop" aria-hidden={!dropping}>
+                      <div className="agent-chat__drop-label">
+                        <span className="agent-chat__drop-icon">
+                          <PaperclipIcon size={18} />
+                        </span>
+                        Drop files for {agent.name}
+                      </div>
+                    </div>
+                  </section>
+                  {activityPanel.target && (
+                    <TurnChatterContext.Provider value={chatterLines}>
+                      <ActivityPanel
+                        target={activityPanel.target}
+                        messages={owned}
+                        onStop={activityPanel.target.agentId === agent.id ? stopNow : undefined}
+                        onClose={activityPanel.close}
+                      />
+                    </TurnChatterContext.Provider>
+                  )}
+                </ActivityProvider>
                 {tasksOpen && (
                   <AgentTasksPanel
                     agentId={agent.id}

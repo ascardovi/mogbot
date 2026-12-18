@@ -439,12 +439,12 @@ export const agentsLiveScenarios: Scenario[] = [
     title: 'Agents — a finished step keeps its time and its counts',
     looksRightWhen:
       'Acme Site’s earlier reply with its timeline open: “Pulled the latest changes”, then “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” (quieter: it failed) with its own “Show output” open showing the Cypress run table in a recessed monospace box, then “Commented on PR #248 on GitHub”. Short steps show no duration.',
-    requires: '.agent-work[data-open] .agent-work__output .agent-live__output',
+    requires: '.agent-activity .agent-work__output .agent-live__output',
     openSelector: AGENTS_TAB,
     steps: [
       openAcme,
       { click: '[data-message-ids="live-finished"] .agent-work__toggle' },
-      { click: '[data-message-ids="live-finished"] .agent-live__toggle' },
+      { click: '.agent-activity .agent-live__toggle' },
     ],
     commands,
   },

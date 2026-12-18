@@ -7,7 +7,7 @@
  * @module lib/agentWork
  */
 
-import type { TurnWork, WorkStep } from './agents';
+import { isConnectorLine, type AgentMessage, type TurnWork, type WorkStep } from './agents';
 
 /** "40s", "6 min", "1 h 20 min". Under a second rounds up: it did take time. */
 export function formatWorked(ms: number): string {
@@ -75,16 +75,52 @@ export function earlierSteps(work: TurnWork): number {
 }
 
 /**
- * Timelines the reader opened while the turn was live, by agent and the
- * turn's start: the finished one under the reply opens the same way.
+ * A line this agent sent a teammate mid-turn ("Messaged Voice"): bookkeeping
+ * for that turn, shown among its steps (the activity panel) rather than as a
+ * chat line. Only what it sent: a message *from* a teammate is what a turn
+ * answers, and stays in the chat, as does anything with a card on it and an
+ * import conversation's lines. Nothing here is the only sign of work waiting
+ * on the user: that is the sidebar's badge and the "needs you" bar.
  */
-const openedLive = new Map<string, number>();
+const sentInTurn = (m: AgentMessage) =>
+  m.kind === 'sent_to_agent' && !isConnectorLine(m) && !m.approval && !m.result && !m.room;
 
-export function rememberLiveOpen(agentId: string, startedAt: number, open: boolean) {
-  if (open) openedLive.set(agentId, startedAt);
-  else if (openedLive.get(agentId) === startedAt) openedLive.delete(agentId);
+export interface TurnPeerLines {
+  hidden: Set<string>;
+  /** A finished turn's sent lines, by the line its "Worked …" is under. */
+  byAnchor: Map<string, AgentMessage[]>;
+  /** The running turn's. */
+  live: AgentMessage[];
 }
 
-export function wasOpenLive(agentId: string, startedAt: number): boolean {
-  return openedLive.get(agentId) === startedAt;
+/**
+ * Sorts out the lines an agent sent teammates during a turn that has steps
+ * (`lines` oldest first; `runningFrom` is when the turn in flight began).
+ * `keep` is never moved (a line the chat was asked to jump to).
+ */
+export function turnPeerLines(
+  lines: AgentMessage[],
+  runningFrom: number | null,
+  keep?: string | null
+): TurnPeerLines {
+  const out: TurnPeerLines = { hidden: new Set(), byAnchor: new Map(), live: [] };
+  const take = (line: AgentMessage, into: AgentMessage[]) => {
+    if (line.id === keep || out.hidden.has(line.id) || !sentInTurn(line)) return;
+    out.hidden.add(line.id);
+    into.push(line);
+  };
+  lines.forEach((anchor, i) => {
+    const work = anchor.work;
+    if (!work || work.endedAt == null || work.stepCount === 0) return;
+    const moved: AgentMessage[] = [];
+    for (let j = 0; j < i; j++) {
+      const line = lines[j];
+      if (line.ts >= work.startedAt && line.ts <= work.endedAt) take(line, moved);
+    }
+    if (moved.length > 0) out.byAnchor.set(anchor.id, moved);
+  });
+  if (runningFrom !== null) {
+    for (const line of lines) if (line.ts >= runningFrom) take(line, out.live);
+  }
+  return out;
 }

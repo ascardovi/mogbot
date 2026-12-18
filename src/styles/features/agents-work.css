@@ -95,26 +95,6 @@
   width: var(--agents-work-icon);
 }
 
-/* Height animates by grid rows (0fr ↔ 1fr): no measuring, no fixed height. */
-.agent-work__body {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--transition-interaction-slow),
-    opacity var(--transition-interaction-slow);
-}
-
-.agent-work[data-open] > .agent-work__body {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.agent-work__inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
 /* The times sit on the column's right edge: the edge your messages and the
    composer end on, and where the working line's actions sit. */
 .agent-work__steps {
@@ -210,6 +190,11 @@
 
 .agent-work__said p {
   margin: 0;
+}
+
+.agent-work__said-to {
+  display: block;
+  color: var(--text-muted);
 }
 
 .agent-work__shot {
@@ -331,42 +316,73 @@
   white-space: nowrap;
 }
 
-/* The whole line opens the steps; it reads as text, never as a link, so it
-   carries no underline (an underline 2px under 11px words looked cramped,
-   and the words' own clip cut it in half). Hover and keyboard focus give it
-   a ghost button's fill, bled 4px round the words with a box-shadow so
-   nothing moves, and brighten the words: the affordance. */
-.text-button.button.agent-working__toggle {
-  flex: 0 1 auto;
-  justify-content: flex-start;
+/* The row is one button: it opens the activity panel beside the chat. It
+   reads as a control at rest (a hairline, the bubble's corners, "View ›" at
+   its end), not as a caption: a faint line of text was never clicked. */
+.agent-working__toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--spacing-sm);
   min-width: 0;
+  min-height: var(--control-height-large);
+  margin: 0;
+  padding: 0 var(--spacing-sm) 0 var(--spacing-md);
+  font: inherit;
   color: inherit;
-  text-decoration-line: none;
-  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface-panel);
+  border: var(--border-width-default) solid var(--border-default);
+  border-radius: var(--radius-card);
   transition:
     background var(--transition-interaction),
-    box-shadow var(--transition-interaction);
+    border-color var(--transition-interaction);
 }
 
-.text-button.button.agent-working__toggle:is(:hover:not(:disabled), :focus-visible) {
+.agent-working__toggle:hover,
+.agent-working__toggle[aria-expanded='true'] {
   background: var(--button-surface-hover);
-  box-shadow: 0 0 0 var(--spacing-xs) var(--button-surface-hover);
+  border-color: var(--border-strong);
 }
 
-.agent-working__toggle:hover .agent-working__meta,
-.agent-working__toggle[aria-expanded='true'] .agent-working__meta {
+.agent-working__toggle:focus-visible {
+  outline: var(--border-width-emphasis) solid var(--focus-ring);
+  outline-offset: var(--border-width-emphasis);
+}
+
+.agent-working__toggle > .agent-working__text {
+  flex: 1 1 auto;
+}
+
+.agent-working__view {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  font-size: var(--font-size-body-md);
+  font-weight: var(--font-weight-label);
   color: var(--text-secondary);
+}
+
+.agent-working__toggle:hover .agent-working__view,
+.agent-working__toggle[aria-expanded='true'] .agent-working__view {
+  color: var(--text-primary);
 }
 
 .agent-working__text {
   display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
   min-width: 0;
   white-space: nowrap;
 }
 
+/* What it's doing now, in the chat's own body text. */
 .agent-working__activity {
   overflow: hidden;
-  color: var(--text-secondary);
+  font-size: var(--font-size-body-lg);
+  color: var(--text-primary);
   text-overflow: ellipsis;
 }
 
@@ -484,11 +500,6 @@
   flex-shrink: 0;
 }
 
-/* The ⋯ sits in the actions; the gap is theirs. */
-.agent-working__actions .agent-working__more {
-  margin-left: 0;
-}
-
 /* Hints, what a check found, its browser: on the words' edge. */
 .agent-working__under {
   display: flex;
@@ -502,32 +513,8 @@
   color: var(--text-muted);
 }
 
-/* What it last said on the way (out of the chat): one quiet line on the
-   words' edge, the whole of it in the steps. */
-.agent-working__said {
-  width: 100%;
-  max-width: min(var(--agents-prose-measure), 100%);
-  margin: 0;
-  padding-left: var(--agents-work-indent);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-size-body-sm);
-  line-height: var(--line-height-compact);
-  color: var(--text-muted);
-}
-
 .agent-working__under > .agent-browser-card {
   margin-top: var(--spacing-xs);
-}
-
-.agent-work--live {
-  flex: 0 0 auto;
-  width: 100%;
-}
-
-.agent-work--live .agent-work__steps {
-  padding: var(--spacing-2xs) 0 var(--spacing-sm);
 }
 
 /* The step it's on: present tense, the time ticking. */
@@ -537,7 +524,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-work__toggle svg,
-  .agent-work__body,
+  .agent-working__toggle,
   .agent-working__meta {
     transition: none;
   }
@@ -780,4 +767,108 @@
   border-radius: var(--radius-bubble);
   border-bottom-left-radius: var(--radius-bubble-tail);
   background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+/* ------------------------------------------------ the activity panel */
+
+/* components/agents/AgentActivity.tsx: what a turn is doing, beside the chat.
+   A docked pane like the tasks one (agents-chat-reply.css): its header is the
+   chat header's height, its hairline its own left edge. */
+:root {
+  --agents-activity-width: 400px; /* css-ok: a step label and its time on one line */
+  --agents-activity-dock-min: 860px; /* css-ok: narrower, the panel lies over the chat */
+}
+
+.agent-chat-dock {
+  position: relative;
+  container: agent-chat-dock / inline-size;
+}
+
+.agent-activity {
+  --agents-work-icon: var(--agents-key-size);
+  display: flex;
+  flex: 0 0 var(--agents-activity-width);
+  flex-direction: column;
+  width: var(--agents-activity-width);
+  max-width: 100%;
+  min-height: 0;
+  background: var(--surface-app);
+  border-left: var(--border-width-default) solid var(--border-default);
+  animation: agents-activity-in var(--transition-interaction-slow) both;
+}
+
+.agent-activity:focus {
+  outline: none;
+}
+
+/* A window too narrow for both: the panel lies over the chat's right side,
+   and the chat keeps its width under it. */
+@container agent-chat-dock (max-width: 860px) {
+  .agent-activity {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-dropdown);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@keyframes agents-activity-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--spacing-md));
+  }
+}
+
+.agent-activity__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: var(--agents-header-height);
+  padding: 0 var(--spacing-md) 0 var(--spacing-lg);
+  border-bottom: var(--border-width-default) solid var(--border-subtle);
+}
+
+.agent-activity__title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-activity__title > h3,
+.agent-activity__title > p {
+  margin: 0;
+  line-height: var(--line-height-compact);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-activity__title > h3 {
+  font-size: var(--font-size-body-lg);
+  font-weight: var(--font-weight-label);
+  color: var(--text-primary);
+}
+
+.agent-activity__title > p {
+  font-size: var(--font-size-body-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.agent-activity__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.agent-activity__body {
+  padding: var(--spacing-sm) var(--spacing-lg) var(--spacing-xl);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-activity {
+    animation: none;
+  }
 }

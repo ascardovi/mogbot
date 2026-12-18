@@ -137,6 +137,40 @@ const LIVE_CHAT = [
   onTheWay(3, 165, 'Footer is fixed; running the tests before I check staging again.'),
 ];
 
+/**
+ * The same turn at the end of a long chat, read from further up: the row
+ * stays in sight. Mid-turn it also told the Chief what it found, which is a
+ * step in the panel, not a "Messaged Chief of Staff" line here.
+ */
+const LONG_LIVE_CHAT = [
+  ...Array.from({ length: 8 }, (_, i) => [
+    {
+      ...msg('user', `Check page ${i + 1} of the redesign.`, 90 - i * 2, { agentId: 'acme' }),
+      id: `long-ask-${i}`,
+    },
+    {
+      ...msg(
+        'agent',
+        `Page ${i + 1} matches the design at every width. Nothing to fix there; the header spacing is the same as on the home page.`,
+        89 - i * 2,
+        { agentId: 'acme' }
+      ),
+      id: `long-${i}`,
+    },
+  ]).flat(),
+  ...LIVE_CHAT,
+  msg(
+    'sent_to_agent',
+    'Two footer links pointed at the old domain. Fixed in Footer.tsx; tests are running.',
+    0,
+    {
+      agentId: 'acme',
+      ts: at(3, 100),
+      peer: { id: 'chief', name: 'Chief of Staff' },
+    }
+  ),
+].sort((a, b) => a.ts - b.ts);
+
 const team = (working: boolean) =>
   overview(
     TEAM.map((a) =>
@@ -233,7 +267,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-asked',
     title: 'Agents — waiting on a teammate: the line says what the teammate is doing',
     looksRightWhen:
-      'The Chief’s chat. Your message, then no bubble for “Handing this to Native App…” (it is under the working line instead, muted). The working line: the Chief’s key, “Native App: Running the tests · 6 steps · 1m 48s” (Native App’s own step, count and time, not the Chief’s).',
+      'The Chief’s chat. Your message, then no bubble for “Handing this to Native App…”. Just above the composer, one bordered row that reads as a button: the Chief’s key, “Native App: Running the tests” in body text, muted “6 steps · 1m 48s” (Native App’s own step, count and time, not the Chief’s), and “View ›” at its right end. No panel is open and nothing hangs under the row.',
     requires: '.agent-chat__row--working .agent-working__toggle',
     openSelector: AGENTS_TAB,
     steps: [{ click: '[data-agent-id="chief"]' }],
@@ -243,7 +277,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-asked-open',
     title: 'Agents — waiting on a teammate, the steps open',
     looksRightWhen:
-      'The working line opened. The Chief’s steps (Looked at what the team is asking for, Checked the team, its line “Handing this to Native App…” with a speech icon), then the current row “Messaging Native App”, underlined as a link to Native App’s chat, with its timer; under it, one column in, Native App’s own steps (Read app.json … Ran the type check) ending on “Running the tests” with its time.',
+      'The row was clicked (it now says “Hide”), and a panel is open on the right of the chat: the Chief’s key and name, “Working · …” under it, Stop and a close button. In it the Chief’s steps (Looked at what the team is asking for, Checked the team, its line “Handing this to Native App…” with a speech icon), then the current row “Messaging Native App”, underlined as a link to Native App’s chat, with its timer; under it, one column in, Native App’s own steps (Read app.json … Ran the type check) ending on “Running the tests” with its time. The chat itself has not moved or grown.',
     requires: '.agent-work__nested .agent-work__step',
     openSelector: AGENTS_TAB,
     steps: [
@@ -256,7 +290,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-folded',
     title: 'Agents — what a turn did, folded under each reply',
     looksRightWhen:
-      'Acme Site’s chat. Under each reply, one quiet muted line with a small chevron: “Worked 6 min · 14 steps · edited 2 files” under the pricing reply and “Worked 41s · 3 steps · edited 1 file” under the footer one. It sits at the reply’s left edge, smaller than the prose, with no box or colour. Nothing else changed in the chat: what it said on the way (“I’ll find the pricing component first.” and two more) is not in the chat as bubbles.',
+      'Acme Site’s chat. Under each reply, one quiet muted line with a small chevron: “Worked 6 min · 14 steps · edited 2 files” under the pricing reply and “Worked 41s · 3 steps · edited 1 file” under the footer one. It sits at the reply’s left edge, smaller than the prose, with no box or colour. What it said on the way is not in the chat as bubbles. No panel is open.',
     requires: '.agent-work__toggle',
     openSelector: AGENTS_TAB,
     steps: [openAcme],
@@ -266,8 +300,8 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-expanded',
     title: 'Agents — a turn’s steps, opened',
     looksRightWhen:
-      'The pricing reply’s line is open (chevron turned down). Below it, fourteen rows in order, each a small monochrome icon (a pencil for edits), a plain-words past-tense label and a muted time into the turn on the right (0:03 … 6:00): Updated its plan, Searched for “PricingTable”, Read PricingTable.tsx … “Tried to edit PricingTable.tsx”, “You declined: Run a command” and “Asked to run rm — you declined” drawn quieter (muted) than the rest, “You allowed: Run a command”, Ran npm test, Took a screenshot of acme-marketing with the phone screenshot as a small thumbnail under its label, Messaged Chief of Staff, Ran npm run lint. Then a muted “Edited PricingTable.tsx, pricing.css”. No raw tool names, server ids or command arguments anywhere. Among the steps at their moments, three rows with a speech icon in Acme’s own words, wrapping in full: “I’ll find the pricing component first.” (0:02, before Updated its plan), “The grid uses fixed widths…” with `auto-fit` as code (0:45), “Edits are in. Running the tests now.” (3:20). The final reply “Fixed. The cards…” stays the one bubble above.',
-    requires: '.agent-work[data-open] .agent-work__step',
+      'The pricing reply’s line was clicked (chevron turned down) and the panel is open on the right: Acme Site’s key and name, “Finished · 6 min · 14 steps · edited 2 files”, a close button and no Stop. In it, fourteen rows in order, each a small monochrome icon, a plain-words past-tense label and a muted time into the turn on the right (0:03 … 6:00), declined and failed steps drawn quieter, the phone screenshot as a small thumbnail under “Took a screenshot”, three rows in Acme’s own words with a speech icon at their moments, then under a hairline “Edited PricingTable.tsx, pricing.css” and “What it was told”. Nothing unfolded inside the chat; the reply stays the one bubble.',
+    requires: '.agent-activity .agent-work__step',
     openSelector: AGENTS_TAB,
     steps: [openAcme, { click: '[data-message-ids="work-pricing"] .agent-work__toggle' }],
     commands: workCommands(false),
@@ -276,7 +310,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-live',
     title: 'Agents — the working line with its steps so far, folded',
     looksRightWhen:
-      'At the bottom of Acme Site’s chat, one working line: Acme’s small key cap, “Running npm test” with a soft shimmer, then muted “· 8 steps · 3:00”. Under it, one muted line on the words’ edge: “Footer is fixed; running the tests before I check staging again.” (what it said last, ellipsised if long). The three things it said this turn are not chat bubbles. The line itself is the toggle; no chevron, no pill, no second control beside it. The steps are not shown and nothing is duplicated.',
+      'At the bottom of Acme Site’s chat, just above the composer, one bordered row that reads as a button: Acme’s small key cap, “Running npm test” in body text with a soft shimmer, muted “8 steps · 3m 1s”, and “View ›” at the right end. One row only: no line under it, no ⋯, no second control. The three things it said this turn are not chat bubbles. No panel is open.',
     requires: '.agent-chat__row--working .agent-working__toggle',
     openSelector: AGENTS_TAB,
     steps: [openAcme],
@@ -286,10 +320,60 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-live-open',
     title: 'Agents — the live timeline, opened under the working line',
     looksRightWhen:
-      'The working line (“Running npm test · 8 steps · 3:00”, its meta a shade brighter now it’s open), and under it the steps already done (Read Footer.tsx, Searched for “href=”, Browsed acme.com, Browsed staging.acme.com, Worked in Chrome, Edited Footer.tsx, Took a screenshot of acme-marketing with its thumbnail), each with its time; the icons sit in the key cap’s column and the words on the line’s edge, exactly as a finished reply’s list. Its three lines said on the way sit among the steps at their times with a speech icon (0:01, 0:50, 2:45), and the muted line under the working line is gone while open. The last row is the step it’s on now, in full text, with its own ticking time and “Show output” under its words.',
-    requires: '.agent-chat__row--working .agent-work[data-open] .agent-work__step',
+      'The row was clicked (it says “Hide”) and the panel is open on the right: Acme Site’s key (pressed) and name, “Working · 3m …” ticking, Stop and a close button. In it the steps already done (Read Footer.tsx, Searched for “href=”, Browsed acme.com, Browsed staging.acme.com, Worked in Chrome, Edited Footer.tsx, Took a screenshot of acme-marketing with its thumbnail), each with its time, its three lines said on the way among them with a speech icon (0:01, 0:50, 2:45), newest at the bottom. The chat beside it is unchanged: nothing opened under the row.',
+    requires: '.agent-activity .agent-work__step',
     openSelector: AGENTS_TAB,
     steps: [openAcme, { click: '.agent-chat__row--working .agent-working__toggle' }],
     commands: workCommands(true),
+  },
+  {
+    id: 'agents-work-live-command',
+    title: 'Agents — “Show what it’s doing” from ⌘K opens the panel',
+    looksRightWhen:
+      'The same panel as agents-work-live-open, opened from the palette instead of the row: Acme Site’s steps on the right, the row above the composer saying “Hide”. The palette is closed.',
+    requires: '.agent-activity .agent-work__step',
+    openSelector: AGENTS_TAB,
+    steps: [
+      openAcme,
+      { key: 'mod+k' },
+      { fill: '.command-palette-input', value: 'Show what it’s doing' },
+      { click: '.command-palette [role="option"]', text: 'Show what it’s doing' },
+    ],
+    commands: workCommands(true),
+  },
+  {
+    id: 'agents-work-live-scrolled',
+    title: 'Agents — reading further up while it works: the row stays above the composer',
+    looksRightWhen:
+      'Acme Site’s long chat, scrolled up to earlier replies (“Page 5 matches the design…”). The live row is still in sight just above the composer, over the chat: “Running npm test”, “8 steps · 3m 1s”, “View ›”, opaque (no text shows through it). The round “Jump to latest” button sits above the row, not on it. No “Messaged Chief of Staff” line anywhere in the chat.',
+    // Not the row: the capture scrolls its subject into view, which would undo the scroll.
+    requires: '.agent-chat__name',
+    openSelector: AGENTS_TAB,
+    // A scrolling key first, so the chat reads the scroll as the reader's and lets go of the bottom.
+    steps: [
+      openAcme,
+      { focus: '.agent-chat__scroll' },
+      { key: 'PageUp' },
+      { scroll: '[data-message-ids="long-5"]' },
+    ],
+    commands: {
+      ...workCommands(true),
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'acme' ? LONG_LIVE_CHAT : messagesFor(args),
+    },
+  },
+  {
+    id: 'agents-work-live-sent',
+    title: 'Agents — what it told a teammate mid-turn is a step in the panel',
+    looksRightWhen:
+      'The same long chat with the panel open. Among the steps at 1:40, a row with a speech icon: muted “To Chief of Staff”, then “Two footer links pointed at the old domain. Fixed in Footer.tsx; tests are running.” The chat has no “Messaged Chief of Staff” line.',
+    requires: '.agent-activity .agent-work__said-to',
+    openSelector: AGENTS_TAB,
+    steps: [openAcme, { click: '.agent-chat__row--working .agent-working__toggle' }],
+    commands: {
+      ...workCommands(true),
+      agents_messages: (args: Record<string, unknown>) =>
+        args.agentId === 'acme' ? LONG_LIVE_CHAT : messagesFor(args),
+    },
   },
 ];

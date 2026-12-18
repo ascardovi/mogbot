@@ -1,12 +1,11 @@
 /**
- * What a turn did, under the message it ended on: one quiet folded line
- * ("Worked 6 min · 23 steps · edited 2 files") that opens into the steps in
- * order, each with its time into the turn and any screenshot it produced.
- * While the agent works the working line itself is the toggle ("Running the
- * tests · 5 steps · 6:02", `WorkingIndicator`), and the same list opens under
- * it, ending on the step it's on now with its live timer and output.
- * A step the user declined, or that failed, says so in words and is drawn
- * quieter (`data-outcome`).
+ * What a turn did: one quiet line under the message it ended on ("Worked
+ * 6 min · 23 steps · edited 2 files") that opens the activity panel beside
+ * the chat (`AgentActivity`) on that turn, and the step list the panel draws:
+ * the steps in order, each with its time into the turn and any screenshot it
+ * produced, ending while it works on the step it's on now with its live
+ * timer and output. A step the user declined, or that failed, says so in
+ * words and is drawn quieter (`data-outcome`).
  *
  * Everything shown is what the backend recorded from the engine's own output
  * (`agents::work`); a turn with no steps has no line at all.
@@ -14,15 +13,7 @@
  * @module components/agents/AgentWork
  */
 
-import {
-  createContext,
-  memo,
-  useContext,
-  useId,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from 'react';
+import { createContext, memo, useContext, type ComponentType, type ReactNode } from 'react';
 import {
   AgentsIcon,
   CameraIcon,
@@ -41,14 +32,8 @@ import {
 import { TextButton } from '../primitives/TextButton';
 import type { Agent, AgentMessage, LiveCall, TurnWork, WorkStep } from '../../lib/agents';
 import { Prose } from './AgentProse';
-import {
-  earlierSteps,
-  liveSteps,
-  rememberLiveOpen,
-  stepOffset,
-  wasOpenLive,
-  workSummary,
-} from '../../lib/agentWork';
+import { earlierSteps, liveSteps, stepOffset, workSummary } from '../../lib/agentWork';
+import { showsTurn, useActivity } from './AgentActivity';
 import { MessageAttachments } from './AgentAttachments';
 import { StepOutput } from './AgentLiveStep';
 import { BrowserStill } from './AgentBrowserLive';
@@ -123,21 +108,10 @@ export function useHelper(agentId: string | undefined): Agent | null {
 export const helperWork = (helper: Agent | null): TurnWork | null =>
   helper && helper.status.state !== 'idle' ? (helper.status.work ?? null) : null;
 
-/** Opens the helper's chat, with its steps open when it is still working. */
-function useOpenHelper() {
-  const { openAgent } = useTurnChatter();
-  if (!openAgent) return null;
-  return (helper: Agent) => {
-    const work = helperWork(helper);
-    if (work) rememberLiveOpen(helper.id, work.startedAt, true);
-    openAgent(helper.id);
-  };
-}
-
 /** A step that asked a teammate: its words open that teammate's chat. */
 function AskedLabel({ line, agentId }: { line: string; agentId: string }) {
   const helper = useHelper(agentId);
-  const open = useOpenHelper();
+  const open = useTurnChatter().openAgent;
   if (!helper || !open) {
     return (
       <span className="agent-work__label" title={line}>
@@ -150,7 +124,7 @@ function AskedLabel({ line, agentId }: { line: string; agentId: string }) {
       tabIndex={0}
       className="agent-work__label agent-work__asked"
       title={`Open ${helper.name}’s chat`}
-      onClick={() => open(helper)}
+      onClick={() => open(helper.id)}
     >
       {line}
     </TextButton>
@@ -189,6 +163,10 @@ function SaidRow({ line, startedAt }: { line: AgentMessage; startedAt: number })
     <li className="agent-work__step agent-work__step--said" data-kind="said">
       <StepIcon kind="note" />
       <div className="agent-work__said">
+        {/* A message it sent a teammate mid-turn (`turnPeerLines`): whose it was for. */}
+        {line.kind === 'sent_to_agent' && line.peer && (
+          <span className="agent-work__said-to">To {line.peer.name}</span>
+        )}
         <Prose text={line.text} />
       </div>
       <time className="agent-work__time" dateTime={new Date(line.ts).toISOString()}>
@@ -344,7 +322,7 @@ interface StepListProps {
 }
 
 /** The steps, oldest first, and the files the turn edited. */
-function StepList({ work, agent, live, kept, foot, said = [] }: StepListProps) {
+export function StepList({ work, agent, live, kept, foot, said = [] }: StepListProps) {
   const steps = live
     ? live.current
       ? withoutCall(work.steps, live.current.call)
@@ -392,33 +370,6 @@ function StepList({ work, agent, live, kept, foot, said = [] }: StepListProps) {
   );
 }
 
-/** The chevron and its words; the same control folded and open. */
-function Toggle({
-  open,
-  label,
-  controls,
-  onToggle,
-}: {
-  open: boolean;
-  label: string;
-  controls: string;
-  onToggle: () => void;
-}) {
-  return (
-    <TextButton
-      tabIndex={0}
-      className="agent-work__toggle agent-work__head-toggle"
-      aria-expanded={open}
-      aria-controls={controls}
-      data-open={open || undefined}
-      leftIcon={<ChevronRightIcon size={12} />}
-      onClick={onToggle}
-    >
-      <span className="agent-work__head-label">{label}</span>
-    </TextButton>
-  );
-}
-
 interface WorkTimelineProps {
   work: TurnWork;
   agent: Agent;
@@ -428,7 +379,7 @@ interface WorkTimelineProps {
 }
 
 /** The steps once read (`useTurnSteps`), or a line saying where they are. */
-function FinishedSteps({ work, agent, messageId, ownerId }: WorkTimelineProps) {
+export function FinishedSteps({ work, agent, messageId, ownerId }: WorkTimelineProps) {
   const steps = useTurnSteps(ownerId, messageId, work, true);
   const said = useTurnChatter().byAnchor.get(messageId);
   switch (steps.state) {
@@ -466,8 +417,9 @@ function FinishedSteps({ work, agent, messageId, ownerId }: WorkTimelineProps) {
 }
 
 /**
- * Under a finished turn's last message: folded unless it was open live. Its
- * steps are read the first time it opens when the page left them out.
+ * Under a finished turn's last message: "Worked 6 min · 23 steps", which
+ * opens the activity panel on that turn (and closes it again). Where no
+ * panel can open, it is the same words and no button.
  */
 export const WorkTimeline = memo(function WorkTimeline({
   work,
@@ -475,84 +427,36 @@ export const WorkTimeline = memo(function WorkTimeline({
   messageId,
   ownerId,
 }: WorkTimelineProps) {
-  const [open, setOpen] = useState(() => wasOpenLive(agent.id, work.startedAt));
-  // Mounted from the first open on, so closing animates rather than blanking.
-  const [ever, setEver] = useState(open);
-  const id = useId();
+  const activity = useActivity();
   if (work.stepCount === 0) return null;
+  const open = showsTurn(activity?.target ?? null, agent.id, work.startedAt);
+  const label = <span className="agent-work__head-label">{workSummary(work)}</span>;
   return (
     <div className="agent-work" data-open={open || undefined}>
       <div className="agent-work__head">
-        <Toggle
-          open={open}
-          label={workSummary(work)}
-          controls={id}
-          onToggle={() => {
-            setEver(true);
-            setOpen((o) => !o);
-          }}
-        />
+        {activity ? (
+          <TextButton
+            tabIndex={0}
+            className="agent-work__toggle agent-work__head-toggle"
+            aria-expanded={open}
+            data-open={open || undefined}
+            title="Show what it did"
+            leftIcon={<ChevronRightIcon size={12} />}
+            onClick={() =>
+              activity.toggle({
+                agentId: agent.id,
+                startedAt: work.startedAt,
+                kept: { work, agent, messageId, ownerId },
+              })
+            }
+          >
+            {label}
+          </TextButton>
+        ) : (
+          <span className="agent-work__toggle agent-work__head-toggle">{label}</span>
+        )}
         <RanOn work={work} />
-      </div>
-      <div className="agent-work__body" id={id} aria-hidden={!open}>
-        <div className="agent-work__inner">
-          {(open || ever) && (
-            <FinishedSteps work={work} agent={agent} messageId={messageId} ownerId={ownerId} />
-          )}
-        </div>
       </div>
     </div>
   );
 });
-
-interface LiveWorkProps {
-  work: TurnWork | undefined;
-  agent: Agent | undefined;
-  /** What the working line says now. */
-  activity: string | null | undefined;
-  /** The working line collapsing at the turn's end: nothing opens now. */
-  leaving?: boolean;
-  /** The step it's on, last in the list (`useLiveStep`). */
-  current?: CurrentStep | null;
-}
-
-/**
- * The working line is the toggle: whether it's open, how to open it, and the
- * steps so far, which open under it in the column the finished timeline uses.
- */
-export function useLiveWork({ work, agent, activity, leaving, current }: LiveWorkProps) {
-  const [openAt, setOpenAt] = useState<number | null>(() =>
-    work && agent && wasOpenLive(agent.id, work.startedAt) ? work.startedAt : null
-  );
-  const [ever, setEver] = useState(openAt !== null);
-  const id = useId();
-  const said = useTurnChatter().live;
-  // A new turn starts folded, whatever the last one did.
-  const open = Boolean(work && openAt === work.startedAt && !leaving);
-  if (!work || !agent || work.stepCount === 0) {
-    return { toggle: null, list: null, open: false, controls: id };
-  }
-  const toggle = () => {
-    const next = !open;
-    setEver(true);
-    setOpenAt(next ? work.startedAt : null);
-    rememberLiveOpen(agent.id, work.startedAt, next);
-  };
-  const list = (
-    <div className="agent-work agent-work--live" data-open={open || undefined}>
-      <div className="agent-work__body" id={id} aria-hidden={!open}>
-        <div className="agent-work__inner">
-          {(open || ever) && (
-            <StepList
-              work={work}
-              agent={agent}
-              live={{ activity, current: current ?? null }}
-              said={said}
-            />
-          )}
-        </div>
-      </div>
-    </div>
-  );
-  return { toggle, list, open, controls: id };
-}

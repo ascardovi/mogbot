@@ -62,6 +62,7 @@ import {
 import { useInlineImages } from './useInlineImages';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
 import { useArrivals, useFollowBottom, usePresence } from './useAgentMotion';
+import { ActivityPanel, ActivityProvider, useActivityPanel } from './AgentActivity';
 import {
   AgentBubble,
   ApprovalCard,
@@ -296,6 +297,7 @@ export function RoomChat({
     [onOpenAgent]
   );
   const indicator = usePresence(working.length > 0 || waiting.length > 0);
+  const activityPanel = useActivityPanel(room.id);
   const jump = usePresence(!atBottom);
   const { follow, isGliding } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);
@@ -559,245 +561,256 @@ export function RoomChat({
 
   return (
     <AccentScopeProvider scope={accentScope}>
-      <section
-        ref={sectionRef}
-        className="agent-chat agent-room"
-        aria-label={`Room ${room.name}`}
-        data-dropping={dropping || undefined}
-        {...accentScope}
-        {...dropHandlers}
-      >
-        <header className="agent-chat__header" data-window-drag>
-          {compact && (
-            <CompactModeToggle
-              mode="agents"
-              onProjects={compact.onGoProjects}
-              className="agent-chat__mode"
-            />
-          )}
-          <div className="agent-chat__title agent-room__title">
-            <RoomAvatars members={members} />
-            <span className="agent-room__heading">
-              <span className="agent-room__name">{room.name}</span>
-              <span className="agent-room__members" title={memberLine}>
-                {memberLine}
-              </span>
-            </span>
-          </div>
-          <div className="agent-chat__actions">
-            <Dropdown
-              align="right"
-              portal
-              menuClassName="agent-model-menu"
-              className="agent-chat__menu"
-              trigger={(p) => (
-                <IconButton
-                  {...p}
-                  tabIndex={0}
-                  variant="ghost"
-                  icon={<MoreHorizontalIcon size={14} />}
-                  title="Room actions"
-                  aria-label={`Actions for ${room.name}`}
+      <div className="agent-chat-dock">
+        <ActivityProvider value={activityPanel.api}>
+          <section
+            ref={sectionRef}
+            className="agent-chat agent-room"
+            aria-label={`Room ${room.name}`}
+            data-dropping={dropping || undefined}
+            {...accentScope}
+            {...dropHandlers}
+          >
+            <header className="agent-chat__header" data-window-drag>
+              {compact && (
+                <CompactModeToggle
+                  mode="agents"
+                  onProjects={compact.onGoProjects}
+                  className="agent-chat__mode"
                 />
               )}
-            >
-              <DropdownItem icon={<EditIcon size={12} />} onSelect={() => onEditRoom(room)}>
-                Members and name…
-              </DropdownItem>
-              <DropdownItem
-                icon={room.muted ? <BellIcon size={12} /> : <BellOffIcon size={12} />}
-                onSelect={() => onToggleRoomMuted(room)}
-              >
-                {room.muted ? 'Unmute' : 'Mute'}
-              </DropdownItem>
-              {replying && (
-                <DropdownItem icon={<CloseIcon size={12} />} onSelect={stop}>
-                  Stop replies here
-                </DropdownItem>
-              )}
-              <DropdownDivider />
-              <DropdownItem
-                icon={<TrashIcon size={12} />}
-                variant="danger"
-                onSelect={() => onDeleteRoom(room)}
-              >
-                Delete room…
-              </DropdownItem>
-            </Dropdown>
-          </div>
-        </header>
+              <div className="agent-chat__title agent-room__title">
+                <RoomAvatars members={members} />
+                <span className="agent-room__heading">
+                  <span className="agent-room__name">{room.name}</span>
+                  <span className="agent-room__members" title={memberLine}>
+                    {memberLine}
+                  </span>
+                </span>
+              </div>
+              <div className="agent-chat__actions">
+                <Dropdown
+                  align="right"
+                  portal
+                  menuClassName="agent-model-menu"
+                  className="agent-chat__menu"
+                  trigger={(p) => (
+                    <IconButton
+                      {...p}
+                      tabIndex={0}
+                      variant="ghost"
+                      icon={<MoreHorizontalIcon size={14} />}
+                      title="Room actions"
+                      aria-label={`Actions for ${room.name}`}
+                    />
+                  )}
+                >
+                  <DropdownItem icon={<EditIcon size={12} />} onSelect={() => onEditRoom(room)}>
+                    Members and name…
+                  </DropdownItem>
+                  <DropdownItem
+                    icon={room.muted ? <BellIcon size={12} /> : <BellOffIcon size={12} />}
+                    onSelect={() => onToggleRoomMuted(room)}
+                  >
+                    {room.muted ? 'Unmute' : 'Mute'}
+                  </DropdownItem>
+                  {replying && (
+                    <DropdownItem icon={<CloseIcon size={12} />} onSelect={stop}>
+                      Stop replies here
+                    </DropdownItem>
+                  )}
+                  <DropdownDivider />
+                  <DropdownItem
+                    icon={<TrashIcon size={12} />}
+                    variant="danger"
+                    onSelect={() => onDeleteRoom(room)}
+                  >
+                    Delete room…
+                  </DropdownItem>
+                </Dropdown>
+              </div>
+            </header>
 
-        <div
-          className="agent-chat__scroll"
-          ref={scrollRef}
-          onScroll={onScroll}
-          tabIndex={0}
-          role="region"
-          aria-label="Messages"
-        >
-          <div className="agent-chat__messages" ref={messagesRef}>
-            {items.length === 0 && messages !== undefined ? (
-              <RoomEmpty
+            <div
+              className="agent-chat__scroll"
+              ref={scrollRef}
+              onScroll={onScroll}
+              tabIndex={0}
+              role="region"
+              aria-label="Messages"
+            >
+              <div className="agent-chat__messages" ref={messagesRef}>
+                {items.length === 0 && messages !== undefined ? (
+                  <RoomEmpty
+                    room={room}
+                    members={members}
+                    madeBy={room.createdBy ? agentsById.get(room.createdBy)?.name : undefined}
+                    onPick={(a) => insertMention(a)}
+                    onStart={(t) => {
+                      setDraft(t);
+                      requestAnimationFrame(() => {
+                        const el = inputRef.current;
+                        if (!el) return;
+                        el.focus();
+                        el.setSelectionRange(el.value.length, el.value.length);
+                      });
+                    }}
+                  />
+                ) : (
+                  rows
+                )}
+                {indicator.mounted && (
+                  <RoomWorking
+                    room={room}
+                    working={working}
+                    waiting={waiting}
+                    theme={theme}
+                    entering={indicator.entering}
+                    leaving={indicator.leaving}
+                    onExited={indicator.onExited}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="agent-chat__footer">
+              {jump.mounted && (
+                <IconButton
+                  tabIndex={0}
+                  size="compact"
+                  className="agent-chat__jump"
+                  data-leaving={jump.leaving || undefined}
+                  onAnimationEnd={jump.leaving ? jump.onExited : undefined}
+                  icon={<ArrowDownIcon size={14} />}
+                  onClick={() =>
+                    scrollRef.current?.scrollTo({
+                      top: scrollRef.current.scrollHeight,
+                      behavior: scrollMotion(),
+                    })
+                  }
+                  aria-label="Jump to latest"
+                  title="Jump to latest"
+                />
+              )}
+              <ConversationBars
+                bars={[
+                  {
+                    id: 'dictation',
+                    node: blocked && (
+                      <ConversationBar
+                        role="alert"
+                        state="waiting"
+                        title={blocked.message}
+                        actions={
+                          <>
+                            <TextButton onClick={dictation.dismissBlocked}>Dismiss</TextButton>
+                            {blocked.settings && (
+                              <Button
+                                size="compact"
+                                variant="secondary"
+                                onClick={() => {
+                                  const url = blocked.settings;
+                                  if (url) void openPrivacySettings(url);
+                                }}
+                              >
+                                Open System Settings
+                              </Button>
+                            )}
+                          </>
+                        }
+                      />
+                    ),
+                  },
+                ]}
+              />
+              {members.length < MIN_ROOM_MEMBERS && (
+                <ConversationBars
+                  bars={[
+                    {
+                      id: 'engine',
+                      node: (
+                        <ConversationBar
+                          icon={<CollaboratorsIcon size={14} />}
+                          data-testid="room-too-few"
+                          title={
+                            members.length === 1
+                              ? `Only ${members[0].name} is left in this room`
+                              : 'Nobody is left in this room'
+                          }
+                          detail="A room needs two members. Add someone, or delete it."
+                          actions={
+                            <>
+                              <Button
+                                tabIndex={0}
+                                size="compact"
+                                variant="secondary"
+                                onClick={() => onDeleteRoom(room)}
+                              >
+                                Delete room
+                              </Button>
+                              <Button
+                                tabIndex={0}
+                                size="compact"
+                                variant="strong"
+                                onClick={() => onEditRoom(room)}
+                              >
+                                Add members
+                              </Button>
+                            </>
+                          }
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              )}
+              {asking && (
+                <WhoShouldAnswer
+                  members={members}
+                  onPick={(target) => send(target)}
+                  onCancel={() => {
+                    setAsking(false);
+                    inputRef.current?.focus();
+                  }}
+                />
+              )}
+              <RoomComposer
                 room={room}
                 members={members}
-                madeBy={room.createdBy ? agentsById.get(room.createdBy)?.name : undefined}
-                onPick={(a) => insertMention(a)}
-                onStart={(t) => {
-                  setDraft(t);
-                  requestAnimationFrame(() => {
-                    const el = inputRef.current;
-                    if (!el) return;
-                    el.focus();
-                    el.setSelectionRange(el.value.length, el.value.length);
-                  });
-                }}
+                draftKey={draftKey}
+                inputRef={inputRef}
+                micRef={micRef}
+                dictation={dictation}
+                staged={staged}
+                attachments={attachments}
+                engineReady={engineReady}
+                pickFiles={pickFiles}
+                asking={asking}
+                setAsking={setAsking}
+                replying={replying}
+                onSend={() => send()}
+                onStop={stop}
               />
-            ) : (
-              rows
-            )}
-            {indicator.mounted && (
-              <RoomWorking
-                room={room}
-                working={working}
-                waiting={waiting}
-                theme={theme}
-                entering={indicator.entering}
-                leaving={indicator.leaving}
-                onExited={indicator.onExited}
-              />
-            )}
-          </div>
-        </div>
+            </div>
 
-        <div className="agent-chat__footer">
-          {jump.mounted && (
-            <IconButton
-              tabIndex={0}
-              size="compact"
-              className="agent-chat__jump"
-              data-leaving={jump.leaving || undefined}
-              onAnimationEnd={jump.leaving ? jump.onExited : undefined}
-              icon={<ArrowDownIcon size={14} />}
-              onClick={() =>
-                scrollRef.current?.scrollTo({
-                  top: scrollRef.current.scrollHeight,
-                  behavior: scrollMotion(),
-                })
-              }
-              aria-label="Jump to latest"
-              title="Jump to latest"
+            <div className="agent-chat__drop" aria-hidden={!dropping}>
+              <div className="agent-chat__drop-label">
+                <span className="agent-chat__drop-icon">
+                  <PaperclipIcon size={18} />
+                </span>
+                Drop files for {room.name}
+              </div>
+            </div>
+          </section>
+          {activityPanel.target && (
+            <ActivityPanel
+              target={activityPanel.target}
+              messages={shown}
+              onClose={activityPanel.close}
             />
           )}
-          <ConversationBars
-            bars={[
-              {
-                id: 'dictation',
-                node: blocked && (
-                  <ConversationBar
-                    role="alert"
-                    state="waiting"
-                    title={blocked.message}
-                    actions={
-                      <>
-                        <TextButton onClick={dictation.dismissBlocked}>Dismiss</TextButton>
-                        {blocked.settings && (
-                          <Button
-                            size="compact"
-                            variant="secondary"
-                            onClick={() => {
-                              const url = blocked.settings;
-                              if (url) void openPrivacySettings(url);
-                            }}
-                          >
-                            Open System Settings
-                          </Button>
-                        )}
-                      </>
-                    }
-                  />
-                ),
-              },
-            ]}
-          />
-          {members.length < MIN_ROOM_MEMBERS && (
-            <ConversationBars
-              bars={[
-                {
-                  id: 'engine',
-                  node: (
-                    <ConversationBar
-                      icon={<CollaboratorsIcon size={14} />}
-                      data-testid="room-too-few"
-                      title={
-                        members.length === 1
-                          ? `Only ${members[0].name} is left in this room`
-                          : 'Nobody is left in this room'
-                      }
-                      detail="A room needs two members. Add someone, or delete it."
-                      actions={
-                        <>
-                          <Button
-                            tabIndex={0}
-                            size="compact"
-                            variant="secondary"
-                            onClick={() => onDeleteRoom(room)}
-                          >
-                            Delete room
-                          </Button>
-                          <Button
-                            tabIndex={0}
-                            size="compact"
-                            variant="strong"
-                            onClick={() => onEditRoom(room)}
-                          >
-                            Add members
-                          </Button>
-                        </>
-                      }
-                    />
-                  ),
-                },
-              ]}
-            />
-          )}
-          {asking && (
-            <WhoShouldAnswer
-              members={members}
-              onPick={(target) => send(target)}
-              onCancel={() => {
-                setAsking(false);
-                inputRef.current?.focus();
-              }}
-            />
-          )}
-          <RoomComposer
-            room={room}
-            members={members}
-            draftKey={draftKey}
-            inputRef={inputRef}
-            micRef={micRef}
-            dictation={dictation}
-            staged={staged}
-            attachments={attachments}
-            engineReady={engineReady}
-            pickFiles={pickFiles}
-            asking={asking}
-            setAsking={setAsking}
-            replying={replying}
-            onSend={() => send()}
-            onStop={stop}
-          />
-        </div>
-
-        <div className="agent-chat__drop" aria-hidden={!dropping}>
-          <div className="agent-chat__drop-label">
-            <span className="agent-chat__drop-icon">
-              <PaperclipIcon size={18} />
-            </span>
-            Drop files for {room.name}
-          </div>
-        </div>
-      </section>
+        </ActivityProvider>
+      </div>
     </AccentScopeProvider>
   );
 

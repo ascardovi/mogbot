@@ -1032,9 +1032,10 @@ fails with the reason; a reply mid-turn is still shown, with one error line
 
 Under the last thing a turn says (its reply, its error, or "Stopped"; never
 a note someone else wrote into the chat, and never a "started fresh"
-divider), one quiet line: "Worked 6 min · 23 steps · edited 2 files". It
-opens into the steps in order, each with its time into the turn and any
-screenshot it produced. Every step is something observed: a tool call in the
+divider), one quiet line: "Worked 6 min · 23 steps · edited 2 files". On
+the desk it opens the activity panel beside the chat on that turn (below,
+"The activity panel"); on the phone it unfolds in place. The steps are in
+order, each with its time into the turn and any screenshot it produced. Every step is something observed: a tool call in the
 engine's own output (Claude Code's `tool_use`, a Codex item; a call reported
 twice is one step), an approval card, a preview screenshot. A turn with no
 steps has no line.
@@ -1054,9 +1055,8 @@ steps has no line.
   line as its answer; a turn whose last step time isn't known (an older
   Mac's page: `lastStepAt`, sent beside `stepsOmitted`) moves nothing.
   While a turn runs, a line moves once another step (or the running call)
-  follows it, and the newest one shows as a muted line under the working
-  line, which says "Running npm test · 8 steps · 3m 1s". The phone still
-  shows every line as a bubble. This reverses "Progress lines stay in the
+  follows it; it is read in the activity panel, not under the row. The
+  phone still shows every line as a bubble. This reverses "Progress lines stay in the
   chat" below for the desk: the lines are still the user's news, now on
   the working line instead of as a bubble each (Julian, 2026-12-17: "I also
   don't want to have it just send a bazillion messages").
@@ -1108,21 +1108,50 @@ steps has no line.
   came with a session's reply) is a step of its own.
 - **Live**: while the turn runs, the status carries `work` (the newest 12
   steps and the counts; no file names) plus `doing`, the running call's
-  working-line words. The working line (`AgentWorkingIndicator`) is one
-  line, no bubble: the agent as a key (`AgentKey`: its avatar, raised in
-  the site's key style, clicking down and up while it's live) in the steps'
-  icon column, what it's doing with a soft shimmer while it's live, then muted
-  "· 5 steps · 6:02" (the turn's time). The line is the toggle: it opens
-  the steps so far under it, in the column the finished timeline uses,
-  ending on the step it's on (its own words, timer and output); the newest
-  step is left out only while the line is saying it (`doing` equals the
-  activity), never when the line is blank. Hints, what a check found and
-  the live browser card sit under the line on the words' edge; actions
-  (Stop this step, Check on it, Stop, the ⋯ with Open project and **Take
-  over**) are quiet text at its right end. When the turn ends the line
-  gives way to "› Worked 6 min · 5 steps" in the same place, its chevron in
-  the column the key held. Taking over a browser tab the agent drives
-  is not built.
+  working-line words. On the desk the working line (`AgentWorkingIndicator`)
+  is one bordered row, the last in the chat and pinned just above the
+  composer when the reader scrolls up (`position: sticky`; it scrolls with
+  the chat while a hint or the live browser card hangs under it): the agent
+  as a key (`AgentKey`, clicking down and up while it's live), what it's
+  doing in body text with a soft shimmer, muted "5 steps · 6m 2s" (the
+  turn's time), and "View ›". The whole row is one button. Stop this step,
+  Check on it and Stop sit outside it at the right end; hints, what a check
+  found and the live browser card sit under it. Nothing opens inside the
+  chat. When the turn ends the row gives way to "› Worked 6 min · 5 steps"
+  under the reply. Taking over a browser tab the agent drives is not built.
+- **The activity panel** (`AgentActivity.tsx`; desk only). The row, the
+  "Worked …" line under a reply and ⌘K "Show what it's doing"
+  (`agents.showActivity`, offered while the open chat's turn runs) all open
+  one panel in the chat's dock, right of the chat (not a modal; under 860px
+  of dock it lies over the chat's right side). One turn at a time, named by
+  agent id and the turn's start. Header: the agent's key and name, "Working
+  · 3m 1s" or "Finished · 26s · 4 steps", the ⋯ with Open project, the
+  chat's own Stop while that turn runs (not in a room), and close. Body: the
+  same step list as before (`StepList`: labels, outcomes, its remarks at
+  their moment, a teammate's steps nested under the ask, screenshots, a kept
+  step's exact command), newest at the bottom, following the bottom unless
+  the reader scrolls up (`useFollowBottom`). A live turn is read from the
+  agent's status in the store, a finished one from the work kept under its
+  reply (`useTurnSteps`): no new stream, no protocol change. It stays open
+  when the turn ends and finds the finished turn by its start among the
+  chat's lines; until that line arrives it keeps the last steps it saw.
+  Opening it moves focus into it, Esc there closes it and puts focus back
+  on what opened it; the same control again closes it; another conversation
+  or agent closes it. The inline unfold on the desk (`useLiveWork`, the
+  remembered-open map) was removed: one way in.
+- **What it sent a teammate mid-turn is in the steps too**
+  (`lib/agentWork.ts`, `turnPeerLines`; desk only, the stored log is
+  unchanged). A `sent_to_agent` line written inside a turn that has steps
+  (between its start and end, or since the running turn's first step) is
+  drawn in the panel at its moment ("To Voice", then the text) instead of as
+  a "Messaged Voice · idle" chat line. Never moved: a message *from* a
+  teammate (it is what a turn answers), an import conversation's lines, a
+  line with a card or result, a room's, a line outside any turn with steps,
+  the line a search jumped to. It is not the only sign of work waiting on
+  the user: a teammate that needs an OK shows in the sidebar, Catch up and
+  the "needs you" bar over the composer in every chat. What is lost from
+  the chat is the teammate's live state beside "Messaged Voice"; the panel's
+  ask step shows its steps while the call waits.
 - **The step it's on right now** (`work::LiveCall`, `AgentLiveStep`): from
   the moment a call starts, the status's `work.current` carries its words,
   when it started (its own timer in the opened list, "5:32"), whether it's a
@@ -2022,6 +2051,15 @@ program and `echo "$x: …"` as one named `$x:`. Replaying the 1,754 recorded
 command cards at Bold, 264 asked only for reasons like these; none of them
 asks now, and none that didn't ask before does.
 
+**A script's text is not a pipe.** The check for code piped into a shell or
+interpreter (`go_hard::pipes_code_in`) reads the line without here-document
+data, as the other text checks do (`without_heredoc_data`; a body a shell
+runs is kept). It used to read the data too: a Python script written with
+`cat > fix.py <<'EOF'` whose text held an apostrophe in a comment and a
+closure's `|w|` read as a pipe into a program, and the write asked ("Runs on
+this Mac.", observed 18 Dec 2026). A script the line writes and then runs is
+still read as that script (`script_run`, `interpreter_script`).
+
 **Scripts that write to the network ask.** The code of every script a line
 runs through an interpreter (a here-document it reads, inline code, a
 script it wrote or wrote in the last minutes) is read for a network write:
@@ -2496,7 +2534,28 @@ left for the job, each named with the agent that prepared it (its own parked
 steps merged in). Its steps are kept beside the chat (`parked.jsonl`), so an
 answer days later still knows them; Allow grants each step exactly as it was
 asked (a plan, a call, or a card's ask) and hands it back to that agent as a
-hand-off, whose answer comes back to report (`runner::go_live`). The parked
+hand-off, whose answer comes back to report (`runner::go_live`). **That
+go-live card is the only card such a step gets.** The owner, 18 Dec 2026: "it
+keeps asking me"; of that day's 26 cards, 13 were a teammate's ask shown a
+second time (a card in the teammate's chat with "<name> is waiting on your OK
+in its chat" in the Chief's, closed when its turn ended and raised again on
+the go-live card; never two open at once, but two interruptions for one
+ask). Now an ask from a turn that answers another agent alone and owes it an
+answer (`runner::straight_to_go_live`: `delegated`, and an asker that still
+exists) is set aside the moment it is made (`runner::set_aside_now`): the
+call is parked at once with no grace, its record in the teammate's chat is
+written quietly and closed as "the agent moved on" in the same step, no
+pointer line and no notification go out, the same ask made again in that
+turn raises nothing (`runner::set_aside_already`), and the step waits in
+memory for the turn's end, where it goes up as before. So Needs you counts
+the ask once, on the go-live card, and one answer there settles it. What
+this gives up: the 20-second inline tap in the teammate's own chat, and a
+quit in the middle of that turn drops the step (its card is already closed;
+the agent was told "parked" and asks again when it next needs it). A turn
+with the user's own message in it keeps its card and grace, and so does a
+card the go-live card can't grant (`parked::item_for`). A step set aside
+early whose asker is gone by the turn's end gets its go-live card in the
+teammate's own chat. The parked
 path only ever follows a card: what the level answers locally never parks. A **late Allow** (`mcp::answer_late`,
 through the one-answer gate like any answer) grants exactly what the card
 showed, once: the tool call with the same input, or for a card with no tool
@@ -2505,7 +2564,16 @@ push whose commits changed since is a new card. "The same input" leaves out
 the one field that doesn't run, Claude Code's `description` beside a Bash
 command (`mcp::what_runs`): observed (2026-11-25 to 12-16), 79 of 204 late
 Allows on "Run a command" ended in a second card for the very same command,
-because the retry reworded that label, so the user was asked twice. It leaves the line "Allowed
+because the retry reworded that label, so the user was asked twice. A "sends
+data to <site>" card allowed late (here or on a go-live card) also keeps its
+word, "Allow lets it send there again without asking, until the task
+finishes": the site is allowed for the one turn that Allow starts
+(`data_out::carry`, taken by `data_out::begin_turn`, lapsing after an hour).
+Observed 18 Dec 2026: one site asked three times in four minutes, each Allow
+granting a single exact call while the agent's retry differed (a header
+added after a 406, then the same call again after a 502). What that covers
+is unchanged: data written on the line to that site, never a file, a
+credential, another method or another site. It leaves the line "Allowed
 after it had stopped waiting · <title>. Picking it back up." and queues a turn
 telling the agent the user allowed exactly that and nothing else. A late Deny
 just records the No. **Stop** withdraws an agent's open cards as "Expired —
@@ -6299,6 +6367,20 @@ becomes the same card a Claude Code call gets, through `mcp::decide`
 | `item/fileChange/requestApproval` | `Edit {file_path}` (paths from the item) | `accept` / `decline` |
 | `mcpServer/elicitation/request` with `_meta.codex_approval_kind = "mcp_tool_call"` (a write tool on the user's own MCP servers) | `mcp__<server>__<tool> {tool_params}` | `accept` / `decline` |
 | `item/permissions/requestApproval` | "Allow more access" (network, paths) | the requested profile for the turn / none |
+
+**The shell wrapper, peeled exactly** (`codex::unwrap_shell`). Codex shows a
+command as `/bin/zsh -lc <script>` with the script as one quoted word:
+`'…'` when it holds no single quote, and `"…"` (with `\"`, `\\`, `` \` `` and
+`\$` escaped, or quoted runs side by side) when it does. Only the first form
+used to be peeled, so any script with a single quote in it (a quoted
+address, a `--jq '…'` filter) reached the rules still wrapped in double
+quotes, as one word nothing could read, and asked. Observed on the owner's
+Mac, 17 and 18 Dec 2026: every command card from his Codex agents in those
+two days was this (a public `curl` GET, an OpenStreetMap query, four `gh
+api` reads); replayed with the wrapper peeled, none asks. The double-quoted
+form is undone only when it is exactly one quoted word; a bare `$` or
+backtick inside it (which the outer shell would fill in), a `\'` outside
+quotes, or anything after the word leaves it as written, which asks.
 
 A decline carries no message, so what the agent is told ("the user said no,
 and told you: …", or "hasn't answered yet") goes as `turn/steer` just before

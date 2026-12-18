@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { WorkingIndicator } from './AgentChatItems';
 import { AgentBubble } from './AgentChatItems';
+import { renderInChat, seedWorking } from './activityTestChat';
+import { __resetAgentsStore } from '../../lib/agentsStore';
 import type { Agent, AgentMessage, LiveCall, TurnWork } from '../../lib/agents';
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -53,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   // Unmounted while the event mocks are still there: the store stops listening cleanly.
   cleanup();
+  __resetAgentsStore();
   vi.useRealTimers();
   clearMocks();
 });
@@ -60,15 +63,17 @@ afterEach(() => {
 describe('the step it is on right now', () => {
   it('is one line: what it is doing and the turn’s time', async () => {
     at(332_000);
-    render(<WorkingIndicator activity="Running the Cypress tests" work={live()} agent={agent} />);
+    renderInChat(
+      <WorkingIndicator activity="Running the Cypress tests" work={live()} agent={agent} />
+    );
     expect(screen.getByText('Running the Cypress tests')).toBeInTheDocument();
     // The turn started a minute before the call: the line times the turn,
     // after how many steps so far.
-    expect(screen.getByText('· 2 steps · 6m 32s')).toBeInTheDocument();
+    expect(screen.getByText('2 steps · 6m 32s')).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
-    expect(screen.getByText('· 2 steps · 6m 34s')).toBeInTheDocument();
+    expect(screen.getByText('2 steps · 6m 34s')).toBeInTheDocument();
     // No pill, no dots, no second toggle: the line is the toggle.
     const line = screen.getByRole('button', {
       name: /^Running the Cypress tests · 2 steps · 6m 34s/,
@@ -77,9 +82,10 @@ describe('the step it is on right now', () => {
     expect(screen.queryByRole('button', { name: 'Show output' })).toBeNull();
   });
 
-  it('opens into the steps, ending on this one with its own live timer', () => {
+  it('opens into the steps, ending on this one with its own live timer', async () => {
     at(332_000);
-    render(
+    await seedWorking({ ...agent, id: 'opens' }, live(), 'Running the Cypress tests');
+    renderInChat(
       <WorkingIndicator
         activity="Running the Cypress tests"
         work={live()}
@@ -99,7 +105,7 @@ describe('the step it is on right now', () => {
 
   it('gives a known slow tool a quiet hint only after a minute', async () => {
     at(30_000);
-    const { rerender } = render(
+    const { rerender } = renderInChat(
       <WorkingIndicator activity="Running the Cypress tests" work={live()} agent={agent} />
     );
     expect(screen.queryByText('Test runs usually take a few minutes')).toBeNull();
@@ -117,9 +123,10 @@ describe('the step it is on right now', () => {
     expect(screen.getByText('Test runs usually take a few minutes')).toBeInTheDocument();
   });
 
-  it('peeks at the output, or says when it will appear', () => {
+  it('peeks at the output, or says when it will appear', async () => {
     at(5_000);
-    const { unmount } = render(
+    await seedWorking({ ...agent, id: 'peek-1' }, live(), 'Running the Cypress tests');
+    const { unmount } = renderInChat(
       <WorkingIndicator
         activity="Running the Cypress tests"
         work={live()}
@@ -134,7 +141,12 @@ describe('the step it is on right now', () => {
     expect(screen.getByText(/renders the pricing page/)).toBeInTheDocument();
     unmount();
     // Claude Code doesn't stream what a command prints.
-    render(
+    await seedWorking(
+      { ...agent, id: 'peek-2' },
+      live({ current: call({ streams: false, output: undefined }) }),
+      'Running the Cypress tests'
+    );
+    renderInChat(
       <WorkingIndicator
         activity="Running the Cypress tests"
         work={live({ current: call({ streams: false, output: undefined }) })}
@@ -146,9 +158,14 @@ describe('the step it is on right now', () => {
     expect(screen.getByText('Output appears when it finishes')).toBeInTheDocument();
   });
 
-  it('says whether it is alive only when asked', () => {
+  it('says whether it is alive only when asked', async () => {
     at(332_000);
-    render(
+    await seedWorking(
+      { ...agent, id: 'alive' },
+      live({ current: call({ busy: true }) }),
+      'Running the Cypress tests'
+    );
+    renderInChat(
       <WorkingIndicator
         activity="Running the Cypress tests"
         work={live({ current: call({ busy: true }) })}
@@ -170,7 +187,7 @@ describe('the step it is on right now', () => {
       { shouldMockEvents: true }
     );
     at(9 * 60_000);
-    const { rerender } = render(
+    const { rerender } = renderInChat(
       <WorkingIndicator activity="Running the Cypress tests" work={live()} agent={agent} />
     );
     expect(screen.queryByRole('button', { name: 'Stop this step' })).toBeNull();
@@ -204,7 +221,7 @@ describe('the step it is on right now', () => {
       { shouldMockEvents: true }
     );
     at(300_000);
-    render(
+    renderInChat(
       <WorkingIndicator
         activity="Running the Cypress tests"
         work={live({ quietSince: T0, current: call({ busy: false }) })}
@@ -237,7 +254,7 @@ describe('the step it is on right now', () => {
       canStop: false,
       output: [],
     });
-    const { rerender } = render(
+    const { rerender } = renderInChat(
       <WorkingIndicator
         activity="Using its own browser · example.com"
         work={live({ current: browsing, doing: browsing.label })}
@@ -263,7 +280,7 @@ describe('the step it is on right now', () => {
 
   it('is the plain working line between calls', () => {
     at(1_000);
-    render(
+    renderInChat(
       <WorkingIndicator
         activity="Thinking"
         work={live({ current: undefined, doing: undefined })}
@@ -301,7 +318,7 @@ describe('a finished step', () => {
         ],
       },
     };
-    render(
+    renderInChat(
       <AgentBubble
         message={message}
         agent={{ ...agent, status: { state: 'idle', activity: null, since: null } }}
