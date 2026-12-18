@@ -1129,6 +1129,7 @@ pub fn run() {
             commands::companion_install::companion_install_build_log,
             commands::companion::companion_set_enabled,
             commands::companion::companion_set_push,
+            commands::companion::companion_test_push,
             commands::companion::companion_retry_tailscale,
             commands::companion::companion_account_sign_in,
             commands::companion::companion_account_sign_out,

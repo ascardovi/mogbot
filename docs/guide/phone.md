@@ -99,6 +99,13 @@ asks once whether it may show notifications; if you said Not now, **Settings →
 phone** says **Not asked yet** and tapping it asks. Its **When the app is closed** row says whether your
 computer has a registration (**On**) or shows a reason such as **This build can’t register**,
 **No token from Apple**, or **Off on your Mac**. Registration alone does not confirm delivery.
+To check it without waiting for a real approval, close the app on the phone, then on your computer
+open **Settings → Phone** and click **Send a test notification** under **Phone notifications** (or
+run it from ⌘K). It sends one "New message from an agent" alert to each paired phone and shows one
+line per phone: **not sent** with what's missing (no token from the phone yet, notifications turned
+off, a self-built app), **not accepted by the notification service** with the service's own reason,
+or **accepted by the notification service**. Accepted means Apple's or Google's service took it,
+not that it arrived: your computer can't see delivery, so look at the phone.
 Some earlier iPhone builds could skip registration. After updating, open the phone app once
 while it can reach your computer. The app tries to refresh its registration using the existing
 pairing and retries on reconnection if Apple or Google cannot return a token.

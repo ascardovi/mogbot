@@ -19,7 +19,8 @@ import { checkIdeAvailability, openInIde, openInFinder } from '../lib/ide';
 import { logger } from '../lib/logger';
 import { kbd } from '../lib/shortcuts';
 import { basename } from '../lib/paths';
-import { requestPairOnOpen } from '../lib/companion';
+import { requestPairOnOpen, sendTestPush, testPushLine, TEST_PUSH_COPY } from '../lib/companion';
+import { asCommandError, formatCommandError } from '../lib/errors';
 import { COMPANION_INSTALL_ENABLED, requestInstallOnOpen } from '../lib/companionInstall';
 import { fileManagerName } from '../lib/setup';
 import { BRAND } from '../lib/brand';
@@ -683,6 +684,23 @@ export function useAppCommands({
         run: () => {
           requestPairOnOpen();
           openModal('phone');
+        },
+      },
+      {
+        id: 'companion.testPush',
+        title: 'Send a test notification to your phone',
+        icon: <MobileIcon size={14} />,
+        category: 'settings',
+        keywords: ['phone', 'push', 'notification', 'notifications', 'test', 'alert', 'apns'],
+        run: async () => {
+          try {
+            const results = await sendTestPush();
+            if (results.length === 0) showToast(TEST_PUSH_COPY.none, 'info');
+            for (const r of results)
+              showToast(testPushLine(r), r.outcome === 'accepted' ? 'info' : 'error');
+          } catch (err) {
+            showToast(formatCommandError(asCommandError(err)), 'error');
+          }
         },
       },
       {

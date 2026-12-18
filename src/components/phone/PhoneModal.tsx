@@ -52,6 +52,7 @@ import {
 } from '../../lib/companion';
 import { PairCode, PairConfirm, PairOffer } from './PhonePairing';
 import { PhoneDevices } from './PhoneDevices';
+import { PhoneTestPush } from './PhoneTestPush';
 import { PhoneInstall } from './PhoneInstall';
 import { PhoneInstallEntry } from './PhoneInstallEntry';
 import {
@@ -653,6 +654,7 @@ function PhonePush({
           <span className="phone-toggle__hint">{PUSH_COPY.officialOnly}</span>
         </span>
       </label>
+      <PhoneTestPush disabled={busy !== null} />
     </section>
   );
 }

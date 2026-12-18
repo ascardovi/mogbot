@@ -411,6 +411,35 @@ export const phoneScenarios: Scenario[] = [
     { commands: { companion_set_push: phoneStatus({ ...ON, devices }) } }
   ),
   phone(
+    'phone-push-test',
+    'Phone — a test notification, one line per phone',
+    'Under the "Phone notifications" checkbox, a neutral "Send a test notification" button, a ' +
+      'muted hint to close the app on the phone first, then two quiet lines: the first phone ' +
+      '"accepted by the notification service" and that this doesn’t confirm it arrived, the ' +
+      'second "not sent" because it hasn’t handed over a notification token. Nothing says delivered.',
+    { ...ON, devices, push: { available: true, enabled: true } },
+    {
+      // Steps run before a scenario's command, so this one opens the panel
+      // the way a person does: Settings, then Phone.
+      command: undefined,
+      openSelector: '[data-settings-menu-trigger]',
+      steps: [{ click: '[role="menuitem"]', text: 'Phone' }, { click: '.phone-test-push button' }],
+      commands: {
+        get_terminal_gpu_enabled: true,
+        companion_test_push: [
+          { deviceId: devices[0].id, name: devices[0].name, outcome: 'accepted' },
+          {
+            deviceId: devices[1].id,
+            name: devices[1].name,
+            outcome: 'not_sent',
+            reason:
+              'This phone hasn’t handed over a notification token. Open the app on it and allow notifications, then try again.',
+          },
+        ],
+      },
+    }
+  ),
+  phone(
     'phone-off-paired',
     'Phone — off, with phones still paired',
     'The intro and "Turn on phone access", then the two paired phones (neither connected) and a ' +

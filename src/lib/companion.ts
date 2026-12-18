@@ -141,6 +141,41 @@ export const setPhoneAccess = (enabled: boolean) =>
 export const setPhonePush = (enabled: boolean) =>
   invoke<PhoneStatus>('companion_set_push', { enabled });
 
+/** `push::TestPush`: how a test push to one phone went, as far as the computer knows. */
+export interface TestPush {
+  deviceId: string;
+  name: string;
+  /** `accepted` is the notification service taking it, never the phone showing it. */
+  outcome: 'not_sent' | 'not_accepted' | 'accepted';
+  /** A plain sentence for `not_sent` and `not_accepted`. */
+  reason?: string;
+}
+
+/** One test push to every paired phone, or to the one named. */
+export const sendTestPush = (deviceId?: string) =>
+  invoke<TestPush[]>('companion_test_push', { deviceId: deviceId ?? null });
+
+/**
+ * The test's words. "Accepted" is all the computer can know: Apple or Google
+ * delivers, and nothing reports back, so no line here says "delivered".
+ */
+export const TEST_PUSH_COPY = {
+  button: 'Send a test notification',
+  sending: 'Sending…',
+  hint: 'Close the app on your phone first. It arrives as “New message from an agent”.',
+  none: 'No phone is paired.',
+} as const;
+
+/** One result as one sentence. */
+export function testPushLine(r: TestPush): string {
+  const why = r.reason ? ` ${r.reason}` : '';
+  if (r.outcome === 'accepted')
+    return `${r.name}: accepted by the notification service. That doesn’t confirm it arrived, so check the phone.`;
+  if (r.outcome === 'not_accepted')
+    return `${r.name}: not accepted by the notification service.${why}`;
+  return `${r.name}: not sent.${why}`;
+}
+
 export const retryPhoneTailscale = () => invoke<PhoneStatus>('companion_retry_tailscale');
 
 /** "Sign in": opens the relay's sign-in page; the account arrives as a status change. */

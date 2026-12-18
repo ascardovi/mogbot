@@ -1716,6 +1716,17 @@ Phone, and **live** since 12 Nov 2026 for iPhone (`links.pushRelay` in
 brand.json, from Mac 1.0.6). Android has no FCM yet. Design, threat model and
 deploy steps are in [push-relay.md](push-relay.md).
 
+**Send a test notification** (Settings → Phone, under the toggle, and ⌘K;
+`companion_test_push` → `push::send_test`) sends one `message` push with no
+agent to each paired phone, in front or not, through the same registration and
+send as a real alert; the relay has no test kind and wasn't changed. Each phone
+gets one line: `not_sent` with what is missing here (self-built app, no push
+service, phone access or notifications off, no token from the phone),
+`not_accepted` with the relay's plain-word answer (also when registering the
+token failed), or `accepted`. Accepted is the relay's 2xx, never delivery: the
+Mac can't see that, and no line says "delivered". A dead token is dropped as
+for a real alert. Not counted against the Mac's reply caps; the relay counts it.
+
 **The live notifier** (`companion/alerts.rs`, `lib/liveAlerts.ts`). Every
 alert the desk decides on (`agents::notify::post`: a reply or failure at the
 end of a turn, a fired routine, and at once every card that needs you:

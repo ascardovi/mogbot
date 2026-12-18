@@ -712,6 +712,8 @@ export const baseCommands: CommandMap = {
   get_remote_audit: [],
   // Phone access off, nothing paired: the first-run state.
   companion_status: phoneStatus(),
+  // "Send a test notification" with nothing paired: no phone, no result.
+  companion_test_push: [],
   // Signing in at the relay (a build with one): opens the browser, answers nothing.
   companion_account_sign_in: null,
   companion_account_sign_out: null,
