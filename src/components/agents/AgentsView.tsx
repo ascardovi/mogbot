@@ -1318,7 +1318,12 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
           onSetUpEngine={(engine, step) => setEngineSetup({ engine, step })}
         />
         <ChiefIdeasModal onPick={pickIdea} onReadyMade={() => openNew(ROLE_TEMPLATES[0]?.id)} />
-        <NeedsYouQueue onOpenMessage={openMessage} />
+        <NeedsYouQueue
+          onOpenMessage={(agentId, messageId, conversation, roomId) => {
+            if (roomId) openAgent(roomKey(roomId));
+            else openMessage(agentId, messageId, conversation);
+          }}
+        />
         <ImportAgentsModal
           isOpen={importOpen}
           initialPath={importPath}

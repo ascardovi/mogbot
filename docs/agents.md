@@ -1712,7 +1712,7 @@ and the row's tooltip, never cut to a few letters beside the name.
 different things… anything you need to review or do for your agent is in a
 clean queue"). Every card waiting on you, in one dialog, one at a time: the
 agent's key, the job it is for (the user's own ask that started that
-conversation, cut to a few words, else "For its own work"), "2 of 7", the
+conversation, cut to a few words; nothing when that is not known), "2 of 7", the
 card exactly as the chat draws it (`ApprovalCard`, answered through the same
 `answerApproval`, so sign-ins, secrets, questions, plans and drafts behave as
 they do in the chat), then **Open chat** and **Skip** (to the back, not

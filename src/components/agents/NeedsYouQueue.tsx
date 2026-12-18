@@ -84,7 +84,12 @@ function useQueueJobs(): QueueJob[] {
 export function NeedsYouQueue({
   onOpenMessage,
 }: {
-  onOpenMessage: (agentId: string, messageId: string, conversation?: string) => void;
+  onOpenMessage: (
+    agentId: string,
+    messageId: string,
+    conversation?: string,
+    roomId?: string
+  ) => void;
 }) {
   const modal = useModal('needsYou');
   return (
@@ -105,7 +110,12 @@ function Queue({
   onOpenMessage,
 }: {
   onClose: () => void;
-  onOpenMessage: (agentId: string, messageId: string, conversation?: string) => void;
+  onOpenMessage: (
+    agentId: string,
+    messageId: string,
+    conversation?: string,
+    roomId?: string
+  ) => void;
 }) {
   const fresh = useQueueJobs();
   // Jobs keep the place they had when first seen: answering a go-live card
@@ -199,7 +209,8 @@ function Queue({
         <span className="needs-you__text">
           <span className="needs-you__name">{agent.name}</span>
           <span className="needs-you__job">
-            {job?.title ? `For “${job.title}”` : 'For its own work'} · {formatAgo(item.ts)}
+            {job?.title ? `For “${job.title}” · ` : ''}
+            {formatAgo(item.ts)}
           </span>
         </span>
         <span className="needs-you__count">{`${position} of ${total}`}</span>
@@ -220,10 +231,10 @@ function Queue({
           tabIndex={0}
           onClick={() => {
             onClose();
-            onOpenMessage(agent.id, message.id, message.conversation);
+            onOpenMessage(agent.id, message.id, message.conversation, message.room);
           }}
         >
-          Open chat
+          {message.room ? 'Open room' : 'Open chat'}
         </TextButton>
         <span className="needs-you__grow" />
         {order.length > 1 && (
