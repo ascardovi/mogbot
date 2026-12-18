@@ -408,7 +408,7 @@ export const agentsFirstWinScenarios: Scenario[] = [
     id: 'agents-announcement',
     title: 'Agents — after an update: our one-time note in the Chief’s chat',
     looksRightWhen:
-      'Under the Chief’s last reply, one calm card: an info icon, “Agents now work the way Claude Code and Codex do”, three short lines in the card’s body text (own to-do list and helpers, asking waits or says who’s on it, tell us), then “Send feedback” and a neutral “Got it” (Send feedback shows when the build names an issue repo or an error-report endpoint; this one has the endpoint). No accent on any button, nothing cut off, and no phone card under it: one question at a time.',
+      'Under the Chief’s last reply, one calm card: an info icon, “What changed with your agents”, three short lines in the card’s body text (Needs you, old to-dos, how to resume), then “Send feedback” and a neutral “Got it” (Send feedback shows when the build names an issue repo or an error-report endpoint; this one has the endpoint). No accent on any button, nothing cut off, and no phone card under it: one question at a time.',
     command: 'agents.open',
     announcement: true,
     phoneOffer: true,

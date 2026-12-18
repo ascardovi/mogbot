@@ -35,11 +35,11 @@ export interface Announcement {
 /** The current one. Every word the owner may edit is here. */
 export const ANNOUNCEMENT: Announcement = {
   id: '2026-12-one-agent',
-  title: 'Agents now work the way Claude Code and Codex do',
+  title: 'What changed with your agents',
   lines: [
-    'Each agent keeps its own to-do list and uses its own helpers, and finishes what you asked before it stops.',
-    'When one agent asks another, it waits for the answer, or tells you who’s still on it. Nothing gets lost between them.',
-    'If anything still goes quiet or feels off, tell us. We read every one.',
+    'Open Needs you to see requests waiting for your decision.',
+    'Each agent now keeps its own to-do list. Old to-dos won’t restart automatically.',
+    'Review old to-dos in each chat and tell the agent which ones to resume.',
   ],
   buttons: {
     ok: 'Got it',

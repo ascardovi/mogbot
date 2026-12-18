@@ -88,21 +88,21 @@ alert goes away once you've handled it on either device.
 If an account gets signed out or runs out of usage while your agents work unattended, you get one
 notification saying so (not one per failed run), even during quiet hours.
 
-Approvals always come through, even during quiet hours. Other alerts are held during quiet hours
+Approval requests bypass quiet hours. Other alerts are held during quiet hours
 and summed up in one when they end.
 
 If the app on your computer is too old to wake the phone, the phone's Settings says **Update your
 Mac** (or computer): until you do, notifications arrive only while the phone app is open.
 
-With the app closed, the phone is woken through the notification service. After pairing, the phone
+Background alerts use the notification service. After pairing, the phone
 asks once whether it may show notifications; if you said Not now, **Settings → Notifications → On this
 phone** says **Not asked yet** and tapping it asks. Its **When the app is closed** row says whether your
-computer can wake the phone (**On**), or why not: **This build can’t register**, **No token from
-Apple**, or **Off on your Mac**. After updating the app from the App Store or TestFlight, open it once
-while it can reach your computer: it hands over its new notification token itself, with no pairing again.
-If Apple or Google cannot return a token, the app tries again on the next connection.
-Phone app 1.1.2 and earlier, installed from the App Store or TestFlight, never handed it over, so
-those iPhones were only notified while the app was open.
+computer has a registration (**On**) or shows a reason such as **This build can’t register**,
+**No token from Apple**, or **Off on your Mac**. Registration alone does not confirm delivery.
+Some earlier iPhone builds could skip registration. After updating, open the phone app once
+while it can reach your computer. The app tries to refresh its registration using the existing
+pairing and retries on reconnection if Apple or Google cannot return a token.
+For time-sensitive work, check **Needs you** on your Mac.
 
 While you dictate on the phone, its screen stays on, so it can't lock mid-sentence and lose your
 words. It locks as usual once you stop.

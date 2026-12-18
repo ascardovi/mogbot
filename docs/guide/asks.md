@@ -4,7 +4,7 @@ order: 10
 ---
 
 Each agent keeps its own to-do list and uses its own helpers, the way Claude Code and Codex do on
-their own, and finishes what you asked before it stops. The app doesn't keep a separate task list
+their own. The app doesn't keep a separate task list
 for it any more.
 
 ## When one agent asks another
@@ -16,7 +16,7 @@ answer** and tells you in the same reply.
 If the teammate needs longer than about four minutes, the agent that asked tells you who is still on
 it and stops. When the answer lands, that agent picks it up on its own and tells you what it means in
 the conversation where you asked, even if you asked the same teammate something else in another chat.
-You can watch the teammate work in its own chat meanwhile. Nothing gets lost between them.
+You can watch the teammate work in its own chat meanwhile.
 
 Some asks are refused straight away, and the agent tells you why:
 

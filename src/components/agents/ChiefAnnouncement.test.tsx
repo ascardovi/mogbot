@@ -62,8 +62,9 @@ describe('the announcement data', () => {
   it('keeps to a title, at most three lines and two buttons', () => {
     expect(ANNOUNCEMENT.lines.length).toBeLessThanOrEqual(3);
     expect(Object.keys(ANNOUNCEMENT.buttons)).toEqual(['ok', 'feedback']);
-    expect(ANNOUNCEMENT.title).toBe('Agents now work the way Claude Code and Codex do');
+    expect(ANNOUNCEMENT.title).toBe('What changed with your agents');
     expect(ANNOUNCEMENT.buttons).toEqual({ ok: 'Got it', feedback: 'Send feedback' });
+    expect(ANNOUNCEMENT.lines.join(' ')).toContain('Old to-dos won’t restart automatically');
     // No "plain" left in what it says.
     for (const w of [ANNOUNCEMENT.title, ...ANNOUNCEMENT.lines]) expect(w).not.toMatch(/plain/i);
     // No em dashes in the copy.

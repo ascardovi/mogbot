@@ -4146,10 +4146,8 @@ open, and ahead of the phone offer, which waits while it is pending. Any
 answer puts it away (this window's storage); ⌘K "What changed with agents"
 (`agents.whatChanged`) shows it again. The first (`2026-12-plain`) owned up
 to agents going quiet after a hand-off and offered a plain agent. The current
-one (`2026-12-one-agent`), "Agents now work the way Claude Code and Codex
-do", says each agent keeps its own to-do list and helpers and finishes what
-was asked, and that an agent asking another waits for the answer or says
-who's still on it; its buttons are **Got it** and **Send feedback**, which opens the bug
+one (`2026-12-one-agent`), "What changed with your agents", points to Needs you
+and explains how to resume old to-dos. Its buttons are **Got it** and **Send feedback**, which opens the bug
 report form when `links.issueRepo` is set; else, with `links.errorReports`
 set, it stages "Report this problem to the people who make the app: " in the
 Chief's composer (never sent; worded to match `report_problem`'s description,

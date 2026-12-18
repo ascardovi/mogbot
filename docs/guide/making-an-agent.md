@@ -41,13 +41,13 @@ There are also ready-made agents to start from (Research assistant, Inbox triage
 ## How every agent works
 
 Every agent, the Chief included, works the way its engine does on its own, as if you were using
-Claude Code, Codex or OpenCode directly: it keeps its own to-do list, uses its engine's own helpers
-for parallel pieces, and finishes what you asked before it stops. When it needs something from a
+Claude Code, Codex or OpenCode directly: it keeps its own to-do list and can use helpers
+for parallel work. When it needs something from a
 teammate it asks and waits for the answer; if the teammate takes longer than a few minutes, it
 tells you who's still on it, and the answer comes back to it when it's ready.
 
 After this update the Chief's chat shows a short note once (if you had already written to the
-Chief): **Agents now work the way Claude Code and Codex do**. **Got it** puts it away, **Send
+Chief): **What changed with your agents**. **Got it** puts it away, **Send
 feedback** opens the bug report form, or, in builds without one, puts "Report this problem to the
 people who make the app: " in the Chief's message box for you to finish and send (the Chief then
 shows you the exact report on a card before it goes). To see it again, press ⌘K and choose **What
