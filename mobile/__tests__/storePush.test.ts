@@ -74,22 +74,25 @@ it('allowed with no entitlement: tells the Mac it has no token, keeps its own re
   expect(app.push).toBe('no_entitlement');
 });
 
-it('allowed but no token from Apple: tells the Mac, keeps its own reason', async () => {
+it('keeps a working registration on a temporary failure and retries on reconnect', async () => {
   profile.mockResolvedValue('production');
-  deviceToken.mockRejectedValueOnce(new Error('no apns'));
-  const send = jest.fn(async () => ({ status: 'off' as const }));
+  deviceToken.mockRejectedValueOnce(new Error('offline'));
+  const send = jest.fn(async () => ({ status: 'on' as const }));
   await registerPush(send);
-  expect(send).toHaveBeenCalledWith(null, 'production');
+  expect(send).not.toHaveBeenCalled();
   expect(app.push).toBe('no_token');
+  await registerPush(send);
+  expect(send).toHaveBeenCalledWith('current-token', 'production');
+  expect(app.push).toBe('on');
 });
 
 it('a Mac that refuses the null is not an error', async () => {
-  profile.mockResolvedValue('production');
-  deviceToken.mockRejectedValueOnce(new Error('no apns'));
+  profile.mockResolvedValue(null);
+  release.mockResolvedValue(0);
   await expect(registerPush(jest.fn(() => Promise.reject(new Error('old Mac'))))).resolves.toBe(
     undefined
   );
-  expect(app.push).toBe('no_token');
+  expect(app.push).toBe('no_entitlement');
 });
 
 it.each([

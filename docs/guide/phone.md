@@ -100,6 +100,7 @@ phone** says **Not asked yet** and tapping it asks. Its **When the app is closed
 computer can wake the phone (**On**), or why not: **This build can’t register**, **No token from
 Apple**, or **Off on your Mac**. After updating the app from the App Store or TestFlight, open it once
 while it can reach your computer: it hands over its new notification token itself, with no pairing again.
+If Apple or Google cannot return a token, the app tries again on the next connection.
 Phone app 1.1.2 and earlier, installed from the App Store or TestFlight, never handed it over, so
 those iPhones were only notified while the app was open.
 

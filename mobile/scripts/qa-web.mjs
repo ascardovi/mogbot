@@ -1350,15 +1350,17 @@ const LIVE = [
       'Usage: context 90%, 5-hour with its pace line ("At this pace you’ll hit the limit in about an hour, before it resets at …" + "Estimate from 6 readings…"), weekly (All models, Opus), every account',
   },
   {
-    name: 'usage-plan-controls',
+    name: 'usage-conversation',
     route: '/usage?id=site',
     ready: 'Usage',
     act: async (page) => {
-      await sleep(1500);
-      await scrollToText('Ideas for leftover usage')(page);
+      await scrollToText('Conversation length')(page);
+      const text = (await page.text()).toLowerCase();
+      if (text.includes('ideas for leftover usage') || text.includes('how agents use your limits')) {
+        throw new Error('Usage still shows removed plan controls');
+      }
     },
-    check:
-      'Usage, under the accounts: "How agents use your limits" as a segmented Normal / Save / Use it all (the mode in force raised, neutral), its full name and one line under it; then "Ideas for leftover usage" with how many wait, a field with Add, and "Give agents something to do"',
+    check: 'Conversation length follows the account meters and shows Acme Site’s conversation.',
   },
   {
     name: 'catchup-done',
@@ -1604,7 +1606,7 @@ const LIVE = [
     name: 'show-checkpoint',
     route: '/chat/design',
     ready: 'Designer',
-    act: scrollToText('Moss & Co. refresh · v1 · earlier version'),
+    act: scrollToIncludes('Moss & Co. refresh · v1 · earlier version'),
     check:
       'The checkpoint (v1, “Partway through”) folds to a line under v2; the reply’s links are chips: After with Watch live, localhost:5173 a plain “Running on your Mac” chip',
   },
@@ -1867,47 +1869,21 @@ const LIVE = [
       await sleep(800);
     },
   },
-  // Listen: hold a reply, pick Listen; the web's voice is a silent stand-in (dev/web/expo-speech.ts).
+  // Verify the reply menu in the current app. Standalone Listen was removed.
   {
-    name: 'listen-reading',
+    name: 'reply-menu',
     route: '/chat/design',
-    ready: 'Designer',
+    ready: 'Both versions are running',
     act: async (page) => {
-      const box = await page.eval(`(() => {
-        const rows = [...document.querySelectorAll('[tabindex="0"]')].filter(
-          (e) => (e.innerText ?? '').trim().length > 40 && !e.querySelector('textarea') && e.getBoundingClientRect().height > 20
-        );
-        const el = rows.pop();
-        if (!el) return null;
-        el.scrollIntoView({ block: 'center' });
-        const r = el.getBoundingClientRect();
-        return { x: r.x + Math.min(r.width / 2, 120), y: r.y + Math.min(r.height / 2, 20) };
-      })()`);
-      if (!box) throw new Error('No reply to hold');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...box });
-      await page.send('Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        ...box,
-        button: 'left',
-        buttons: 1,
-        clickCount: 1,
-      });
-      await sleep(700);
-      await page.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        ...box,
-        button: 'left',
-        buttons: 0,
-        clickCount: 1,
-      });
-      await sleep(600);
-      await page.clickText('Listen');
-      await sleep(600);
+      await holdMessage(page, 'Both versions are running');
+      await page.waitFor("document.body.innerText.includes('Copy')", 5000, 'the reply menu');
+      if ((await page.text()).split('\n').some((line) => line.trim() === 'Listen')) {
+        throw new Error('The reply menu still offers the retired Listen action');
+      }
     },
-    check:
-      'Reading aloud: a bar over the composer with the speaker icon, “Reading aloud”, a line saying how to pause (or, on Android, media volume), and an ✕ to stop',
+    check: 'Holding a reply offers Copy and Reply.',
     after: async (page) => {
-      await page.clickLabel('Stop reading').catch(() => {});
+      await page.clickText('Cancel').catch(() => {});
       await sleep(400);
     },
   },

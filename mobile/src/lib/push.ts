@@ -150,10 +150,8 @@ const noteWhy = (why: PhonePush) => {
  * from a build that registered a development token hands over its current
  * one (and environment) without pairing again; the Mac replaces it.
  *
- * Allowed to notify but with no token to give (no entitlement, or Apple or
- * Google gave none): the Mac is told (`token: null`) so it stops sending to
- * a token this phone no longer has. Its answer for that is "off", which is
- * the Mac's view; the phone keeps its own reason, which is the true one.
+ * A failed token refresh can be temporary. Keep the last registration until
+ * a new token replaces it or the provider reports the old token as invalid.
  * Notifications turned off in Settings keep the token at the Mac: turning
  * them back on there works at once, with no connect needed.
  */
@@ -176,9 +174,9 @@ export async function registerPush(
         .then((t): unknown => t.data)
         .catch(() => null)
     : null;
-  if (!env || typeof token !== 'string') {
+  if (!env || typeof token !== 'string' || !token) {
     noteWhy(env ? 'no_token' : 'no_entitlement');
-    await call(null, env ?? undefined).catch(() => null);
+    if (!env) await call(null, undefined).catch(() => null);
     return;
   }
   const { status } = await call(token, env);

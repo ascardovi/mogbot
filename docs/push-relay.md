@@ -100,12 +100,10 @@ there are no `console` calls (a test asserts it) and Workers Logs are off in
    - Sent on every connect whatever the phone stored, so a phone that once
      registered a development token replaces it (token and environment) on
      its first connect after updating, without pairing again.
-   - Notifications allowed but no token to give (no entitlement, or Apple or
-     Google gave none): `devices.setPush { token: null }`, so the Mac forgets
-     the old token and stops sending to it. The phone's Settings keeps its own
-     reason ("This build can't register", "No token from Apple"), not the
-     Mac's `off`. Notifications turned off in iOS Settings keep the token at
-     the Mac, so turning them back on works without a connect.
+   - A build with no known push environment sends a null token. A temporary
+     failure to get a token from Apple or Google leaves the last registration
+     in place. The phone reports the failure and retries on its next connection.
+     Turning off notifications in iOS Settings also keeps the registration.
    - The Mac logs every `devices.setPush` (device, environment, whether it has
      a token, changed or not; never the token): `[Companion] devices.setPush`.
    - A self-built app doesn't ask, and Settings says "Needs the official
