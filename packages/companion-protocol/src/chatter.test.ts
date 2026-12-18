@@ -106,4 +106,27 @@ describe('turnChatter', () => {
     expect(turnChatter(lines, busy).live.map((l) => l.id)).toEqual(['a', 'b', 'c']);
     expect(turnChatter(lines, busy, 'b').hidden.has('b')).toBe(false);
   });
+
+  it('keeps a draft, a list or a long line in the chat, whatever follows it', () => {
+    const draft =
+      'Hi Jeremie,\n\nThanks for the notes. Here is the shorter version we talked about.\n\nBest,\nJ';
+    const lines: ChatterLine[] = [
+      you('u', 100),
+      say('a', 110, 'Let me shorten it.'),
+      say('b', 300, draft),
+      say('c', 310, '- one\n- two'),
+      say('d', 320, 'x'.repeat(260)),
+      say('e', 800, 'The shorter version is above.', { work: done([200, 400, 700]) }),
+    ];
+    const r = turnChatter(lines);
+    expect([...r.hidden]).toEqual(['a']);
+    // Running too: content written before a later step stays put.
+    const live = turnChatter(lines.slice(0, 5), {
+      startedAt: 100,
+      stepCount: 1,
+      steps: [step(700)],
+      fileCount: 0,
+    });
+    expect(live.live.map((l) => l.id)).toEqual(['a']);
+  });
 });

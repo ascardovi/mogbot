@@ -12,6 +12,10 @@
  * - **Always in the chat**: a question, a wait on the user ("needs your OK"),
  *   anything with a card, a result, blocks, files, links to this Mac, a fix,
  *   a line cut off by Stop, room and peer lines. Only plain words move.
+ * - **Content stays**: a draft, a list, a table or anything longer than a
+ *   sentence or two is something the agent made for the user, not a remark on
+ *   the way. A later line may point at it ("the shorter version is above"),
+ *   so it never moves, whatever follows it.
  * - **Never silent**: a finished turn that wrote nothing after its last step
  *   keeps its newest line on the way as its answer.
  * - **Unknown is unchanged**: a turn whose last step time isn't known (an
@@ -55,6 +59,21 @@ const MUST_READ = [
   'your pin',
 ];
 
+/** The longest a remark on the way runs; past it the line is content. */
+const REMARK_MAX = 240;
+
+/**
+ * A remark on the way ("Let me check the footer…"): short, one paragraph, no
+ * list, heading, quote, table or code. Anything else is content the agent
+ * wrote for the user (a draft, a summary) and stays in the chat.
+ */
+export function remark(text: string): boolean {
+  const t = text.trim();
+  if (t.length > REMARK_MAX) return false;
+  if (/\n\s*\n/.test(t) || t.includes('```')) return false;
+  return !t.split('\n').some((l) => /^\s*([-*+>#|]|\d+[.)])\s/.test(l) || /^\s*\|/.test(l));
+}
+
 /** A plain line of the agent's own words, nothing the user has to act on. */
 export function movable(line: ChatterLine): boolean {
   if (line.kind !== 'agent') return false;
@@ -75,7 +94,7 @@ export function movable(line: ChatterLine): boolean {
     return false;
   }
   const text = line.text.trim();
-  if (!text || text.includes('?')) return false;
+  if (!text || text.includes('?') || !remark(text)) return false;
   const lower = text.toLowerCase().replace(/’/g, "'");
   return !MUST_READ.some((w) => lower.includes(w));
 }
