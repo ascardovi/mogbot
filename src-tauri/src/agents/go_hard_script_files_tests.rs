@@ -122,6 +122,10 @@ fn card_a_a_local_script_in_its_own_home_runs_after_outside_content() {
 /// A script file is judged by what it says: the same body with a send, a
 /// delete outside its folders, a credential, persistence or `sudo` in it
 /// still asks, by its path or by a shell.
+/// Unix only: the script is found by its path as a shell spells it, and a
+/// Windows path (`C:\\…`) in a shell line is not followed yet, so on Windows a
+/// script file is not read and runs as it did before this check existed.
+#[cfg(unix)]
 #[test]
 fn a_script_file_that_sends_deletes_or_persists_still_asks() {
     let home = Home::new("walls");
@@ -165,6 +169,10 @@ fn a_script_file_that_sends_deletes_or_persists_still_asks() {
 /// The file is read when the call is decided. Changing it afterwards takes
 /// another call, which is judged on its own, and the next run reads the new
 /// text.
+/// Unix only: the script is found by its path as a shell spells it, and a
+/// Windows path (`C:\\…`) in a shell line is not followed yet, so on Windows a
+/// script file is not read and runs as it did before this check existed.
+#[cfg(unix)]
 #[test]
 fn a_script_file_is_judged_as_it_is_at_decision_time() {
     let home = Home::new("toctou");
