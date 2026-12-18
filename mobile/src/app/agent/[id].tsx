@@ -77,7 +77,6 @@ import {
 } from '../../lib/agents';
 import { haptic } from '../../lib/haptics';
 import {
-  call,
   canCall,
   describeError,
   moveRoutine,

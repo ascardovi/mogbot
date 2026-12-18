@@ -3,7 +3,7 @@
  * Mac's states, and is absent on a Mac without it. (The end-of-day check-in
  * that shared this file was removed.)
  */
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import { taskStateLabel } from '@shipstudio/companion-protocol';
 import * as real from '../../packages/companion-protocol/src/fixtures.gen';
 
