@@ -1661,6 +1661,40 @@ fn command_asks(command: &str, ctx: &Ctx, outside: bool) -> bool {
     command_asks_at(command, ctx, outside, 0)
 }
 
+/// `command` with the backslashes that look like a Windows path separator
+/// (one followed by a letter, a digit, `_` or `.`) written as `/`; `None`
+/// when it has none. On Windows a line is judged a second time in this
+/// spelling ([`command_asks_at`], [`sends_off_mac_at`]), and either reading
+/// asking is a card: the shell's rules read `\` as an escape, so `zsh
+/// C:\agent\s.sh` named no file, and `"C:\agent\s.sh"` no path, and a
+/// script run that way was never read (2026-12-18: two script-file tests
+/// failed on Windows CI). A second reading can only add a card. Escapes
+/// that aren't a path (`\"`, `\ `, `\;`, `\$`, a line continuation) stay.
+fn windows_slashed(command: &str) -> Option<String> {
+    let mut out = String::with_capacity(command.len());
+    let mut changed = false;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && chars
+                .peek()
+                .is_some_and(|n| n.is_alphanumeric() || matches!(n, '_' | '.'))
+        {
+            out.push('/');
+            changed = true;
+        } else {
+            out.push(c);
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Whether `command` asks when read with Windows' path separators
+/// ([`windows_slashed`]). The caller has already judged it as written.
+fn asks_windows_slashed(command: &str, check: impl FnOnce(&str) -> bool) -> bool {
+    windows_slashed(command).is_some_and(|alt| check(&alt))
+}
+
 /// Programs that act on the paths they're given: through `xargs` those
 /// paths come from stdin, so the call asks.
 const XARGS_ASKS: &[&str] = &[
@@ -2508,6 +2542,15 @@ fn ui_scripting(lower: &str) -> bool {
 }
 
 fn command_asks_at(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
+    command_asks_as_written(command, ctx, outside, depth)
+        || (cfg!(windows)
+            && asks_windows_slashed(command, |alt| {
+                command_asks_as_written(alt, ctx, outside, depth)
+            }))
+}
+
+/// [`command_asks_at`] for the line exactly as written.
+fn command_asks_as_written(command: &str, ctx: &Ctx, outside: bool, depth: u8) -> bool {
     let lower = command.to_ascii_lowercase();
     if ui_scripting(&lower) {
         return true;
@@ -2881,7 +2924,7 @@ fn script_run(
     let w: Vec<&str> = words.iter().map(String::as_str).collect();
     let rest = unwrapped(&w);
     let (&prog, args) = rest.split_first()?;
-    let (path, by_shell) = if SHELLS.contains(&base(prog)) {
+    let (path, by_shell) = if SHELLS.contains(&without_exe(base(prog))) {
         if args
             .iter()
             .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
@@ -4839,6 +4882,13 @@ pub fn sends_off_mac(command: &str, ctx: &Ctx) -> bool {
 /// or a file [`script_to_read`] reads) into what it says, as deep as
 /// [`MAX_SCRIPT_DEPTH`].
 fn sends_off_mac_at(command: &str, ctx: &Ctx, depth: u8) -> bool {
+    sends_off_mac_as_written(command, ctx, depth)
+        || (cfg!(windows)
+            && asks_windows_slashed(command, |alt| sends_off_mac_as_written(alt, ctx, depth)))
+}
+
+/// [`sends_off_mac_at`] for the line exactly as written.
+fn sends_off_mac_as_written(command: &str, ctx: &Ctx, depth: u8) -> bool {
     let written = written_scripts(command);
     if depth < MAX_SCRIPT_DEPTH
         && commands(command).iter().any(|words| {
