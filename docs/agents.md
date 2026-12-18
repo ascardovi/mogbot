@@ -1045,7 +1045,9 @@ steps has no line.
   turn's answer is what the agent wrote after its last step; a plain line
   of its words written at or before a later step ("Let me check the
   footer…") is drawn among the steps at its moment instead of as a bubble.
-  Never moved: a question, a wait on the user, a card, a result, blocks,
+  Never moved: anything that isn't a short remark (a draft, a list, a
+  table, code, more than one paragraph or 240 characters: a later line may
+  say "it's above"), a question, a wait on the user, a card, a result, blocks,
   files, local links, a fix, a line cut off by Stop, room and peer lines,
   the line the timeline is under, a line the chat was asked to jump to. A
   finished turn that wrote nothing after its last step keeps its newest
