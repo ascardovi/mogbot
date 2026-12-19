@@ -7974,8 +7974,9 @@ underneath, back when the pane closes; `usePanelBesidePreview`), and the chat
 is told it is closed, so cards stay answerable in the chat. Then the pane
 narrows, to its own 420px. With no room for both minimums the pane covers the
 chat, as in a compact window. Asked for again while tucked (the working line,
-a reply's steps, ⌘K), the panel shows and the pane narrows for it; only where
-all three still can't sit does it lie over the chat's right side.
+a reply's steps, ⌘K), the panel shows and the pane narrows for it. If all
+three still can't fit, the panel takes the pane's place. The preview stays
+mounted and returns when the panel closes or the window widens.
 
 - **Open in browser** hands the user's default browser the page the pane is
   on (`previewBrowserUrl`: the dev server's own origin from

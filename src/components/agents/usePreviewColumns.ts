@@ -49,6 +49,7 @@ export function usePreviewColumns(
   const sidebar = row?.sidebar ?? 0;
   const style = useMemo((): CSSProperties | undefined => {
     if (preview === null) return undefined;
+    if (preview === 'tucked') return { '--agents-preview-display': 'none' } as CSSProperties;
     const vars: Record<string, string> =
       preview === 'cover'
         ? { '--agents-preview-cover-left': `${sidebar}px` }

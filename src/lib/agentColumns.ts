@@ -7,8 +7,8 @@
  * back when the preview closes or the window widens). Then the preview
  * narrows, down to its own minimum. Narrower than that the preview covers
  * the chat, as it does in a compact window, and closing it brings the chat
- * back. The panel lies over the chat only when the user asked for it there;
- * the preview then narrows as far as it can to leave the chat in view.
+ * back. When the user asks for the panel, the preview narrows or gives it
+ * the same spot until the panel closes.
  *
  * Pure: `AgentsView` measures and applies the preview's width, the chats
  * place their panel (`usePanelBesidePreview`), and the test holds the rule.
@@ -51,7 +51,7 @@ export interface Columns {
   chat: number;
   panel: PanelPlace;
   /** The preview's width; `cover` when it lies over the chat; null when closed. */
-  preview: number | 'cover' | null;
+  preview: number | 'cover' | 'tucked' | null;
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -66,6 +66,11 @@ function unassisted(dock: number, panel: boolean): Columns {
 export function agentColumns({ row, sidebar, preview, panel, asked }: ColumnsInput): Columns {
   const room = Math.max(0, row - sidebar);
   if (!preview) return unassisted(room, panel);
+  // The panel and preview share the same slot when the narrowest preview
+  // would leave an overlay. Keep the preview mounted so its page survives.
+  if (asked && panel && room - PREVIEW_MIN <= PANEL_DOCK_MIN) {
+    return { ...unassisted(room, true), preview: 'tucked' };
+  }
   // No width for the chat's minimum and the preview's: the preview covers the chat.
   if (room - CHAT_MIN < PREVIEW_MIN) return { ...unassisted(room, panel), preview: 'cover' };
   const wanted = clamp(Math.round(row * PREVIEW_SHARE), PREVIEW_MIN, PREVIEW_MAX);
@@ -83,7 +88,7 @@ export function agentColumns({ row, sidebar, preview, panel, asked }: ColumnsInp
   return {
     dock: wide,
     chat: wide - PANEL_WIDTH,
-    panel: wide > PANEL_DOCK_MIN ? 'beside' : 'over',
+    panel: 'beside',
     preview: narrowed,
   };
 }

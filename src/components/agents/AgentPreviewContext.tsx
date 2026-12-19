@@ -87,6 +87,7 @@ export function AgentPreviewProvider({ children }: { children: ReactNode }) {
   const [asked, setAsked] = useState(false);
   const openRef = useRef(false);
   const open = useCallback((agentId: string, messageId: string, opts?: PreviewOpenOptions) => {
+    setAsked(false);
     openRef.current = true;
     setCurrent({
       agentId,
@@ -98,6 +99,7 @@ export function AgentPreviewProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const openBrowser = useCallback((agentId: string, turnStartedAt: number) => {
+    setAsked(false);
     openRef.current = true;
     setCurrent({ agentId, messageId: '', browser: { turnStartedAt }, n: Date.now() });
   }, []);

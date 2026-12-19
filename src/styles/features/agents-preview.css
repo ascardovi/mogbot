@@ -21,7 +21,8 @@
 }
 
 .agent-preview {
-  display: flex;
+  /* Activity can borrow this space without unmounting the preview iframe. */
+  display: var(--agents-preview-display, flex);
   /* The row's measured share when there is one (lib/agentColumns.ts: the
      chat keeps its minimum, so the pane narrows first), else its own. */
   flex: 0 1 var(--agents-preview-fit, var(--agents-preview-width));

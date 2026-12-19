@@ -43,11 +43,29 @@ describe('agentColumns', () => {
     expect(asked.chat).toBeGreaterThanOrEqual(CHAT_MIN);
   });
 
-  it('asked for where all three can’t sit: the preview goes to its minimum and the chat stays in view', () => {
+  it('gives an explicitly opened panel the preview slot when three columns would overlap', () => {
     const c = at(1383, { asked: true });
-    expect(c).toMatchObject({ panel: 'over', preview: PREVIEW_MIN });
-    expect(c.chat).toBe(1383 - SIDEBAR - PREVIEW_MIN - PANEL_WIDTH);
-    expect(c.chat).toBeGreaterThan(280);
+    expect(c).toMatchObject({
+      panel: 'beside',
+      preview: 'tucked',
+      chat: 1383 - SIDEBAR - PANEL_WIDTH,
+    });
+    expect(at(1383, { panel: false, asked: true }).preview).toBe(719);
+    const edge = SIDEBAR + PANEL_DOCK_MIN + PREVIEW_MIN;
+    expect(at(edge, { asked: true }).preview).toBe('tucked');
+    expect(at(edge + 1, { asked: true })).toMatchObject({ preview: PREVIEW_MIN, panel: 'beside' });
+  });
+
+  it('never overlays activity on chat while the preview is beside it', () => {
+    for (const sidebar of [0, 56, SIDEBAR, 360]) {
+      for (let row = 800; row <= 2400; row += 5) {
+        const c = at(row, { sidebar, asked: true });
+        if (typeof c.preview !== 'number') continue;
+        expect(c.panel).toBe('beside');
+        expect(c.chat).toBeGreaterThanOrEqual(CHAT_MIN);
+        expect(c.chat + PANEL_WIDTH + c.preview).toBe(row - sidebar);
+      }
+    }
   });
 
   it('room for everything: nothing gives way', () => {
