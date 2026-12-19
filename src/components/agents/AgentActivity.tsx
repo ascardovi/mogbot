@@ -74,6 +74,7 @@ import { ActivityNeeds } from './ActivityNeeds';
 import { AgentDone, RanOnRecord, SectionHead, TeamDone, TeamNow } from './ActivityRows';
 import { approvalKey } from './approvalKeys';
 import { usePanelData } from './usePanelData';
+import { usePanelSettle } from './usePanelSettle';
 import { useTeamSetup } from '../../lib/teamSetup';
 
 /** A finished turn, as the line it is kept under knows it. */
@@ -447,6 +448,19 @@ export function ActivityPanel({
   };
   const canOpen = Boolean(onOpenMessage && onOpenAgent);
 
+  // What is listed, in order: when it changes, what follows closes up once.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  usePanelSettle(
+    bodyRef,
+    scrollRef,
+    [
+      needs.map((i) => i.key).join(','),
+      working.map((r) => r.agent.id).join(','),
+      done.map((r) => r.message.id).join(','),
+      turns.length,
+    ].join('|')
+  );
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
@@ -526,8 +540,10 @@ export function ActivityPanel({
       data-scope={team ? 'team' : 'agent'}
       data-leaving={leaving || undefined}
       aria-hidden={leaving || undefined}
-      onAnimationEnd={(e) => {
-        if (leaving && e.target === e.currentTarget) onExited?.();
+      // Its exit is a transition, so one interrupted turns back from where it
+      // is. Its end is a nicety: `usePresence` takes it away without it too.
+      onTransitionEnd={(e) => {
+        if (leaving && e.target === e.currentTarget && e.propertyName === 'opacity') onExited?.();
       }}
       onKeyDown={onKeyDown}
     >
@@ -582,7 +598,7 @@ export function ActivityPanel({
         role="region"
         aria-label={team ? 'The team now' : live ? `${name}’s steps so far` : `What ${name} did`}
       >
-        <div className="agent-activity__body">
+        <div className="agent-activity__body" ref={bodyRef}>
           {/* Only a panel with nothing else in it says so. */}
           {team && needs.length === 0 && working.length === 0 && done.length === 0 && (
             <p className="activity-quiet">Nothing needs you, and nobody is working.</p>

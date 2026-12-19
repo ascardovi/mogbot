@@ -881,12 +881,28 @@
   min-height: 0;
   background: var(--surface-app);
   border-left: var(--border-width-default) solid var(--border-default);
-  animation: agents-activity-in var(--motion-arrive) both;
+  /* Arrives and leaves as a whole: opacity and 8px, never its width, so no
+     line in the chat or in it rewraps on the way. Transitions, not keyframes:
+     closed and opened again mid-way, it turns back from where it is. */
+  transition:
+    opacity var(--motion-arrive),
+    transform var(--motion-arrive);
+}
+
+@starting-style {
+  .agent-activity {
+    opacity: 0;
+    transform: translateX(var(--motion-travel-rise));
+  }
 }
 
 .agent-activity[data-leaving] {
   pointer-events: none;
-  animation: agents-activity-out var(--motion-exit) both;
+  opacity: 0;
+  transform: translateX(var(--motion-travel-rise));
+  transition:
+    opacity var(--motion-exit),
+    transform var(--motion-exit);
 }
 
 .agent-activity:focus {
@@ -903,20 +919,6 @@
     bottom: 0;
     z-index: var(--z-dropdown);
     box-shadow: var(--shadow-lg);
-  }
-}
-
-@keyframes agents-activity-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--motion-travel-rise));
-  }
-}
-
-@keyframes agents-activity-out {
-  to {
-    opacity: 0;
-    transform: translateX(var(--motion-travel-rise));
   }
 }
 
@@ -982,7 +984,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-activity {
-    animation: none;
+  .agent-activity,
+  .agent-activity[data-leaving] {
+    transform: none;
+    transition: none;
   }
 }

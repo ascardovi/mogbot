@@ -30,6 +30,7 @@ import { DONE_ROWS, capped, type DoneRow, type NowRow, type TurnRow } from '../.
 import { formatDuration, ranOnLine } from '../../../packages/companion-protocol/src/work';
 import { useNow } from '../../hooks/useNow';
 import { AgentKey } from './AgentKey';
+import { useNewKeys } from './useAgentMotion';
 import { FinishedSteps } from './AgentWork';
 import { RowThumb } from './ActivityResultParts';
 
@@ -44,7 +45,7 @@ export function SectionHead({
   right?: ReactNode;
 }) {
   return (
-    <h4 className="activity-h">
+    <h4 className="activity-h" tabIndex={-1}>
       {label}
       {count !== undefined && <span className="activity-h__n">{count}</span>}
       {right && <span className="activity-h__right">{right}</span>}
@@ -70,11 +71,27 @@ interface RowProps {
   /** It failed or was stopped. */
   bad?: boolean;
   label: string;
+  /** Its key among what moves when the lists change (`usePanelSettle`). */
+  settle?: string;
+  /** It joined while the panel was open: it fades in where it lands. */
+  arrived?: boolean;
   onClick?: () => void;
 }
 
 /** One row: key · what, over who · time. A button when it leads somewhere. */
-export function Row({ agent, text, thumb, time, timeTitle, tone, bad, label, onClick }: RowProps) {
+export function Row({
+  agent,
+  text,
+  thumb,
+  time,
+  timeTitle,
+  tone,
+  bad,
+  label,
+  settle,
+  arrived,
+  onClick,
+}: RowProps) {
   const body = (
     <>
       {agent && <RowKey agent={agent} />}
@@ -99,6 +116,8 @@ export function Row({ agent, text, thumb, time, timeTitle, tone, bad, label, onC
     'data-tone': tone,
     'data-wide': agent ? undefined : true,
     'data-bad': bad || undefined,
+    'data-settle': settle,
+    'data-arrived': arrived || undefined,
   };
   return onClick ? (
     <button type="button" tabIndex={0} {...props} aria-label={label} onClick={onClick}>
@@ -145,9 +164,10 @@ export function MoreRow({ label, onClick }: { label: string; onClick: () => void
 /** The team's Now: one row per agent mid-turn, its timer ticking; a row opens that agent's steps. */
 export function TeamNow({ rows, onDrill }: { rows: NowRow[]; onDrill?: (row: NowRow) => void }) {
   const now = useNow(rows.length > 0);
+  const isNew = useNewKeys(rows.map((r) => r.agent.id));
   if (rows.length === 0) return null;
   return (
-    <section aria-label="Working now">
+    <section aria-label="Working now" data-settle="now">
       <SectionHead label="Now" count={rows.length} />
       {rows.map((row) => {
         const doing =
@@ -158,6 +178,8 @@ export function TeamNow({ rows, onDrill }: { rows: NowRow[]; onDrill?: (row: Now
             key={row.agent.id}
             agent={row.agent}
             tone="now"
+            settle={row.agent.id}
+            arrived={isNew(row.agent.id)}
             text={doing}
             time={timer}
             label={`${row.agent.name}: ${doing}. Show its steps`}
@@ -172,16 +194,20 @@ export function TeamNow({ rows, onDrill }: { rows: NowRow[]; onDrill?: (row: Now
 /** The team's Done: each agent's latest finished turn today, newest first. */
 export function TeamDone({ rows, onOpen }: { rows: DoneRow[]; onOpen?: (row: DoneRow) => void }) {
   const [all, setAll] = useState(false);
+  // A turn that just finished is a new line here, whoever's it is.
+  const isNew = useNewKeys(rows.map((r) => r.message.id));
   if (rows.length === 0) return null;
   const { shown, more } = capped(rows, DONE_ROWS, all);
   return (
-    <section aria-label="Done today">
+    <section aria-label="Done today" data-settle="done">
       <SectionHead label="Done" />
       {shown.map((row) => (
         <Row
           key={row.agent.id}
           agent={row.agent}
           tone="done"
+          settle={row.agent.id}
+          arrived={isNew(row.message.id)}
           bad={row.bad}
           text={row.text}
           thumb={<RowThumb agent={row.agent} card={row.message.result} />}
@@ -215,7 +241,7 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
     setClosed(isOpen ? new Set([...closed, id]) : drop(closed));
   };
   return (
-    <section aria-label="Done today">
+    <section aria-label="Done today" data-settle="done">
       <SectionHead label="Done" />
       {shown.map((row) => {
         const id = row.message.id;

@@ -18,20 +18,32 @@
  * the work at a glance, its details in place, marked seen with "Looks good"
  * (`markResultReviewed`). A result's line carries its picture, when it has one.
  *
+ * Answered: only once the Mac has said yes, the card's contents fade
+ * (`--motion-exit`), then the next request comes up from just below in the
+ * same card, whose top edge never moves. While that runs nothing in the card
+ * can be pressed again. Focus goes to the section's heading, never to the
+ * next Allow; a failure leaves the card as it was and says why in it. The
+ * swap is a timer, not an animation's end, and under Reduce Motion (or with
+ * no engine to animate) it is immediate.
+ *
  * @module components/agents/ActivityNeeds
  */
 
-import { useCallback, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../primitives/Button';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { answerApproval, markResultReviewed } from '../../lib/agents';
 import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatAge } from '../../lib/formatAgo';
+import { canAnimateExit } from '../../lib/motion';
+import { MOTION_DURATION } from '../../../packages/companion-protocol/src/motion';
 import { needsLayout, type PanelItem } from '../../lib/teamPanel';
 import { ApprovalCard } from './AgentChatItems';
 import { ActivityResult } from './ActivityResult';
 import { RowThumb } from './ActivityResultParts';
 import { MoreRow, Row, RowKey, SectionHead } from './ActivityRows';
+import { useNewKeys } from './useAgentMotion';
+import { WarningIcon } from '@/components/icons';
 
 interface NeedsProps {
   items: PanelItem[];
@@ -50,20 +62,81 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const { showToast } = useOptionalToast();
-  const fail = useCallback(
+  const toast = useCallback(
     (error: unknown) => showToast(formatCommandError(asCommandError(error)), 'error'),
     [showToast]
   );
-  if (items.length === 0) return null;
+  const isNew = useNewKeys(items.map((i) => i.key));
+  const section = useRef<HTMLElement>(null);
+  // The card being answered: nothing in it can be pressed again meanwhile.
+  const busy = useRef<string | null>(null);
+  // Answered and fading out; the list lets go of it when the fade is over.
+  const [leaving, setLeaving] = useState<string | null>(null);
+  // Why the open card's answer didn't go through, said in the card.
+  const [failed, setFailed] = useState<{ key: string; why: string } | null>(null);
+  // Said once to a screen reader after an answer.
+  const [said, setSaid] = useState('');
+  // After an answer made from in here, focus lands on the heading.
+  const refocus = useRef(false);
+  const swap = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (swap.current !== null) window.clearTimeout(swap.current);
+    },
+    []
+  );
   const { open, position, rows, more } = needsLayout(items, openKey, all);
-  if (!open) return null;
+  const shownKey = open?.key ?? null;
+  // The card the panel opened on never animates in; one that follows an answer does.
+  const [firstKey] = useState(shownKey);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const heading = section.current?.querySelector<HTMLElement>('.activity-h');
+    const panel = document.querySelector<HTMLElement>('.agent-activity');
+    (heading ?? panel)?.focus({ preventScroll: true });
+  }, [shownKey]);
+
+  /** The Mac said yes: the card's contents leave, then the list lets go of it. */
+  const settle = (key: string, next: string) => {
+    const from = document.activeElement;
+    refocus.current = !from || from === document.body || Boolean(section.current?.contains(from));
+    setFailed(null);
+    setSaid(next);
+    const gone = () => {
+      swap.current = null;
+      busy.current = null;
+      setLeaving(null);
+      onGone(key);
+    };
+    if (!canAnimateExit()) return gone();
+    setLeaving(key);
+    swap.current = window.setTimeout(gone, MOTION_DURATION.exitQuick);
+  };
+  /** It didn't go through: the card stays as it was, with the reason in it. */
+  const fail = (key: string, error: unknown) => {
+    busy.current = null;
+    setFailed({ key, why: formatCommandError(asCommandError(error)) });
+  };
+  if (items.length === 0 || !open) {
+    return said ? (
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+    ) : null;
+  }
+  const nextText = rows[0]
+    ? `Answered. Next: ${rows[0].text}`
+    : 'Answered. Nothing else needs you.';
 
   const looksGood = async (item: Extract<PanelItem, { kind: 'result' }>) => {
+    if (busy.current) return;
+    busy.current = item.key;
     try {
       await markResultReviewed(item.agent.id, item.card.id, item.card.version);
-      onGone(item.key);
+      settle(item.key, nextText);
     } catch (error) {
-      fail(error);
+      fail(item.key, error);
     }
   };
   const age = (
@@ -76,32 +149,50 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
   const at = items.length > 1 ? `${position} of ${items.length}` : '';
   const place = at ? <span className="activity-card__at">{at}</span> : null;
   return (
-    <section aria-label={`Needs you: ${items.length}`} className="activity-needs">
+    <section
+      ref={section}
+      aria-label={`Needs you: ${items.length}`}
+      className="activity-needs"
+      data-settle="needs"
+    >
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       <SectionHead label="Needs you" count={items.length} right={note || undefined} />
       <div
         className="agent-card activity-card"
         data-kind={open.kind}
         data-who={team || undefined}
         data-open-card
-        key={open.key}
+        data-swapped={open.key !== firstKey || undefined}
+        data-leaving={leaving === open.key || undefined}
+        inert={leaving === open.key}
       >
         {team ? (
-          <p className="activity-card__who">
+          <p className="activity-card__who" key={`who:${open.key}`}>
             <RowKey agent={open.agent} />
             <span className="activity-row__name">{open.agent.name}</span>
             {age}
           </p>
         ) : (
-          age
+          <Fragment key={`age:${open.key}`}>{age}</Fragment>
+        )}
+        {failed?.key === open.key && (
+          <p className="activity-card__error" role="alert">
+            <WarningIcon size={14} />
+            <span>{failed.why}</span>
+          </p>
         )}
         {open.kind === 'card' && (
-          <>
+          <Fragment key={open.key}>
             <ApprovalCard
               message={open.message}
               agentName={open.agent.name}
               paused={open.agent.status.state === 'idle'}
               arrived={false}
               onAnswer={async (requestId, allow, always, note, choice) => {
+                if (busy.current) return false;
+                busy.current = open.key;
                 try {
                   await answerApproval(
                     open.message.agentId,
@@ -112,30 +203,31 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
                     choice
                   );
                 } catch (error) {
-                  fail(error);
+                  fail(open.key, error);
                   return false;
                 }
-                onGone(open.key);
+                settle(open.key, nextText);
                 return true;
               }}
             />
             {place}
-          </>
+          </Fragment>
         )}
         {open.kind === 'result' && (
           <ActivityResult
+            key={open.key}
             agent={open.agent}
             message={open.message}
             card={open.card}
             place={at}
             onOpenChat={onOpen ? () => onOpen(open) : undefined}
             onLooksGood={() => void looksGood(open)}
-            onAsked={() => onGone(open.key)}
-            onError={fail}
+            onAsked={() => settle(open.key, nextText)}
+            onError={toast}
           />
         )}
         {(open.kind === 'failed' || open.kind === 'asks') && (
-          <>
+          <Fragment key={open.key}>
             <p className="activity-card__ask">{open.text}</p>
             <div className="activity-card__foot">
               {place}
@@ -150,12 +242,14 @@ export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsP
                 )}
               </span>
             </div>
-          </>
+          </Fragment>
         )}
       </div>
       {rows.map((item) => (
         <Row
           key={item.key}
+          settle={item.key}
+          arrived={isNew(item.key)}
           agent={team ? item.agent : undefined}
           tone="wait"
           bad={item.kind === 'failed'}

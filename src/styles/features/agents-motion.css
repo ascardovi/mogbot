@@ -52,28 +52,6 @@
   }
 }
 
-@keyframes agents-motion-working-open {
-  from {
-    height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-  to {
-    height: var(--agents-motion-working-height);
-  }
-}
-
-@keyframes agents-motion-working-close {
-  from {
-    height: var(--agents-motion-working-height);
-  }
-  to {
-    height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-}
-
 @keyframes agents-motion-resolve {
   from {
     min-height: var(--control-height-standard);
@@ -115,7 +93,7 @@
    off soon after: WebKit suspends animations in a hidden window, and a
    launch behind other windows held every line at this fade's opacity 0. */
 .agent-chat__messages[data-fade] {
-  animation: agents-motion-fade-in var(--transition-interaction) backwards;
+  animation: agents-motion-fade-in var(--motion-hover) backwards;
 }
 
 /* The transcript fades out under the header and above the composer instead
@@ -134,18 +112,16 @@
 
 /* ----------------------------------------------- working indicator */
 
-/* The indicator's height is known (one line, fixed min-height in
-   agents-chat.css), so it can open and close instead of popping. The chat's
-   ResizeObserver keeps the bottom pinned while it does, which turns the
-   height change into a smooth scroll rather than a jump. */
+/* The live row has its room from the first frame (its one line and the gap
+   under it), so the message box's edge never moves: it fades in and lifts
+   4px from the composer, and goes back the same way. Its timer, its counts
+   and a step's words changing move nothing. */
 .agent-chat__row--working[data-entering] {
-  overflow: hidden;
-  animation: agents-motion-working-open var(--agents-motion-enter) backwards;
+  animation: agents-motion-jump-in var(--motion-change) backwards;
 }
 
 .agent-chat__row--working[data-leaving] {
-  overflow: hidden;
-  animation: agents-motion-working-close var(--transition-interaction) forwards;
+  animation: agents-motion-jump-out var(--motion-exit) forwards;
 }
 
 /* "Editing PricingTable.tsx" → "Running tests": the new text eases in. */
@@ -225,13 +201,18 @@
 
 /* ---------------------------------------------------------- sidebar */
 
-/* Hover and selection keep the project row's fast background change; the
-   transform is what useFlipReorder animates when an agent moves to the
-   top, settling like a dragged project does. */
+/* Hover keeps the project row's fast background change; the transform is
+   what useFlipReorder animates when an agent moves to the top, settling
+   like a dragged project does. The chat you switch to is highlighted at
+   once: selection is not something to wait for. */
 .agents-list__row {
   transition:
     background var(--transition-interaction-fast),
     transform var(--agents-motion-settle);
+}
+
+.agents-list__row.is-current {
+  transition: transform var(--agents-motion-settle);
 }
 
 /* The unread mark pops in instead of cutting. */
@@ -270,17 +251,33 @@
 
 /* ------------------------------------------------- the panel beside */
 
-/* The panel beside the chat (AgentActivity) arrives as a whole; inside it,
-   what is new arrives the same quiet way. The open card is keyed by its
-   request, so the next one comes up with a short rise when one is answered;
-   a row that joins Now, or moves to Done, fades in where it lands. Opacity
-   and a 2px rise only: nothing is resized, nothing takes focus. */
-.activity-card {
-  animation: agents-motion-swap-in var(--motion-arrive) backwards;
+/* The panel beside the chat (AgentActivity) arrives as a whole (its shell,
+   agents-work.css), and what it opens on is simply there. After that:
+
+   A card answered: its contents fade out (exit), then the next request's
+   come up from 4px below in the same card (change). The card's own surface
+   and its top edge never move; while it leaves nothing in it can be pressed.
+
+   A row that joins Now, or lands in Done, fades in 4px from its place
+   (change). Nothing flies across the list.
+
+   What follows any of those closes up once (usePanelSettle sets the
+   transform; this is its timing). No bounce, no scale, no stagger. */
+.activity-card[data-leaving] > * {
+  opacity: 0;
+  transition: opacity var(--motion-exit);
 }
 
-:is(.activity-row, .activity-turn, .activity-more, .activity-quiet) {
-  animation: agents-motion-fade-in var(--motion-arrive) backwards;
+.activity-card[data-swapped] > * {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
+}
+
+.activity-row[data-arrived] {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
+}
+
+.agent-activity [data-settle] {
+  transition: transform var(--motion-change);
 }
 
 /* ---------------------------------------------------- menus & modals */
@@ -349,9 +346,14 @@
   .agents-list__status > *,
   .agents-team__group[data-arrived],
   .agents-team__row[data-arrived],
-  .activity-card,
-  :is(.activity-row, .activity-turn, .activity-more, .activity-quiet) {
+  .activity-card[data-swapped] > *,
+  .activity-row[data-arrived] {
     animation: none;
+  }
+
+  .activity-card[data-leaving] > *,
+  .agent-activity [data-settle] {
+    transition: none;
   }
 
   .agent-peer__thread,

@@ -2818,7 +2818,7 @@
       "layer": "components",
       "owner": "global/component",
       "status": "canonical",
-      "consumerCount": 20
+      "consumerCount": 19
     },
     {
       "name": "--agents-motion-flash",
@@ -2834,7 +2834,7 @@
       "layer": "components",
       "owner": "global/component",
       "status": "canonical",
-      "consumerCount": 7
+      "consumerCount": 8
     },
     {
       "name": "--agents-motion-typing-period",
@@ -2906,7 +2906,7 @@
       "layer": "components",
       "owner": "global/component",
       "status": "canonical",
-      "consumerCount": 3
+      "consumerCount": 1
     },
     {
       "name": "--agents-key-size",
@@ -6074,7 +6074,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 6
+      "consumerCount": 7
     },
     {
       "name": "--text-info",
@@ -6570,7 +6570,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 131
+      "consumerCount": 129
     },
     {
       "name": "--transition-interaction-slow",
@@ -6658,7 +6658,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 2
+      "consumerCount": 3
     },
     {
       "name": "--motion-change",
@@ -6666,7 +6666,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 259
+      "consumerCount": 263
     },
     {
       "name": "--motion-press",
@@ -6690,7 +6690,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 9
+      "consumerCount": 8
     },
     {
       "name": "--motion-exit",
@@ -6698,7 +6698,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 6
+      "consumerCount": 9
     },
     {
       "name": "--motion-exit-screen",
@@ -6882,7 +6882,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 108
+      "consumerCount": 109
     },
     {
       "name": "--spacing-2xs",
@@ -6906,7 +6906,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 1057
+      "consumerCount": 1059
     },
     {
       "name": "--spacing-md",
@@ -6922,7 +6922,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 323
+      "consumerCount": 324
     },
     {
       "name": "--spacing-xl",
@@ -7666,7 +7666,7 @@
       "layer": "semantic",
       "owner": "global/semantic",
       "status": "canonical",
-      "consumerCount": 6
+      "consumerCount": 7
     },
     {
       "name": "--text-info",

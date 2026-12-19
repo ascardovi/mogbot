@@ -1170,7 +1170,30 @@ steps has no line.
   - The chat keeps its place: the dock's width doesn't change (the panel is
     inside it), and the chat's own bottom-following holds the last line.
   It leaves with `--motion-exit` (`ActivityDock`, `usePresence`; at once
-  under Reduce Motion) and arrives with `--motion-arrive`.
+  under Reduce Motion) and arrives with `--motion-arrive`: opacity and 8px,
+  never its width, as transitions (`@starting-style` for the entry), so one
+  closed and opened again mid-way turns back from where it is. Its end
+  event is a nicety; `usePresence`'s timer takes it away without one.
+- **Motion in the panel** (`agents-motion.css`, `usePanelSettle.ts`; the
+  existing `--motion-*` tokens, no library). What the panel opens on is
+  simply there. A card answered: only once the Mac said yes, its contents
+  fade (`--motion-exit`, a timer of `MOTION_DURATION.exitQuick`, never an
+  animation's end), then the next request's come up from 4px below in the
+  same card (`--motion-change`); the card's surface and top edge don't
+  move, it is `inert` while it leaves and a second press does nothing.
+  Focus goes to the section's heading (the panel when nothing is left),
+  only if it was in the card, never to the next Allow; a screen reader
+  hears "Answered. Next: …" once. An answer that fails leaves the card as
+  it was with the reason in it (`role="alert"`). A row that joins Now or
+  lands in Done fades in 4px from its place (`data-arrived`, `useNewKeys`);
+  what follows closes up once (`usePanelSettle`: measured offsets, one
+  transform). Scrolled down, nothing glides: the first thing in view stays
+  where it is. The live row above the message box has its room from the
+  first frame and fades in with a 4px lift (it used to grow its height),
+  so the box's edge never moves. Switching chats: the row is highlighted at
+  once and the new history fades in place over `--motion-hover`. Reduce
+  Motion: final state at once, no transforms, no timers. Held by
+  `ActivityMotion.test.tsx`.
 - **Three questions, one panel** (`AgentActivity.tsx`, `ActivityNeeds.tsx`,
   `ActivityRows.tsx`, `usePanelData.ts`, the pure model `lib/teamPanel.ts`;
   desk only). The same panel answers what needs you, what is going on now
