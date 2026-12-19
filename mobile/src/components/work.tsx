@@ -352,7 +352,9 @@ export function TurnSteps({
         'line' in row ? (
           <SaidRow key={row.line.id} line={row.line} agent={agent} startedAt={work.startedAt} />
         ) : (
-          <View key={`${row.step.at}-${row.index}`} style={styles.stepBlock}>
+          // Its place in the whole turn (the Mac's own count), not in the kept
+          // window: an open output stays with its step as older ones fall out.
+          <View key={`step-${work.startedAt}-${earlier + row.index}`} style={styles.stepBlock}>
             <StepRow
               step={row.step}
               startedAt={work.startedAt}

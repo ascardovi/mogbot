@@ -57,9 +57,10 @@ While an agent works, the chat stays as it was: your message, and then its answe
 What it's doing in the meantime is one row above the message box ("Running npm test · 8 steps ·
 3m 1s"). Tap it to see the progress: every step so far, what it said along the way, and which
 teammate is doing what when it has asked others to help, each under its own key and name. The
-step it's on now is at the bottom with its own timer. Under the agent's name it says what that
-turn is running on, as your computer recorded it (the engine, your account and the model), when
-your computer says. Stop is at the top, and swiping down
+step it's on now is at the bottom with its own timer. If you tap **Show output** on a finished
+step, it stays open as new steps arrive, for as long as that step is still in the list. Under the
+agent's name it says what that turn is running on, as your computer recorded it (the engine, your
+account and the model), when your computer says. Stop is at the top, and swiping down
 closes it. It never opens by itself. If the agent is waiting for your OK, the last line says so
 and Review takes you to the card. After it answers, "Worked 6 min · 14 steps" under the reply
 opens the same view for that turn. Tables too wide for the screen read row by row, each column named beside its

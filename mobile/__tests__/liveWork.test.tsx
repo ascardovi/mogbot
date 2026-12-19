@@ -235,6 +235,25 @@ describe('the turn’s steps, live', () => {
     expect(screen.getByText('1) links each plan to checkout')).toBeTruthy();
   });
 
+  it('keeps output open on a retained step as the live window advances', async () => {
+    const read = { at: 1000, kind: 'read' as const, label: 'Read config' };
+    const retained = { at: 2000, kind: 'command' as const, label: 'Ran tests', output: ['Passed'] };
+    const next = { at: 3000, kind: 'command' as const, label: 'Ran lint', output: ['Clean'] };
+    const first = work({ stepCount: 76, current: undefined, steps: [read, retained] });
+    const view = await render(steps(first));
+    await fireEvent.press(screen.getByText('Show output'));
+    // The Mac keeps the newest: one arrives, the oldest falls out, the kept one moves up a place.
+    await view.rerender(steps({ ...first, stepCount: 77, steps: [retained, next] }));
+    expect(screen.getByText('Passed')).toBeTruthy();
+    expect(screen.getByText('Hide output')).toBeTruthy();
+    // The step that took its old place doesn't inherit "open".
+    expect(screen.queryByText('Clean')).toBeNull();
+    // Once the open step itself falls out, nothing is open.
+    await view.rerender(steps({ ...first, stepCount: 78, steps: [next, { ...read, at: 4000 }] }));
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.queryByText('Hide output')).toBeNull();
+  });
+
   it('says when output only comes at the end', async () => {
     mockClock.now = MIN;
     await render(steps(work({ current: cypress({ streams: false, output: undefined }) })));
