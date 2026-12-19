@@ -55,9 +55,11 @@ Agents work on your computer, not on the phone: closing the app never stops them
 
 While an agent works, the chat stays as it was: your message, and then its answer when it's done.
 What it's doing in the meantime is one row above the message box ("Running npm test · 8 steps ·
-3m 1s"). Tap it to see the progress: every step so far, what it said along the way, and which
-teammate is doing what when it has asked others to help, each under its own key and name. The
-step it's on now is at the bottom with its own timer. If you tap **Show output** on a finished
+3m 1s"). Tap it to see recent steps, what the agent said along the way and which teammates
+are helping. Tap a group of repeated steps to expand it. Long lists open on the latest entries.
+When earlier steps are available, tap **Show** to read them. A count without a button means
+your computer no longer has those details. The current step has its own timer at the bottom.
+If you tap **Show output** on a finished
 step, it stays open as new steps arrive, for as long as that step is still in the list. Under the
 agent's name it says what that turn is running on, as your computer recorded it (the engine, your
 account and the model), when your computer says. Stop is at the top, and swiping down

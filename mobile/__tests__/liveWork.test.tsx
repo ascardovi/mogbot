@@ -14,6 +14,7 @@ import type {
   TurnWork,
   WelcomeFrame,
 } from '@shipstudio/companion-protocol';
+import { JUST_DID_MS } from '@shipstudio/companion-protocol';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { LiveStep, TurnSteps } from '../src/components/work';
 import { subtitle, workingLine } from '../src/lib/agents';
@@ -161,6 +162,38 @@ describe('the live row', () => {
     expect(
       screen.getByRole('button', { name: /QA: Running the Cypress tests, 3 steps · 5m 30s/ })
     ).toBeTruthy();
+  });
+
+  it('says the step that just came back for a few seconds, not a bare “Thinking”', async () => {
+    const shot = 'Took a screenshot in your Chrome · localhost';
+    const w = work({
+      current: undefined,
+      doing: undefined,
+      steps: [{ at: 10_000, endedAt: 12_000, kind: 'web', label: shot }],
+    });
+    const thinking = working(w, {
+      status: { state: 'working', activity: 'Thinking', since: 0, work: w },
+    });
+    mockClock.now = 14_000;
+    const view = await render(<LiveStep agent={thinking} label="Thinking" />);
+    expect(screen.getByText(shot)).toBeTruthy();
+    expect(screen.queryByText('Thinking')).toBeNull();
+    // Over a while with nothing started: the Mac's own word again.
+    mockClock.now = 12_000 + JUST_DID_MS;
+    await view.rerender(<LiveStep agent={{ ...thinking }} label="Thinking" />);
+    expect(screen.queryByText(shot)).toBeNull();
+    // A step that failed is never said as what it's doing.
+    const failed = { ...w, steps: [{ ...w.steps[0], outcome: 'failed' as const }] };
+    mockClock.now = 14_000;
+    await view.rerender(
+      <LiveStep
+        agent={working(failed, {
+          status: { state: 'working', activity: 'Thinking', since: 0, work: failed },
+        })}
+        label="Thinking"
+      />
+    );
+    expect(screen.queryByText(shot)).toBeNull();
   });
 
   it('opens the sheet on this turn when tapped, and never by itself', async () => {
@@ -336,7 +369,7 @@ describe('the turn’s steps, live', () => {
     expect(screen.getByText('Read the brief')).toBeTruthy();
   });
 
-  it('folds a very long turn to its newest steps', async () => {
+  it('rests a very long turn on its newest rows under one line', async () => {
     mockClock.now = MIN;
     const many = Array.from({ length: 55 }, (_, i) => ({
       at: 1_000 + i,
@@ -344,12 +377,157 @@ describe('the turn’s steps, live', () => {
       label: `Read file ${i}`,
     }));
     await render(steps(work({ current: undefined, stepCount: 97, steps: many })));
-    // 42 the Mac no longer keeps, 15 of the 55 kept folded away.
-    expect(screen.getByText('42 earlier steps')).toBeTruthy();
-    expect(screen.queryByText('Read file 0')).toBeNull();
+    // 42 the Mac no longer keeps and 43 of the 55 kept folded away: one line for both.
+    expect(screen.getAllByText(/earlier step/)).toHaveLength(1);
+    expect(screen.getByText(/^85 earlier steps/)).toBeTruthy();
+    expect(screen.getByText('Show the last 43')).toBeTruthy();
+    expect(screen.queryByText('Read file 42')).toBeNull();
+    expect(screen.getByText('Read file 43')).toBeTruthy();
     expect(screen.getByText('Read file 54')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Show 15 earlier steps' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Show the last 43 earlier steps' }));
     expect(screen.getByText('Read file 0')).toBeTruthy();
+    // What the Mac no longer keeps is still said, with nothing to offer.
+    expect(screen.getByText('42 earlier steps')).toBeTruthy();
+    expect(screen.queryByTestId('work-earlier')).toBeNull();
+  });
+
+  const shot = (at: number, more: object = {}) => ({
+    at,
+    kind: 'web' as const,
+    label: 'Took a screenshot in your Chrome · localhost',
+    ...more,
+  });
+
+  it('folds neighbours that read the same into one row, opened to each with its time', async () => {
+    mockClock.now = 5 * MIN;
+    const w = work({
+      current: undefined,
+      stepCount: 6,
+      steps: [
+        { at: 1_000, kind: 'read', label: 'Read Hero.tsx' },
+        shot(61_000),
+        shot(62_000),
+        shot(63_000),
+        shot(64_000),
+        { at: 70_000, kind: 'edit', label: 'Edited Hero.tsx' },
+      ],
+    });
+    await render(steps(w));
+    expect(screen.getAllByText(/Took a screenshot/)).toHaveLength(1);
+    expect(screen.getByText('×4')).toBeTruthy();
+    // The first one's time, and nothing of the others until opened.
+    expect(screen.getByText('1:01')).toBeTruthy();
+    expect(screen.queryByText('1:04')).toBeNull();
+    await fireEvent.press(
+      screen.getByRole('button', { name: /Took a screenshot in your Chrome · localhost, 4 times/ })
+    );
+    expect(screen.getAllByText(/Took a screenshot/)).toHaveLength(4);
+    expect(screen.queryByText('×4')).toBeNull();
+    for (const time of ['1:01', '1:02', '1:03', '1:04'])
+      expect(screen.getByText(time)).toBeTruthy();
+  });
+
+  it('never folds a failed step, one that asked a teammate, or across something said', async () => {
+    mockClock.now = 5 * MIN;
+    const w = work({
+      current: undefined,
+      stepCount: 6,
+      steps: [
+        shot(1_000),
+        shot(2_000, { outcome: 'failed' }),
+        shot(3_000),
+        shot(10_000),
+        { at: 20_000, kind: 'delegate', label: 'Asked Voice', agentId: 'voice' },
+        { at: 21_000, kind: 'delegate', label: 'Asked Voice', agentId: 'voice' },
+      ],
+    });
+    const said = [
+      { id: 's1', agentId: 'qa', ts: 5_000, kind: 'agent', text: 'One more look.' },
+    ] as AgentMessage[];
+    await render(steps(w, { said }));
+    expect(screen.queryByTestId('work-run')).toBeNull();
+    expect(screen.getAllByText(/Took a screenshot/)).toHaveLength(4);
+    expect(screen.getAllByText('Asked Voice')).toHaveLength(2);
+  });
+
+  it('keeps an opened run and an open output as the live window rolls', async () => {
+    const out = { output: ['saved shot.png'] };
+    const read = { at: 500, kind: 'read' as const, label: 'Read config' };
+    const first = work({
+      current: undefined,
+      stepCount: 40,
+      steps: [read, shot(1_000), shot(2_000, out), shot(3_000)],
+    });
+    const view = await render(steps(first));
+    await fireEvent.press(screen.getByTestId('work-run'));
+    await fireEvent.press(screen.getByText('Show output'));
+    expect(screen.getByText('saved shot.png')).toBeTruthy();
+    // The oldest falls out and another screenshot arrives: the run stays
+    // open, the new one joins it as a row, the output stays with its step.
+    await view.rerender(
+      steps({
+        ...first,
+        stepCount: 41,
+        steps: [shot(1_000), shot(2_000, out), shot(3_000), shot(4_000)],
+      })
+    );
+    expect(screen.queryByTestId('work-run')).toBeNull();
+    expect(screen.getAllByText(/Took a screenshot/)).toHaveLength(4);
+    expect(screen.getByText('saved shot.png')).toBeTruthy();
+    // The run's first step falls out too: still open, still the same output.
+    await view.rerender(
+      steps({
+        ...first,
+        stepCount: 42,
+        steps: [shot(2_000, out), shot(3_000), shot(4_000), shot(5_000)],
+      })
+    );
+    expect(screen.queryByTestId('work-run')).toBeNull();
+    expect(screen.getByText('saved shot.png')).toBeTruthy();
+    expect(screen.getByText('Hide output')).toBeTruthy();
+  });
+
+  it('never folds a step shut while its output is open', async () => {
+    const tests = (at: number) => ({
+      at,
+      kind: 'command' as const,
+      label: 'Ran the tests',
+      output: [`run at ${at}`],
+    });
+    const first = work({ current: undefined, stepCount: 1, steps: [tests(1_000)] });
+    const view = await render(steps(first));
+    await fireEvent.press(screen.getByText('Show output'));
+    await view.rerender(
+      steps({ ...first, stepCount: 3, steps: [tests(1_000), tests(2_000), tests(3_000)] })
+    );
+    // The open one stays a row of its own; the two after it fold together.
+    expect(screen.getByText('run at 1000')).toBeTruthy();
+    expect(screen.getByText('×2')).toBeTruthy();
+  });
+
+  it('holds a remark to two lines, with Show all only when it is cut off', async () => {
+    mockClock.now = MIN;
+    const w = work({ current: undefined, steps: [{ at: 10_000, kind: 'read', label: 'Read a' }] });
+    const long = 'The footer has two stale links and a third that points at staging. '.repeat(4);
+    const said = [
+      { id: 's1', agentId: 'qa', ts: 20_000, kind: 'agent', text: long },
+    ] as AgentMessage[];
+    await render(steps(w, { said }));
+    const words = () => screen.getAllByText(long.trim())[0];
+    expect(words().props.numberOfLines).toBe(2);
+    // Nothing measured yet, or the whole fits in two lines: no toggle.
+    expect(screen.queryByText('Show all')).toBeNull();
+    const full = () => screen.getByTestId('work-said-full', { includeHiddenElements: true });
+    const layout = (height: number) => ({ nativeEvent: { layout: { height } } });
+    await fireEvent(screen.getByTestId('work-said-words'), 'layout', layout(40));
+    await fireEvent(full(), 'layout', layout(40));
+    expect(screen.queryByText('Show all')).toBeNull();
+    // The whole is taller than the two lines shown.
+    await fireEvent(full(), 'layout', layout(120));
+    await fireEvent.press(screen.getByRole('button', { name: 'Show all' }));
+    expect(words().props.numberOfLines).toBeUndefined();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show less' }));
+    expect(words().props.numberOfLines).toBe(2);
   });
 
   it('offers to stop the step after ten minutes, and says what the Mac did', async () => {

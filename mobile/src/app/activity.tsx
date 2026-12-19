@@ -38,7 +38,7 @@ import { AgentKey } from '../components/AgentKey';
 import { Button, Dot, IconButton, SheetPage, T } from '../components/ui';
 import { FinishedSteps, TurnSteps, useStopTurn } from '../components/work';
 import { withAgentAccent } from '../lib/accentScreen';
-import { activityStatus, runningWork, turnEnd } from '../lib/activity';
+import { activityStatus, runningWork, turnEnd, waitingForYou } from '../lib/activity';
 import { makeStyles, useColors } from '../lib/appearance';
 import { jumpToFirstCard } from '../lib/chatJump';
 import { haptic } from '../lib/haptics';
@@ -119,7 +119,10 @@ function ActivitySheet() {
   const ranOn = ranOnLine(live ?? shown);
   const quiet = !!live && !!quietLine(live, now);
   const waiting = !!live && agent.status.state === 'waiting';
-  const status = waiting ? 'Waiting for you' : activityStatus(shown, !!live, now, turnEnd(anchor));
+  // A card or a question of its own is open: whatever this turn did, it is
+  // waiting for you, as its row in the list says. Never "Finished" above it.
+  const held = waiting || waitingForYou(agent);
+  const status = held ? 'Waiting for you' : activityStatus(shown, !!live, now, turnEnd(anchor));
   const asking = waiting ? messages.filter((m) => m.approval?.status === 'pending') : NONE;
   const onStepError = (text: string) => setError(text);
 
@@ -130,7 +133,7 @@ function ActivitySheet() {
           id={agent.id}
           name={agent.name}
           color={agent.color}
-          state={live && !quiet && !waiting ? 'working' : 'idle'}
+          state={live && !quiet && !held ? 'working' : 'idle'}
           size={keySize.md}
         />
         <View style={styles.title}>
@@ -145,7 +148,7 @@ function ActivitySheet() {
           {/* The clock ticks every second: read when asked, never announced. */}
           <T
             variant="small"
-            color={waiting ? colors.textPrimary : colors.textMuted}
+            color={held ? colors.textPrimary : colors.textMuted}
             numberOfLines={1}
             style={styles.status}
             testID="activity-status"

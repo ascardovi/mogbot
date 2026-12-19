@@ -17,6 +17,7 @@ import type {
   WorkStep,
 } from '@shipstudio/companion-protocol';
 import {
+  foldRuns,
   formatDuration,
   formatElapsed,
   lifeLine,
@@ -29,13 +30,15 @@ import {
 } from '@shipstudio/companion-protocol';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { plainText } from '../lib/actions';
 import {
   activityRoute,
-  foldSteps,
+  earlierLine,
   helperGroups,
   liveRowWords,
+  restRows,
   runningWork,
   useActivityChat,
 } from '../lib/activity';
@@ -142,6 +145,8 @@ function StepRow({
   startedAt,
   agentId,
   asked,
+  showOutput,
+  onOutput,
   onError,
 }: {
   step: WorkStep;
@@ -149,13 +154,15 @@ function StepRow({
   agentId: string;
   /** The teammate this step asked: its key leads the row. */
   asked?: Agent;
+  /** Its output is open: the list's to know, so an open step is never folded into a run. */
+  showOutput: boolean;
+  onOutput: (open: boolean) => void;
   onError: (text: string) => void;
 }) {
   const colors = useColors();
   const styles = useStyles();
   // "Ran the Cypress tests · 6m 12s · 42 passed, 3 failed": how long, and what it came to.
   const line = stepLine(step);
-  const [showOutput, setShowOutput] = useState(false);
   // Failed or declined: said by an icon as well as the words, never by colour alone.
   const failed = step.outcome === 'failed';
   const declined = step.outcome === 'declined';
@@ -191,7 +198,7 @@ function StepRow({
             open={showOutput}
             label={showOutput ? 'Hide output' : 'Show output'}
             hint={showOutput ? 'Hides what it printed' : 'Shows the last lines it printed'}
-            onPress={() => setShowOutput((o) => !o)}
+            onPress={() => onOutput(!showOutput)}
           />
           {showOutput && <Output lines={step.output} />}
         </View>
@@ -205,7 +212,12 @@ function StepRow({
   );
 }
 
-/** Its own words on the way, in full, at their moment: the agent's voice, led by its key. */
+/** A remark in the list is held to this many lines until opened. */
+const SAID_LINES = 2;
+const measured = (set: (height: number) => void) => (e: LayoutChangeEvent) =>
+  set(e.nativeEvent.layout.height);
+
+/** Its own words on the way, at their moment: the agent's voice, led by its key. */
 function SaidRow({
   line,
   agent,
@@ -220,6 +232,12 @@ function SaidRow({
   const to = line.kind === 'sent_to_agent' && line.peer ? `To ${line.peer.name}` : null;
   const words = plainText(line.text).trim();
   const at = { at: line.ts, kind: 'note', label: '' } as WorkStep;
+  // Two lines in the list, all of them when opened; the toggle only when
+  // something is cut off (the clamped height against the whole).
+  const [open, setOpen] = useState(false);
+  const [two, setTwo] = useState(0);
+  const [full, setFull] = useState(0);
+  const cut = two > 0 && full > two + 1;
   return (
     <View style={styles.stepBlock} testID="work-said">
       <Line
@@ -232,11 +250,95 @@ function SaidRow({
             {to}
           </T>
         )}
-        <T variant="small" color={colors.textPrimary}>
-          {words}
-        </T>
+        <View>
+          <View onLayout={open ? undefined : measured(setTwo)} testID="work-said-words">
+            <T
+              variant="small"
+              color={colors.textPrimary}
+              numberOfLines={open ? undefined : SAID_LINES}
+            >
+              {words}
+            </T>
+          </View>
+          {/* The same words unclamped, unseen: taller than the two lines means cut off. */}
+          {!open && (
+            <View
+              style={styles.measure}
+              pointerEvents="none"
+              aria-hidden
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              onLayout={measured(setFull)}
+              testID="work-said-full"
+            >
+              <T variant="small">{words}</T>
+            </View>
+          )}
+        </View>
       </Line>
+      {(cut || open) && (
+        <View style={styles.indent}>
+          <Toggle
+            open={open}
+            label={open ? 'Show less' : 'Show all'}
+            hint={open ? 'Folds it back to two lines' : 'Shows everything it said'}
+            onPress={() => setOpen(!open)}
+          />
+        </View>
+      )}
     </View>
+  );
+}
+
+/**
+ * A run folded to one row (`foldRuns`): "Took a screenshot ×4" and when the
+ * first of them came. Tapping it opens it to each step with its own time;
+ * nothing is dropped.
+ */
+function RunRow({
+  step,
+  count,
+  startedAt,
+  onOpen,
+}: {
+  /** The first of them. */
+  step: WorkStep;
+  count: number;
+  startedAt: number;
+  onOpen: () => void;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <Pressable
+      onPress={() => {
+        haptic.select();
+        onOpen();
+      }}
+      // A small line is 20pt tall: the slop makes it a 44pt target.
+      hitSlop={{ top: 12, bottom: 12 }}
+      accessibilityRole="button"
+      accessibilityLabel={`${step.label}, ${count} times, from ${stepOffsetSpoken(step, startedAt)}`}
+      accessibilityHint="Shows each one with its time"
+      accessibilityState={{ expanded: false }}
+      style={({ pressed }) => [styles.step, pressed && PRESSED]}
+      testID="work-run"
+    >
+      <View style={styles.icon}>
+        <Icon name={stepSymbol(step.kind)} size={iconSize.inline} color={colors.textMuted} />
+      </View>
+      <View style={styles.run}>
+        <T variant="small" color={colors.textSecondary} numberOfLines={2} style={styles.runWords}>
+          {step.label}
+        </T>
+        <T variant="small" color={colors.textMuted} style={styles.count}>
+          ×{count}
+        </T>
+      </View>
+      <T variant="caption" color={colors.textMuted} style={[styles.count, styles.time]}>
+        {stepOffset(step, startedAt)}
+      </T>
+    </Pressable>
   );
 }
 
@@ -278,8 +380,9 @@ function HelperGroup({ helper, onError }: { helper: Agent; onError: (text: strin
 /**
  * A turn's steps, oldest first. `live`: the turn is running, so the list
  * ends on the step it's on now. `said`: what it said on the way and sent
- * teammates, placed by time. A long list shows its newest steps, the rest
- * behind "Show N earlier steps".
+ * teammates, placed by time. Neighbours that read the same are one row with
+ * a count (`foldRuns`, the desk's rule), and a long list rests on its newest
+ * rows under one line: "370 earlier steps · Show the last 42".
  */
 export function TurnSteps({
   agent,
@@ -311,13 +414,28 @@ export function TurnSteps({
   const steps =
     current && newest && newest.at === current.startedAt ? work.steps.slice(0, -1) : work.steps;
   const groups = live && !nested ? helperGroups(steps, agents, current?.agentId) : null;
-  const rows = withSaid(steps, said);
-  const { shown, folded } = foldSteps(rows, all);
   // Not kept by the Mac: said, never offered.
   const earlier = earlierSteps(work);
+  // A step's place in the whole turn (the Mac's own count), not in the kept
+  // window: what is open stays with its step as older ones fall out.
+  const at = (index: number) => earlier + index;
+  // Runs opened to their steps, and steps whose output is open, by that place.
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const [outputs, setOutputs] = useState<ReadonlySet<number>>(new Set());
+  // A step with its output open stays a row of its own: a neighbour that
+  // reads the same arriving never folds it shut.
+  const runs = foldRuns(withSaid(steps, said), (i) => !!groups?.has(i) || outputs.has(at(i)));
+  // The fold is decided on the list at rest, so opening a run adds rows
+  // and pushes none behind "earlier steps".
+  const rest = restRows(runs, all);
+  // Open if any of its steps was opened: it stays open as its first falls out.
+  const rows = rest.shown.flatMap((row) =>
+    'run' in row && row.run.some((r) => opened.has(at(r.index))) ? row.run : [row]
+  );
+  const above = earlierLine(earlier, rest.before, rest.folded);
   const names = live ? [] : (work.files ?? []);
   const helper = current?.agentId ? agents.find((a) => a.id === current.agentId) : undefined;
-  const empty = rows.length === 0 && !current && !waiting && earlier === 0;
+  const empty = runs.length === 0 && !current && !waiting && earlier === 0;
   return (
     <View style={styles.steps}>
       {empty && (
@@ -325,41 +443,61 @@ export function TurnSteps({
           {live ? 'No steps yet. They appear here as it works.' : 'No steps were recorded.'}
         </T>
       )}
-      {earlier > 0 && (
-        <T variant="caption" color={colors.textMuted} style={styles.indent}>
-          {earlier === 1 ? '1 earlier step' : `${earlier} earlier steps`}
-        </T>
-      )}
-      {folded > 0 && (
-        <Pressable
-          onPress={() => {
-            haptic.select();
-            setAll(true);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Show ${folded} earlier ${folded === 1 ? 'step' : 'steps'}`}
-          style={({ pressed }) => [styles.more, pressed && PRESSED]}
-        >
-          <View style={styles.icon}>
-            <Icon name="chevron.up" size={iconSize.inline} color={colors.textMuted} />
-          </View>
-          <T variant="small" color={colors.textSecondary}>
-            Show {folded} earlier {folded === 1 ? 'step' : 'steps'}
+      {/* One line for everything above: how many came before (kept or not),
+          and the way to the ones still kept. */}
+      {above &&
+        (above.show ? (
+          <Pressable
+            onPress={() => {
+              haptic.select();
+              setAll(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={above.spoken}
+            style={({ pressed }) => [styles.more, pressed && PRESSED]}
+            testID="work-earlier"
+          >
+            <View style={styles.icon}>
+              <Icon name="chevron.up" size={iconSize.inline} color={colors.textMuted} />
+            </View>
+            <T variant="small" color={colors.textMuted} style={styles.count}>
+              {above.count}
+              {' · '}
+              <T variant="small" color={colors.textPrimary}>
+                {above.show}
+              </T>
+            </T>
+          </Pressable>
+        ) : (
+          <T variant="caption" color={colors.textMuted} style={[styles.indent, styles.count]}>
+            {above.count}
           </T>
-        </Pressable>
-      )}
-      {shown.map((row) =>
+        ))}
+      {rows.map((row) =>
         'line' in row ? (
           <SaidRow key={row.line.id} line={row.line} agent={agent} startedAt={work.startedAt} />
+        ) : 'run' in row ? (
+          <RunRow
+            key={`run-${work.startedAt}-${at(row.run[0].index)}`}
+            step={row.run[0].step}
+            count={row.run.length}
+            startedAt={work.startedAt}
+            onOpen={() => setOpened(new Set([...opened, ...row.run.map((r) => at(r.index))]))}
+          />
         ) : (
-          // Its place in the whole turn (the Mac's own count), not in the kept
-          // window: an open output stays with its step as older ones fall out.
-          <View key={`step-${work.startedAt}-${earlier + row.index}`} style={styles.stepBlock}>
+          <View key={`step-${work.startedAt}-${at(row.index)}`} style={styles.stepBlock}>
             <StepRow
               step={row.step}
               startedAt={work.startedAt}
               agentId={agent.id}
               asked={row.step.agentId ? agents.find((a) => a.id === row.step.agentId) : undefined}
+              showOutput={outputs.has(at(row.index))}
+              onOutput={(open) => {
+                const next = new Set(outputs);
+                if (open) next.add(at(row.index));
+                else next.delete(at(row.index));
+                setOutputs(next);
+              }}
               onError={onError}
             />
             {groups?.has(row.index) && (
@@ -797,6 +935,11 @@ const useStyles = makeStyles((colors) => ({
   // Times share a right edge and never wrap.
   time: { minWidth: space['2xl'], textAlign: 'right' as const, paddingTop: space['2xs'] },
   indent: { paddingLeft: LEAD + space.sm },
+  // A run's words and its count, the count on the first line.
+  run: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
+  runWords: { flexShrink: 1 },
+  // The whole of a remark, laid out unseen at the row's width to be measured.
+  measure: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 0 },
   under: { gap: space['2xs'] },
   files: {
     marginTop: space.xs,

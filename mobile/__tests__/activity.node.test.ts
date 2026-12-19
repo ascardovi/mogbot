@@ -8,12 +8,15 @@ import type { Agent, TurnWork, WorkStep } from '@shipstudio/companion-protocol';
 import {
   activityRoute,
   activityStatus,
-  foldSteps,
+  earlierLine,
+  FOLD_FROM,
+  FOLD_TO,
   helperGroups,
   liftWorking,
   liveRowWords,
-  STEPS_SHOWN,
+  restRows,
   turnEnd,
+  waitingForYou,
 } from '../src/lib/activity';
 import type { Item } from '../src/lib/timeline';
 import { agent, msg } from './helpers';
@@ -145,13 +148,65 @@ describe('the chat without its working line', () => {
 });
 
 describe('a long turn', () => {
-  it('shows its newest steps until asked for the rest', () => {
-    const steps = Array.from({ length: STEPS_SHOWN + 5 }, (_, i) => i);
-    const folded = foldSteps(steps, false);
-    expect(folded.folded).toBe(5);
-    expect(folded.shown[0]).toBe(5);
-    expect(foldSteps(steps, true)).toEqual({ shown: steps, folded: 0 });
-    expect(foldSteps([1, 2], false)).toEqual({ shown: [1, 2], folded: 0 });
+  const step = (i: number) => ({ step: i, index: i });
+
+  it('rests on its newest rows until asked for the rest', () => {
+    const rows = Array.from({ length: FOLD_FROM + 5 }, (_, i) => step(i));
+    const rest = restRows(rows, false);
+    expect(rest.shown).toHaveLength(FOLD_TO);
+    expect(rest.shown[0]).toEqual(step(FOLD_FROM + 5 - FOLD_TO));
+    expect(rest.before).toBe(FOLD_FROM + 5 - FOLD_TO);
+    expect(restRows(rows, true)).toEqual({ shown: rows, folded: 0, before: 0 });
+    // Up to the threshold nothing folds.
+    const few = rows.slice(0, FOLD_FROM);
+    expect(restRows(few, false)).toEqual({ shown: few, folded: 0, before: 0 });
+  });
+
+  it('counts steps behind the fold: each of a run, never a remark', () => {
+    const rows = [
+      { run: [step(0), step(1), step(2), step(3)] },
+      { line: 'said' },
+      ...Array.from({ length: FOLD_FROM }, (_, i) => step(4 + i)),
+    ];
+    const rest = restRows(rows, false);
+    expect(rest.folded).toBe(rows.length - FOLD_TO);
+    // The run's four, then the single steps folded with it; the remark is not a step.
+    expect(rest.before).toBe(4 + (rest.folded - 2));
+  });
+
+  it('says everything above in one line, in the desk’s words', () => {
+    expect(earlierLine(0, 0, 0)).toBeNull();
+    // Not kept by the Mac: said, never offered.
+    expect(earlierLine(1, 0, 0)).toEqual({
+      count: '1 earlier step',
+      show: null,
+      spoken: '1 earlier step',
+    });
+    expect(earlierLine(328, 42, 30)).toEqual({
+      count: '370 earlier steps',
+      show: 'Show the last 42',
+      spoken: 'Show the last 42 earlier steps',
+    });
+    expect(earlierLine(0, 13, 13)).toEqual({
+      count: '13 earlier steps',
+      show: 'Show',
+      spoken: 'Show 13 earlier steps',
+    });
+  });
+});
+
+describe('the sheet’s title', () => {
+  const at = (state: Agent['status']['state'], pendingApprovals = 0) =>
+    agent({ id: 'a', pendingApprovals, status: { state, activity: null, since: null } });
+
+  it('is waiting for you with a card or a question open, whatever its last turn did', () => {
+    expect(waitingForYou(at('waiting'))).toBe(true);
+    // A card open under a turn that has finished, or one still running.
+    expect(waitingForYou(at('idle', 1))).toBe(true);
+    expect(waitingForYou(at('working', 2))).toBe(true);
+    expect(waitingForYou(at('idle'))).toBe(false);
+    expect(waitingForYou(at('working'))).toBe(false);
+    expect(waitingForYou(undefined)).toBe(false);
   });
 });
 

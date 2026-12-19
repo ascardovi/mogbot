@@ -138,14 +138,56 @@ export function liftWorking(items: Item[]): { items: Item[]; label: string | nul
   return { items: [...items.slice(0, at), ...items.slice(at + 1)], label: row.label };
 }
 
-/** Steps shown before the rest fold into "Show N earlier steps": a long turn stays light. */
-export const STEPS_SHOWN = 40;
+/** Past this many rows a turn shows its last `FOLD_TO` (the desk's numbers, `AgentWork.tsx`). */
+export const FOLD_FROM = 20;
+export const FOLD_TO = 12;
 
-/** The newest steps of a long list, and how many are folded above them. */
-export function foldSteps<S>(steps: S[], open: boolean): { shown: S[]; folded: number } {
-  if (open || steps.length <= STEPS_SHOWN) return { shown: steps, folded: 0 };
-  return { shown: steps.slice(-STEPS_SHOWN), folded: steps.length - STEPS_SHOWN };
+/** A row of the list as `foldRuns` gives it: a step, a run of them, or something said. */
+type ListRow = { step: unknown } | { run: unknown[] } | { line: unknown };
+
+/**
+ * A long list at rest: its newest rows, how many rows are folded above them,
+ * and how many steps those hold (a run counts each of its steps; a remark
+ * isn't a step).
+ */
+export function restRows<R extends ListRow>(
+  rows: R[],
+  open: boolean
+): { shown: R[]; folded: number; before: number } {
+  if (open || rows.length <= FOLD_FROM) return { shown: rows, folded: 0, before: 0 };
+  const folded = rows.length - FOLD_TO;
+  const before = rows
+    .slice(0, folded)
+    .reduce((n, r) => n + ('run' in r ? r.run.length : 'step' in r ? 1 : 0), 0);
+  return { shown: rows.slice(folded), folded, before };
 }
+
+/**
+ * The one line for everything above the list, in the desk's words: "370
+ * earlier steps · Show the last 42". `earlier` the Mac no longer keeps (said,
+ * never offered); `before` are kept and folded.
+ */
+export function earlierLine(
+  earlier: number,
+  before: number,
+  folded: number
+): { count: string; show: string | null; spoken: string } | null {
+  if (earlier === 0 && folded === 0) return null;
+  const count = plural(earlier + before, 'earlier step');
+  if (folded === 0) return { count, show: null, spoken: count };
+  return {
+    count,
+    show: earlier > 0 ? `Show the last ${before}` : 'Show',
+    spoken: `Show ${earlier > 0 ? 'the last ' : ''}${plural(before, 'earlier step')}`,
+  };
+}
+
+/**
+ * A card or a question of its own is open: whatever its last turn did, it is
+ * waiting for you (the desk's header rule, `AgentActivity.tsx`).
+ */
+export const waitingForYou = (agent: Agent | null | undefined): boolean =>
+  !!agent && (agent.status.state === 'waiting' || (agent.pendingApprovals ?? 0) > 0);
 
 /**
  * The teammates a turn asked whose own turns are running now, each under
