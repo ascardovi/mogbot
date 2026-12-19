@@ -1,19 +1,28 @@
 /**
- * What a turn is doing, in a panel beside the chat: the way in from the live
- * row above the composer ("Running npm test · 8 steps · 3m 1s  View ›") and
- * from "Worked 26s · 1 step" under a reply. One panel, one turn at a time:
+ * The panel beside a chat: what needs you, what is going on now, what was
+ * done. One panel, three plain parts; a part with nothing in it isn't drawn.
  *
- *   [key] Acme Site                         Stop   ×
- *         Working · 3m 1s
- *   ------------------------------------------------
- *   steps, oldest first, the newest at the bottom
+ *   [team] Team                                  [panel]
+ *          5 need you · 3 working
+ *   ----------------------------------------------------
+ *   Needs you 5   one open card, three lines, "1 more"
+ *   Now 3         one line per agent mid-turn
+ *   Done          each agent's latest finished turn today
  *
- * It opens by itself when the chat's running turn takes its first step
- * (`useActivityPanel`), where it fits beside the chat and until the user
- * closes it. It follows the bottom while the turn runs unless the reader
- * scrolls up, stays open when the turn ends (then shows the finished turn),
- * and closes on Esc. Nothing here is a new stream: the live turn is the agent's own
- * status in the store, a finished one is the work kept under its reply.
+ * Its scope is the chat it sits beside. On the Chief of Staff's it is the
+ * whole team, and a Now line opens that agent's own steps here with a way
+ * back. On any other agent's it is that agent: its requests, its running
+ * turn step by step, its earlier turns today. In a room it is the member's
+ * turn, as before.
+ *
+ * It opens by itself (`useActivityPanel`) when the chat's running turn takes
+ * its first step, and on the Chief's when something new needs the user or an
+ * agent starts working; only where it fits beside the chat, never taking
+ * focus, and never again once the user closes it, until they open it. While
+ * it shows a chat's requests the chat says them in one quiet line
+ * (`showsNeeds`). Nothing here is a new stream: a live turn is the agent's
+ * own status in the store, a finished one the work kept under its reply, a
+ * request the chat's own card.
  *
  * @module components/agents/AgentActivity
  */
@@ -28,19 +37,41 @@ import {
   useRef,
   useState,
 } from 'react';
-import { CloseIcon } from '@/components/icons';
+import { ArrowLeftIcon, CheckIcon, CollaboratorsIcon, SidebarIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
-import { plainActivity, type Agent, type AgentMessage, type TurnWork } from '../../lib/agents';
+import {
+  plainActivity,
+  stopAgent,
+  type Agent,
+  type AgentMessage,
+  type TurnWork,
+} from '../../lib/agents';
+import { useAgentsSelector } from '../../lib/agentsStore';
+import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatDuration } from '../../../packages/companion-protocol/src/work';
 import { workSummary } from '../../lib/agentWork';
+import {
+  agentDone,
+  nowRows,
+  teamArrivals,
+  teamDone,
+  teamLine,
+  teamSigns,
+  type PanelItem,
+} from '../../lib/teamPanel';
+import { useOptionalToast } from '../../contexts/ToastContext';
 import { AgentKey } from './AgentKey';
 import { useLiveStep } from './AgentLiveStep';
 import { WorkMenu } from './AgentWorkMenu';
 import { FinishedSteps, StepIcon, StepList, useHelper, useTurnChatter } from './AgentWork';
 import { TextButton } from '../primitives/TextButton';
-import { useFollowBottom, usePresence } from './useAgentMotion';
+import { usePresence } from './useAgentMotion';
 import { useLocalStorageFlag } from '../../hooks/useLocalStorageFlag';
+import { ActivityNeeds } from './ActivityNeeds';
+import { AgentDone, SectionHead, TeamDone, TeamNow } from './ActivityRows';
+import { approvalKey } from './approvalKeys';
+import { usePanelData } from './usePanelData';
 
 /** A finished turn, as the line it is kept under knows it. */
 export interface KeptTurn {
@@ -50,7 +81,7 @@ export interface KeptTurn {
   ownerId: string;
 }
 
-/** The turn the panel shows: whose, and when it began. */
+/** What the panel shows: a turn (whose, and when it began), or its first page. */
 export interface ActivityTarget {
   agentId: string;
   startedAt: number;
@@ -58,12 +89,19 @@ export interface ActivityTarget {
   kept?: KeptTurn;
   /** It opened by itself: focus stays where the user was. */
   auto?: boolean;
+  /** The panel's first page, no one turn: the team on the Chief's chat, the agent on its own. */
+  home?: boolean;
 }
+
+/** The panel's first page. */
+export const ACTIVITY_HOME: ActivityTarget = { agentId: '', startedAt: 0, home: true };
 
 interface ActivityApi {
   target: ActivityTarget | null;
-  /** Opens the panel on a turn; the same turn again closes it. */
+  /** Opens the panel on a turn (or its first page); the same again closes it. */
   toggle: (target: ActivityTarget) => void;
+  /** Moves the open panel: into an agent's steps, and back. Never closes it. */
+  show: (target: ActivityTarget) => void;
 }
 
 const ActivityContext = createContext<ActivityApi | null>(null);
@@ -72,7 +110,19 @@ export const ActivityProvider = ActivityContext.Provider;
 export const useActivity = () => useContext(ActivityContext);
 
 export const showsTurn = (target: ActivityTarget | null, agentId: string, startedAt: number) =>
-  target?.agentId === agentId && target.startedAt === startedAt;
+  !target?.home && target?.agentId === agentId && target.startedAt === startedAt;
+
+const sameTarget = (a: ActivityTarget | null, b: ActivityTarget) =>
+  b.home ? a?.home === true : showsTurn(a, b.agentId, b.startedAt);
+
+/**
+ * Whether the open panel is showing this chat's requests as cards: the team's
+ * page on the Chief's chat, an agent's own page on its chat. The chat then
+ * says them in one quiet line and puts its review bar away; with the panel
+ * closed, or on another agent's steps or a finished turn, both are as ever.
+ */
+export const showsNeeds = (target: ActivityTarget | null, chat: Pick<Agent, 'isMain'>) =>
+  target !== null && !target.kept && (chat.isMain ? target.home === true : true);
 
 /** Whether the panel opens by itself: one choice, for every chat. */
 export const ACTIVITY_AUTO_KEY = 'shipstudio.agents.activityAuto';
@@ -86,6 +136,23 @@ export interface AutoActivity {
   turn: { agentId: string; startedAt: number } | null;
   /** The panel fits beside the chat (`useFitsBeside`); over it, it never opens itself. */
   fits: boolean;
+  /**
+   * The Chief's chat (`useTeamArrivals`): changes when something new needs
+   * the user or an agent starts working, null while nothing does either. The
+   * panel then opens on its first page rather than on one turn.
+   */
+  team?: string | null;
+}
+
+/** The Chief's chat's `team` offer; null in any other chat. */
+export function useTeamArrivals(enabled: boolean): string | null {
+  const agents = useAgentsSelector((s) => s.agents);
+  const live = useMemo(() => (enabled ? teamSigns(agents) : null), [agents, enabled]);
+  const [seen, setSeen] = useState<{ live: ReadonlyMap<string, string>; n: number } | null>(null);
+  if (live && seen?.live !== live) {
+    setSeen({ live, n: (seen?.n ?? 0) + teamArrivals(seen?.live ?? new Map(), live) });
+  }
+  return live && live.size > 0 ? `team:${seen?.n ?? 0}` : null;
 }
 
 /** The first running turn with a step, the longest-running first (a room has several). */
@@ -132,8 +199,10 @@ export function useFitsBeside(): [(el: HTMLElement | null) => void, boolean] {
 export function useActivityPanel(resetKey: string | null, auto?: AutoActivity) {
   const [wantsAuto, setWantsAuto] = useLocalStorageFlag(ACTIVITY_AUTO_KEY, true);
   const fits = auto?.fits ?? false;
-  const offer = fits && wantsAuto ? (auto?.turn ?? null) : null;
-  const offerKey = offer ? `${offer.agentId}:${offer.startedAt}` : null;
+  const team = auto?.team ?? null;
+  const offer: ActivityTarget | null =
+    fits && wantsAuto ? (team !== null ? ACTIVITY_HOME : (auto?.turn ?? null)) : null;
+  const offerKey = offer ? (offer.home ? team : `${offer.agentId}:${offer.startedAt}`) : null;
   const [target, setTarget] = useState<ActivityTarget | null>(null);
   const [key, setKey] = useState(resetKey);
   const [offered, setOffered] = useState<string | null>(null);
@@ -143,7 +212,11 @@ export function useActivityPanel(resetKey: string | null, auto?: AutoActivity) {
     setTarget(offer ? { ...offer, auto: true } : null);
   } else if (offered !== offerKey) {
     setOffered(offerKey);
-    if (offer) {
+    if (offer?.home) {
+      // Something new on the team: open on it, but never move a panel the
+      // user is already reading (an agent's steps, a finished turn).
+      if (!target) setTarget({ ...offer, auto: true });
+    } else if (offer) {
       if (!target?.kept && !showsTurn(target, offer.agentId, offer.startedAt)) {
         setTarget({ ...offer, auto: true });
       }
@@ -161,7 +234,7 @@ export function useActivityPanel(resetKey: string | null, auto?: AutoActivity) {
   }, [target, setWantsAuto]);
   const toggle = useCallback(
     (next: ActivityTarget) => {
-      if (showsTurn(target, next.agentId, next.startedAt)) {
+      if (sameTarget(target, next)) {
         if (!target?.kept) setWantsAuto(false);
         setTarget(null);
         return;
@@ -172,7 +245,8 @@ export function useActivityPanel(resetKey: string | null, auto?: AutoActivity) {
     },
     [target, setWantsAuto]
   );
-  const api = useMemo(() => ({ target, toggle }), [target, toggle]);
+  const show = useCallback((next: ActivityTarget) => setTarget(next), []);
+  const api = useMemo(() => ({ target, toggle, show }), [target, toggle, show]);
   return { api, target, close };
 }
 
@@ -180,10 +254,20 @@ interface ActivityPanelProps {
   target: ActivityTarget;
   /** The chat's lines: where a turn that just ended is found. */
   messages: AgentMessage[];
+  /**
+   * The chat it sits beside: the Chief's makes it the team's panel, any
+   * other agent's its own. Absent (a room): the turn's agent, and no
+   * "Needs you", since a room's requests are answered in the room.
+   */
+  chat?: Agent;
   /** The chat's own Stop, when it offers one for this turn. */
   onStop?: () => void;
   /** What this chat's agent waits on the user for, and the way to its card. */
   needsOk?: { line: string; onReview: () => void };
+  /** Opens a chat at one of its lines: a result's card, a failed turn. */
+  onOpenMessage?: (agentId: string, messageId: string, conversation?: string) => void;
+  /** Opens an agent's chat. */
+  onOpenAgent?: (agentId: string) => void;
   onClose: () => void;
   /** Closing: it fades out, then `onExited` takes it away. */
   leaving?: boolean;
@@ -223,104 +307,240 @@ function endedWord(line: AgentMessage | undefined): string {
 }
 
 const STICK_PX = 24;
+const NO_ITEMS: PanelItem[] = [];
 
 export function ActivityPanel({
   target,
   messages,
+  chat,
   onStop,
   needsOk,
+  onOpenMessage,
+  onOpenAgent,
   onClose,
   leaving,
   onExited,
 }: ActivityPanelProps) {
-  const stored = useHelper(target.agentId);
-  const agent = stored ?? target.kept?.agent ?? null;
+  const move = useActivity()?.show;
+  const { showToast } = useOptionalToast();
+  // Which page: the team (the Chief's first page), one finished turn, or an agent.
+  const team = chat?.isMain === true && target.home === true && !target.kept;
+  const agentId = target.home && !target.kept ? (chat?.id ?? '') : target.agentId;
+  const stored = useHelper(team ? undefined : agentId);
+  const agent = team ? null : (stored ?? target.kept?.agent ?? null);
+  const own = chat?.id === agentId;
+  // Back: from an agent's steps to the team, from a finished turn to the first page.
+  const back = chat && move && (target.kept || (chat.isMain && !target.home)) ? move : undefined;
+
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const data = usePanelData(team ? null : agentId, own ? messages : undefined, gone);
+  const needs = chat && !target.kept ? data.needs : NO_ITEMS;
+  // A room's turn is kept in the room's thread, not the member's own chat.
+  const lines = team || !chat ? undefined : data.lines[agentId];
+
   const running =
     !target.kept && stored && stored.status.state !== 'idle' ? stored.status.work : undefined;
-  const live = running?.startedAt === target.startedAt ? running : undefined;
+  // On a turn: that turn while it runs. On the first page: whatever runs now.
+  const live = target.home || running?.startedAt === target.startedAt ? running : undefined;
   // The turn as it last ran: shown until its reply (and kept steps) arrive.
   const [last, setLast] = useState(live);
   if (live && live !== last) setLast(live);
+  const turnAt = target.home ? last?.startedAt : target.startedAt;
   const kept = useMemo<KeptTurn | null>(() => {
     if (target.kept) return target.kept;
-    if (live || !agent) return null;
-    const line = messages.find(
-      (m) => m.work?.startedAt === target.startedAt && m.work.endedAt !== undefined
+    if (live || !agent || turnAt === undefined) return null;
+    const line = (lines ?? messages).find(
+      (m) => m.work?.startedAt === turnAt && m.work.endedAt !== undefined
     );
     return line?.work
       ? { work: line.work, agent, messageId: line.id, ownerId: line.agentId }
       : null;
-  }, [target, live, agent, messages]);
+  }, [target, live, agent, turnAt, lines, messages]);
   const step = useLiveStep({
     agent: agent ?? undefined,
     work: live,
     activity: live ? plainActivity(stored?.status.activity) : null,
   });
-  const said = useTurnChatter().live;
+  // What it said on the way is the chat's own agent's; a teammate's isn't loaded here.
+  const chatter = useTurnChatter().live;
+  const said = own || !chat ? chatter : NO_SAID;
 
   const asideRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
-  const { follow, isGliding } = useFollowBottom(scrollRef, contentRef, atBottom);
+  const nowEndRef = useRef<HTMLDivElement>(null);
+  const atNow = useRef(true);
   const stepCount = live?.stepCount ?? 0;
+  // The running step stays in view while the reader hasn't scrolled away from it.
   useLayoutEffect(() => {
-    if (atBottom.current) follow(false);
-  }, [stepCount, said.length, follow]);
+    if (atNow.current) nowEndRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [stepCount, said.length]);
   const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el || isGliding()) return;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
+    const box = scrollRef.current;
+    const end = nowEndRef.current;
+    if (!box || !end) return;
+    const gap = end.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    atNow.current = gap < STICK_PX;
   };
   // Opened by the user: focus is here, so Esc closes it and Tab starts at its
   // header. Opened by itself: focus stays where it was (the message box).
   const quiet = target.auto === true;
   useEffect(() => {
-    atBottom.current = true;
+    atNow.current = true;
     if (!quiet) asideRef.current?.focus();
-  }, [target.agentId, target.startedAt, quiet]);
+  }, [target.agentId, target.startedAt, target.home, quiet]);
 
-  const shown = kept?.work ?? last;
+  const everyone = useAgentsSelector((s) => s.agents);
+  const working = useMemo(() => (team ? nowRows(everyone) : NO_ROWS), [team, everyone]);
+  const done = useMemo(
+    () =>
+      team ? teamDone(data.agents, data.lines, data.now, new Set(needs.map((i) => i.key))) : [],
+    [team, data.agents, data.lines, data.now, needs]
+  );
+  const turns = useMemo(
+    () => (team || target.kept || !lines ? [] : agentDone(lines, data.now)),
+    [team, target.kept, lines, data.now]
+  );
+
   // Held for the user's OK: nothing runs, and the last row says what it needs.
   const waiting = Boolean(live && stored?.status.state === 'waiting');
-  const ended = endedWord(kept ? messages.find((m) => m.id === kept.messageId) : undefined);
+  const endLine = kept ? (lines ?? messages).find((m) => m.id === kept.messageId) : undefined;
+  const ended = endedWord(endLine);
+  const shown = kept?.work ?? (live ? undefined : last);
   // The phone's five: Working, Waiting for you, Finished, Stopped, Didn't finish.
-  const status = waiting
-    ? 'Waiting for you'
-    : live
-      ? `Working · ${formatDuration(step.now - live.startedAt)}`
-      : shown
-        ? `${ended} · ${workSummary(shown).replace(/^Worked /, '')}`
-        : ended;
-  const name = agent?.name ?? 'Agent';
-  const ask = needsOk && target.agentId === agent?.id ? needsOk : undefined;
+  const status = team
+    ? teamLine(needs.length, working.length)
+    : waiting
+      ? 'Waiting for you'
+      : live
+        ? `Working · ${formatDuration(step.now - live.startedAt)}`
+        : shown
+          ? `${ended} · ${workSummary(shown).replace(/^Worked /, '')}`
+          : target.home
+            ? 'Nothing running'
+            : ended;
+  const name = team ? 'Team' : (agent?.name ?? 'Agent');
+  const ask = needsOk && (chat ? own : true) ? needsOk : undefined;
+  const stop =
+    live && agent
+      ? own && onStop
+        ? onStop
+        : chat && !own
+          ? () =>
+              void stopAgent(agent.id).catch((e) =>
+                showToast(formatCommandError(asCommandError(e)), 'error')
+              )
+          : undefined
+      : undefined;
+  const openItem = (item: PanelItem) => {
+    if (item.kind === 'card' || item.kind === 'result') {
+      onOpenMessage?.(item.agent.id, item.message.id, item.message.conversation);
+    } else onOpenAgent?.(item.agent.id);
+  };
+  const canOpen = Boolean(onOpenMessage && onOpenAgent);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    // A, D and O answer the open card from anywhere in the panel: the card's
+    // own keys, sent to the card, so its guard decides as it does in a chat.
+    const from = e.target as HTMLElement;
+    const card = asideRef.current?.querySelector<HTMLElement>('[data-open-card]');
+    if (!card || from.closest('[data-keys]')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (from.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const letter = e.key.toLowerCase();
+    const button = card.querySelector<HTMLElement>(
+      letter === 'o' ? '[data-open]' : letter === 'a' ? '[data-looks-good]' : '[data-none]'
+    );
+    if (button) {
+      e.preventDefault();
+      e.stopPropagation();
+      button.click();
+      return;
+    }
+    const row = card.querySelector<HTMLElement>('[data-keys]');
+    if (!row || !approvalKey(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    row.focus();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, bubbles: true }));
+  };
+
+  const timeline =
+    live && agent ? (
+      live.stepCount === 0 && !step.current && said.length === 0 && !waiting ? (
+        <p className="agent-work__files">No steps yet. They appear here as it works.</p>
+      ) : (
+        <StepList
+          work={live}
+          agent={agent}
+          // Every step so far: no line beside the list is saying the newest.
+          live={{ activity: null, current: step.current, waiting }}
+          said={said}
+          after={
+            waiting && (
+              <li className="agent-work__step" data-waiting>
+                <StepIcon kind="approval" waiting />
+                <span className="agent-work__label" title={ask?.line}>
+                  {ask?.line ?? 'Waiting for your OK'}
+                </span>
+                {/* With its card open above, there is nowhere else to send them. */}
+                {ask && needs.length === 0 && (
+                  <TextButton tabIndex={0} variant="strong" onClick={ask.onReview}>
+                    Review
+                  </TextButton>
+                )}
+              </li>
+            )
+          }
+        />
+      )
+    ) : null;
+  // One finished turn, on a page of its own: opened from under a reply, or a
+  // room's turn that ended (a room has no first page to fold it into).
+  const turnPage = Boolean(target.kept) || !chat;
+  // A turn that ended a moment ago, before its reply arrived to keep it.
+  const justEnded = !live && !kept && shown && agent ? shown : null;
+  const empty =
+    !team && !turnPage && needs.length === 0 && !timeline && !justEnded && turns.length === 0;
+
   return (
     <aside
       ref={asideRef}
       className="agent-activity"
-      aria-label={`What ${name} is doing`}
+      aria-label={team ? 'Team' : `What ${name} is doing`}
       tabIndex={-1}
+      data-scope={team ? 'team' : 'agent'}
       data-leaving={leaving || undefined}
       aria-hidden={leaving || undefined}
       onAnimationEnd={(e) => {
         if (leaving && e.target === e.currentTarget) onExited?.();
       }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
+      onKeyDown={onKeyDown}
     >
       <header className="agent-activity__head">
-        {agent && (
-          <AgentKey
-            id={agent.id}
-            name={agent.name}
-            color={agent.color}
-            state={waiting ? 'needsOk' : live && !step.quiet ? 'working' : 'idle'}
-            size="sm"
+        {back && (
+          <IconButton
+            tabIndex={0}
+            variant="ghost"
+            size="compact"
+            className="agent-activity__back"
+            icon={<ArrowLeftIcon size={14} />}
+            onClick={() => back(ACTIVITY_HOME)}
+            aria-label={chat?.isMain ? 'Back to the team' : `Back to ${chat?.name ?? 'the agent'}`}
+            title="Back"
           />
+        )}
+        {team ? (
+          <span className="agent-activity__scope" aria-hidden>
+            <CollaboratorsIcon size={14} />
+          </span>
+        ) : (
+          agent && <AgentKey id={agent.id} name={agent.name} color={agent.color} size="sm" />
         )}
         <div className="agent-activity__title">
           <h3>{name}</h3>
@@ -328,8 +548,8 @@ export function ActivityPanel({
           <p aria-live="off">{status}</p>
         </div>
         {live && agent && <WorkMenu agent={agent} />}
-        {live && onStop && (
-          <Button tabIndex={0} variant="secondary" size="compact" onClick={onStop}>
+        {stop && (
+          <Button tabIndex={0} variant="secondary" size="compact" onClick={stop}>
             Stop
           </Button>
         )}
@@ -337,7 +557,8 @@ export function ActivityPanel({
           tabIndex={0}
           variant="ghost"
           size="compact"
-          icon={<CloseIcon size={12} />}
+          className="agent-activity__close"
+          icon={<SidebarIcon size={14} />}
           onClick={onClose}
           aria-label="Close"
           title="Close (Esc)"
@@ -350,45 +571,84 @@ export function ActivityPanel({
         onScroll={onScroll}
         tabIndex={0}
         role="region"
-        aria-label={live ? `${name}’s steps so far` : `What ${name} did`}
+        aria-label={team ? 'The team now' : live ? `${name}’s steps so far` : `What ${name} did`}
       >
-        <div className="agent-activity__body agent-work" ref={contentRef}>
-          {live && agent ? (
-            live.stepCount === 0 && !step.current && said.length === 0 && !waiting ? (
-              <p className="agent-work__files">No steps yet. They appear here as it works.</p>
-            ) : (
-              <StepList
-                work={live}
-                agent={agent}
-                // Every step so far: no line beside the list is saying the newest.
-                live={{ activity: null, current: step.current, waiting }}
-                said={said}
-                after={
-                  waiting && (
-                    <li className="agent-work__step" data-waiting>
-                      <StepIcon kind="approval" waiting />
-                      <span className="agent-work__label" title={ask?.line}>
-                        {ask?.line ?? 'Waiting for your OK'}
-                      </span>
-                      {ask && (
-                        <TextButton tabIndex={0} variant="strong" onClick={ask.onReview}>
-                          Review
-                        </TextButton>
-                      )}
-                    </li>
-                  )
+        <div className="agent-activity__body">
+          {team && needs.length === 0 && (
+            <p className="activity-quiet">
+              <CheckIcon size={14} />
+              <span>Nothing needs you</span>
+            </p>
+          )}
+          <ActivityNeeds
+            items={needs}
+            team={team}
+            now={data.now}
+            onGone={(key) => setGone((was) => new Set([...was, key]))}
+            onOpen={canOpen ? openItem : undefined}
+          />
+          {team ? (
+            <>
+              <TeamNow
+                rows={working}
+                onDrill={
+                  move
+                    ? (row) => move({ agentId: row.agent.id, startedAt: row.since ?? 0 })
+                    : undefined
                 }
               />
-            )
-          ) : kept ? (
-            <FinishedSteps {...kept} />
-          ) : shown && agent ? (
-            <StepList work={shown} agent={agent} />
+              <TeamDone
+                rows={done}
+                now={data.now}
+                onOpen={
+                  onOpenMessage
+                    ? (row) => onOpenMessage(row.agent.id, row.message.id, row.message.conversation)
+                    : undefined
+                }
+              />
+            </>
+          ) : turnPage ? (
+            <div className="activity-timeline agent-work">
+              {timeline ??
+                (kept ? (
+                  <FinishedSteps {...kept} />
+                ) : justEnded && agent ? (
+                  <StepList work={justEnded} agent={agent} />
+                ) : (
+                  <p className="agent-work__files">Its steps are no longer kept.</p>
+                ))}
+            </div>
           ) : (
-            <p className="agent-work__files">Its steps are no longer kept.</p>
+            <>
+              {(timeline || justEnded) && agent && (
+                <section aria-label={live ? 'Working now' : 'Just finished'}>
+                  <SectionHead
+                    label="Now"
+                    right={
+                      (live ?? justEnded)!.stepCount > 0
+                        ? `${(live ?? justEnded)!.stepCount} ${(live ?? justEnded)!.stepCount === 1 ? 'step' : 'steps'}`
+                        : undefined
+                    }
+                  />
+                  <div className="activity-timeline agent-work">
+                    {timeline ?? <StepList work={justEnded!} agent={agent} />}
+                  </div>
+                  <div ref={nowEndRef} />
+                </section>
+              )}
+              {agent && <AgentDone rows={turns} agent={agent} open={live ? undefined : turnAt} />}
+              {empty && (
+                <p className="activity-quiet">
+                  Nothing to show yet. Its steps appear here as it works.
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
     </aside>
   );
 }
+
+const NO_SAID: AgentMessage[] = [];
+const NO_ROWS: ReturnType<typeof nowRows> = [];

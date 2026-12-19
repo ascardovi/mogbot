@@ -403,20 +403,26 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-asked-open',
     title: 'Agents — waiting on a teammate, the steps open',
     looksRightWhen:
-      'The panel opened by itself on the right of the chat (the row says “Hide”): the Chief’s key and name, “Working · …” under it, Stop and a close button. In it the Chief’s steps (Looked at what the team is asking for, Checked the team, its line “Handing this to Native App…” in brighter text with a speech icon), then the current row “Messaging Native App” with a blue dot, underlined as a link to Native App’s chat, with its timer. Under it, behind a hairline and one column in, a small header with Native App’s own key, “Native App” in bold and a muted “Working · 1m …”, then its steps (Read app.json … Ran the type check) ending on “Running the tests” in bold with a blue dot and its time. Whose step is whose is plain at a glance. The chat itself has not moved or grown.',
+      'The Chief’s chat opened its panel on the team by itself; the Chief’s own row under Now was then clicked. The panel: a back arrow, the Chief’s key and name, “Working · …” under it, Stop and a close button. In it the Chief’s steps (Looked at what the team is asking for, Checked the team, its line “Handing this to Native App…” in brighter text with a speech icon), then the current row “Messaging Native App” with a blue dot, underlined as a link to Native App’s chat, with its timer. Under it, behind a hairline and one column in, a small header with Native App’s own key, “Native App” in bold and a muted “Working · 1m …”, then its steps (Read app.json … Ran the type check) ending on “Running the tests” in bold with a blue dot and its time. Whose step is whose is plain at a glance. The chat itself has not moved or grown.',
     requires: '.agent-work__nested .agent-work__step',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '[data-agent-id="chief"]' }],
+    steps: [
+      { click: '[data-agent-id="chief"]' },
+      { click: '.agent-activity .activity-row[data-tone="now"]', text: 'Messaging Native App' },
+    ],
     commands: delegating(),
   },
   {
     id: 'agents-work-asked-two',
     title: 'Agents — two teammates in one turn: one answered, one on it now',
     looksRightWhen:
-      'The Chief’s panel, opened by itself. “Messaged Acme Site · 12s” is a finished row with Acme Site’s own small green key in the icon column (not a speech icon), underlined as a link to its chat. Further down the current row “Messaging Native App” with its timer, and under it Native App’s header (its amber key, “Native App”, “Working · …”) and steps. Two teammates, two keys, two colours: nothing reads as the Chief’s own work that isn’t.',
+      'The Chief’s own row under Now in the team panel was clicked. “Messaged Acme Site · 12s” is a finished row with Acme Site’s own small green key in the icon column (not a speech icon), underlined as a link to its chat. Further down the current row “Messaging Native App” with its timer, and under it Native App’s header (its amber key, “Native App”, “Working · …”) and steps. Two teammates, two keys, two colours: nothing reads as the Chief’s own work that isn’t.',
     requires: '.agent-work__nested .agent-work__who',
     openSelector: AGENTS_TAB,
-    steps: [{ click: '[data-agent-id="chief"]' }],
+    steps: [
+      { click: '[data-agent-id="chief"]' },
+      { click: '.agent-activity .activity-row[data-tone="now"]', text: 'Messaging Native App' },
+    ],
     commands: delegating(ASKED_TWO),
   },
   {
@@ -485,7 +491,7 @@ export const agentsWorkScenarios: Scenario[] = [
     id: 'agents-work-live-waiting',
     title: 'Agents — waiting on you: the panel says so and leads to the card',
     looksRightWhen:
-      'The panel, opened by itself. Its header says “Waiting for you” and the key shows its needs-you mark; no step is marked running. After the finished steps, a last row in brighter text with an amber dot, “Needs your OK on 1 request”, and “Review” at its right end, which opens the card. The chat shows the same card (Run a command, Allow / Deny).',
+      'The panel, opened by itself. Its header says “Waiting for you” beside the key at rest; no step is marked running. “Needs you 1” with the request open as a card (Deny / Allow), then “Now” with the finished steps and a last row in brighter text with an amber dot, “Needs your OK on 1 request” (no Review: the card is above). The chat shows one quiet line where the card would be.',
     requires: '.agent-activity .agent-work__step[data-waiting]',
     openSelector: AGENTS_TAB,
     steps: [openAcme],

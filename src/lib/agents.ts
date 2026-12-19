@@ -1652,6 +1652,9 @@ export const stopAgentStep = (agentId: string) => invoke<string>('agents_stop_st
 export const checkOnAgent = (agentId: string) => invoke<string>('agents_check_on', { agentId });
 export const revokePermission = (agentId: string, ruleId: string) =>
   invoke<void>('agents_revoke_permission', { agentId, ruleId });
+/** "Looks good" on a result: that version no longer waits on you (`agents/reviewed.rs`). */
+export const markResultReviewed = (agentId: string, resultId: string, version: number) =>
+  invoke<void>('agents_result_reviewed', { agentId, resultId, version });
 export const focusAgent = (agentId: string | null) => invoke<void>('agents_focus', { agentId });
 export const markAgentUnread = (agentId: string) => invoke<void>('agents_mark_unread', { agentId });
 /** Whether its next message would continue a conversation (one there is to leave). */

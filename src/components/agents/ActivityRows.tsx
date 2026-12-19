@@ -1,0 +1,227 @@
+/**
+ * The panel's plain parts (`AgentActivity.tsx`): a section header, the one
+ * row shape (key · name · what · time), the fold under a capped list, and
+ * the Now and Done lists for the team and for one agent.
+ *
+ *   Now  3
+ *   [key] Native App    Building the iOS app        ● 3m 12s
+ *   Done
+ *   [key] Client Sites  Footer year updated to 2026      52m
+ *         Earlier today ›
+ *
+ * Keys are the app's own keycap at rest: a blue dot beside a timer says
+ * working, an amber one beside an age says waiting, a warning icon says a
+ * turn failed. Nothing else carries state.
+ *
+ * @module components/agents/ActivityRows
+ */
+
+import { useState, type ReactNode } from 'react';
+import { ChevronRightIcon, WarningIcon } from '@/components/icons';
+import type { Agent } from '../../lib/agents';
+import { plainActivity, formatClock } from '../../lib/agents';
+import { formatAge } from '../../lib/formatAgo';
+import { DONE_ROWS, capped, type DoneRow, type NowRow, type TurnRow } from '../../lib/teamPanel';
+import { formatDuration } from '../../../packages/companion-protocol/src/work';
+import { useNow } from '../../hooks/useNow';
+import { AgentKey } from './AgentKey';
+import { FinishedSteps } from './AgentWork';
+
+/** "Needs you 5", "Now 3", "Done": one quiet header, an optional count, an optional right side. */
+export function SectionHead({
+  label,
+  count,
+  right,
+}: {
+  label: string;
+  count?: number;
+  right?: ReactNode;
+}) {
+  return (
+    <h4 className="activity-h">
+      {label}
+      {count !== undefined && <span className="activity-h__n">{count}</span>}
+      {right && <span className="activity-h__right">{right}</span>}
+    </h4>
+  );
+}
+
+/** The key a row leads with: the app's keycap, at rest. */
+export function RowKey({ agent }: { agent: Agent }) {
+  return <AgentKey id={agent.id} name={agent.name} color={agent.color} size="sm" state="idle" />;
+}
+
+interface RowProps {
+  /** Whose it is; absent in an agent's own panel, where every row is its. */
+  agent?: Agent;
+  text: ReactNode;
+  time: ReactNode;
+  tone: 'wait' | 'now' | 'done';
+  /** It failed or was stopped. */
+  bad?: boolean;
+  label: string;
+  onClick?: () => void;
+}
+
+/** One line: key · name · what · time. A button when it leads somewhere. */
+export function Row({ agent, text, time, tone, bad, label, onClick }: RowProps) {
+  const body = (
+    <>
+      {agent && <RowKey agent={agent} />}
+      {agent && <span className="activity-row__name">{agent.name}</span>}
+      <span className="activity-row__text">
+        {bad && (
+          <span className="activity-warn" aria-hidden>
+            <WarningIcon size={14} />
+          </span>
+        )}
+        <span className="activity-row__words">{text}</span>
+      </span>
+      <span className="activity-row__time">
+        {tone === 'now' && <i className="activity-dot" data-tone="now" aria-hidden />}
+        {time}
+      </span>
+    </>
+  );
+  const props = {
+    className: 'activity-row',
+    'data-tone': tone,
+    'data-wide': agent ? undefined : true,
+    'data-bad': bad || undefined,
+  };
+  return onClick ? (
+    <button type="button" tabIndex={0} {...props} aria-label={label} onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <div {...props}>{body}</div>
+  );
+}
+
+/** "1 more ›", "Earlier today ›": what a capped list holds back. */
+export function MoreRow({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" tabIndex={0} className="activity-more" onClick={onClick}>
+      <span>{label}</span>
+      <ChevronRightIcon size={12} />
+    </button>
+  );
+}
+
+/** The team's Now: one row per agent mid-turn, its timer ticking; a row opens that agent's steps. */
+export function TeamNow({ rows, onDrill }: { rows: NowRow[]; onDrill?: (row: NowRow) => void }) {
+  const now = useNow(rows.length > 0);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Working now">
+      <SectionHead label="Now" count={rows.length} />
+      {rows.map((row) => {
+        const doing =
+          row.work?.current?.label ?? plainActivity(row.agent.status.activity) ?? 'Working';
+        const timer = row.since ? formatDuration(now - row.since) : '';
+        return (
+          <Row
+            key={row.agent.id}
+            agent={row.agent}
+            tone="now"
+            text={doing}
+            time={timer}
+            label={`${row.agent.name}: ${doing}. Show its steps`}
+            onClick={onDrill ? () => onDrill(row) : undefined}
+          />
+        );
+      })}
+    </section>
+  );
+}
+
+/** The team's Done: each agent's latest finished turn today, newest first. */
+export function TeamDone({
+  rows,
+  now,
+  onOpen,
+}: {
+  rows: DoneRow[];
+  now: number;
+  onOpen?: (row: DoneRow) => void;
+}) {
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) return null;
+  const { shown, more } = capped(rows, DONE_ROWS, all);
+  return (
+    <section aria-label="Done today">
+      <SectionHead label="Done" />
+      {shown.map((row) => (
+        <Row
+          key={row.agent.id}
+          agent={row.agent}
+          tone="done"
+          bad={row.bad}
+          text={row.text}
+          time={formatAge(row.ts, now)}
+          label={`${row.agent.name}: ${row.bad ? 'didn’t finish. ' : ''}${row.text}. Open its chat`}
+          onClick={onOpen ? () => onOpen(row) : undefined}
+        />
+      ))}
+      {more > 0 && <MoreRow label="Earlier today" onClick={() => setAll(true)} />}
+    </section>
+  );
+}
+
+/**
+ * One agent's Done: its turns finished today, "Worked 41s · 3 steps" each,
+ * opening that turn's steps in place. `open` is the turn the panel was
+ * opened on, shown open.
+ */
+export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent; open?: number }) {
+  const [all, setAll] = useState(false);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  if (rows.length === 0) return null;
+  // The turn it was opened on is never behind the fold.
+  const at = rows.findIndex((r) => r.work.startedAt === open);
+  const { shown, more } = capped(rows, Math.max(DONE_ROWS, at + 1), all);
+  const flip = (id: string, isOpen: boolean) => {
+    const drop = (set: ReadonlySet<string>) => new Set([...set].filter((k) => k !== id));
+    setOpened(isOpen ? drop(opened) : new Set([...opened, id]));
+    setClosed(isOpen ? new Set([...closed, id]) : drop(closed));
+  };
+  return (
+    <section aria-label="Done today">
+      <SectionHead label="Done" />
+      {shown.map((row) => {
+        const id = row.message.id;
+        const isOpen = opened.has(id) || (row.work.startedAt === open && !closed.has(id));
+        return (
+          <div key={id} className="activity-turn-group">
+            <button
+              type="button"
+              tabIndex={0}
+              className="activity-turn"
+              aria-expanded={isOpen}
+              data-bad={row.bad || undefined}
+              onClick={() => flip(id, isOpen)}
+            >
+              <span className="activity-turn__chev" aria-hidden>
+                {row.bad ? <WarningIcon size={14} /> : <ChevronRightIcon size={12} />}
+              </span>
+              <span className="activity-turn__label">{row.label}</span>
+              <span className="activity-row__time">{formatClock(row.work.endedAt!)}</span>
+            </button>
+            {isOpen && (
+              <div className="activity-timeline agent-work">
+                <FinishedSteps
+                  work={row.work}
+                  agent={agent}
+                  messageId={id}
+                  ownerId={row.message.agentId}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {more > 0 && <MoreRow label="Earlier today" onClick={() => setAll(true)} />}
+    </section>
+  );
+}

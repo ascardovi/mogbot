@@ -111,7 +111,15 @@ import { useQuoteSelection } from './useQuoteSelection';
 import { ReplyContext, type ReplyApi } from './ReplyContext';
 import { AgentMenu } from './AgentMenu';
 import { AgentTasksPanel } from './AgentTasksPanel';
-import { ActivityDock, ActivityProvider, useActivityPanel, useFitsBeside } from './AgentActivity';
+import {
+  ACTIVITY_HOME,
+  ActivityDock,
+  ActivityProvider,
+  showsNeeds,
+  useActivityPanel,
+  useFitsBeside,
+  useTeamArrivals,
+} from './AgentActivity';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
@@ -738,31 +746,53 @@ export const AgentChat = memo(function AgentChat({
   const [dockRef, panelFits] = useFitsBeside();
   const liveTurn = agent.status.state === 'idle' ? undefined : agent.status.work?.startedAt;
   const liveSteps = agent.status.work?.stepCount ?? 0;
+  // On the Chief's chat it is the team's: it also opens when something new
+  // needs you or anyone starts working.
+  const teamArrivals = useTeamArrivals(agent.isMain);
   const autoActivity = useMemo(
     () => ({
       turn:
         liveTurn !== undefined && liveSteps > 0 ? { agentId: agent.id, startedAt: liveTurn } : null,
       fits: panelFits,
+      team: teamArrivals,
     }),
-    [agent.id, liveTurn, liveSteps, panelFits]
+    [agent.id, liveTurn, liveSteps, panelFits, teamArrivals]
   );
   const activityPanel = useActivityPanel(chatKey, autoActivity);
   const showActivity = activityPanel.api.toggle;
+  // Its requests are open as cards in the panel: the chat says them quietly.
+  const needsInPanel = showsNeeds(activityPanel.target, agent);
+  const panelOpen = activityPanel.target !== null;
   useCommands(
     () => [
       {
         id: 'agents.showActivity',
-        title: 'Show what it’s doing',
+        title: agent.isMain ? 'Show the team panel' : 'Show what it’s doing',
         icon: <ListIcon size={14} />,
         category: 'action',
-        keywords: ['activity', 'steps', 'live', 'feed', 'working', 'progress', 'watch'],
-        when: () => liveTurn !== undefined,
+        keywords: [
+          'activity',
+          'steps',
+          'live',
+          'feed',
+          'working',
+          'progress',
+          'watch',
+          'team',
+          'needs you',
+          'done',
+          'panel',
+        ],
+        // Open already, it would close it: the panel's own button does that.
+        when: () => !panelOpen || !needsInPanel,
         run: () => {
-          if (liveTurn !== undefined) showActivity({ agentId: agent.id, startedAt: liveTurn });
+          // Open on another page (an agent's steps, a finished turn): back to its first.
+          if (panelOpen) activityPanel.api.show(ACTIVITY_HOME);
+          else showActivity(ACTIVITY_HOME);
         },
       },
     ],
-    [agent.id, liveTurn, showActivity]
+    [agent.isMain, panelOpen, needsInPanel, showActivity, activityPanel.api]
   );
   const [usageOpen, setUsageOpen] = useState(false);
   /** A starter's brief typed in with its blank still empty: not sendable as it is. */
@@ -1161,7 +1191,10 @@ export const AgentChat = memo(function AgentChat({
       ),
     [items]
   );
-  const stacked = waitingHereCards.length > 1 ? waitingHereCards : null;
+  const stacked =
+    waitingHereCards.length > 1 || (needsInPanel && waitingHereCards.length > 0)
+      ? waitingHereCards
+      : null;
   // "Setting up your team", in the Chief's chat after an import. Its logins
   // are answered on it, so they aren't offered again as "Review X's request".
   const teamSetup = useTeamSetup();
@@ -1336,7 +1369,8 @@ export const AgentChat = memo(function AgentChat({
   }, [messages, openNeedsYou]);
   const waitingHere = agent.status.state === 'waiting' && !!needsOk;
   // The working line stays until the reply is there; it lands whole.
-  const indicator = usePresence(working || waitingHere);
+  // While the panel lists what waits, the chat keeps to its one quiet line.
+  const indicator = usePresence(working || (waitingHere && !needsInPanel));
   const jump = usePresence(!atBottom);
   // What it's doing now goes above what's waiting: the indicator sits before
   // the run of queued messages at the end, not under them.
@@ -2076,7 +2110,7 @@ export const AgentChat = memo(function AgentChat({
           case 'approval':
             if (stacked?.some((c) => c.id === m.id)) {
               return m.id === stacked[stacked.length - 1].id ? (
-                <WaitingLine key={m.id} cards={stacked} arrived={arrived} />
+                <WaitingLine key={m.id} cards={stacked} arrived={arrived} inPanel={needsInPanel} />
               ) : null;
             }
             return (
@@ -2156,6 +2190,7 @@ export const AgentChat = memo(function AgentChat({
       livePeerLines,
       similar,
       stacked,
+      needsInPanel,
       jumpTo,
       drivingId,
       aliases,
@@ -2508,7 +2543,8 @@ export const AgentChat = memo(function AgentChat({
                             { id: 'phoneSignin', node: <PhoneSigninBar /> },
                             {
                               id: 'needsYou',
-                              node: engineReady && (
+                              // The panel beside the chat lists them: no bar as well.
+                              node: engineReady && !needsInPanel && (
                                 <NeedsYouBar agentId={agent.id} here={waitingHereCards.length} />
                               ),
                             },
@@ -2678,8 +2714,11 @@ export const AgentChat = memo(function AgentChat({
                     <ActivityDock
                       target={activityPanel.target}
                       messages={owned}
-                      onStop={activityPanel.target?.agentId === agent.id ? stopNow : undefined}
+                      chat={agent}
+                      onStop={stopNow}
                       needsOk={needsOk}
+                      onOpenMessage={onOpenMessage}
+                      onOpenAgent={onOpenAgent}
                       onClose={activityPanel.close}
                     />
                   </TurnChatterContext.Provider>

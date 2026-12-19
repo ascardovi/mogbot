@@ -83,6 +83,16 @@ When your agent has handed the job to a teammate and is waiting on it, the row s
 
 It's your panel. Close it with the ✕, with Esc while you're in it, or by clicking the row above the message box, and it stays closed in every chat. Click the row again (it says **View**), or use ⌘K → **Show what it's doing**, and it opens by itself again from then on. In a narrow window the panel would lie over the chat, so it never opens by itself there; the row is the way in.
 
+**The panel also says what needs you and what was done.** It has up to three parts, and a part with nothing in it isn't shown:
+
+- **Needs you**: anything waiting on you. The first one is open as a card with its real buttons (Deny and Allow, or "Allow all 3" for a plan); the others are one line each, and clicking a line opens it as the card. "1 of 5" says where you are. With the panel in focus, press A to allow and D to deny. A finished result shows its title and a line about it, with **Open** (its card in the chat, where you can ask for changes) and **Looks good**, which just takes it off your list. It doesn't approve anything.
+- **Now**: what is running.
+- **Done**: what was finished today, with **Earlier today** for the rest.
+
+In the Chief of Staff's chat the panel is the whole team: the header says "Team · 5 need you · 3 working", Now has a row for each agent that is working (click one to see its steps, then the back arrow), and Done has each agent's latest finished job. There it also opens by itself when any agent starts working or something new needs you. In any other agent's chat it is only that agent.
+
+While the panel is open the chat doesn't repeat what it lists: a waiting request is one quiet line in the chat, and the "things need you" bar is hidden. Close the panel and the full card and the bar are back. ⌘K → **Show the team panel** opens it from the Chief's chat.
+
 The step it's on right now has a blue dot, bold words and a running timer, with when it last showed life under it; finished steps are calm. A step that failed has a red warning mark as well as quieter words. When it is waiting on you the header says "Waiting for you", and the last row has an amber dot and says what it needs ("Needs your OK on 1 request") with **Review**, which takes you to the card. A long finished turn shows its last 40 steps with "Show … earlier steps" above them.
 
 You can always tell whose work a step is. A teammate's steps sit one column in under "Messaging Native App", behind a line, under the teammate's own key, its name in bold and "Working · 3m 3s" (or "Waiting for you"); click "Messaging Native App" to go to the teammate's chat. If it asked two teammates and both are still working, each has its own group under the step that asked it. Once a teammate has answered, the step stays as one row with the teammate's key in front ("Messaged Voice · 12s") and keeps that link. In a room the panel opens the same way, on the member that has been working longest.

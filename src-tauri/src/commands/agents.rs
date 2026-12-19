@@ -2487,6 +2487,24 @@ pub async fn agents_revoke_permission(
     Ok(())
 }
 
+/// "Looks good" on a result card: that version no longer waits on the user
+/// (`agents::reviewed`). The chat's own card and the activity panel both
+/// follow from the lines sent back.
+#[tauri::command]
+#[tracing::instrument(skip(app))]
+pub async fn agents_result_reviewed(
+    app: AppHandle,
+    agent_id: String,
+    result_id: String,
+    version: u32,
+) -> Result<(), CommandError> {
+    let lines = blocking(move || agents::reviewed::mark(&agent_id, &result_id, version)).await?;
+    for message in lines {
+        let _ = app.emit(agents::runner::EVENT_MESSAGE, &message);
+    }
+    Ok(())
+}
+
 /// The agent this window shows (`None` once it leaves Agents mode). While the
 /// window has focus, that agent's messages don't count as unread and don't
 /// notify; opening it clears what had piled up.

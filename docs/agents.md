@@ -1171,6 +1171,72 @@ steps has no line.
     inside it), and the chat's own bottom-following holds the last line.
   It leaves with `--motion-exit` (`ActivityDock`, `usePresence`; at once
   under Reduce Motion) and arrives with `--motion-arrive`.
+- **Three questions, one panel** (`AgentActivity.tsx`, `ActivityNeeds.tsx`,
+  `ActivityRows.tsx`, `usePanelData.ts`, the pure model `lib/teamPanel.ts`;
+  desk only). The same panel answers what needs you, what is going on now
+  and what was done. A part with nothing in it is not drawn (with nothing
+  waiting the team's page says "Nothing needs you" in one line). One row
+  shape throughout: key, name, what, time. Keys are the ordinary keycap at
+  rest; an amber dot means waiting, a blue one working, a red icon failed.
+  - **Scope.** Beside the Chief's chat it is the team ("Team · 5 need you ·
+    3 working"); beside any other agent's it is that agent only. A room
+    keeps the single-turn panel above, with no Needs you (a room's requests
+    are answered in the room).
+  - **Needs you.** Pending cards exactly as the Needs you dialog lists them
+    (`queueJobs`, held logins left out), an agent stopped on a question in
+    its chat, an agent whose last turn failed, and results not yet looked
+    at. What holds work up comes first (cards, questions, failures, then
+    results), oldest first within each. One is open as the card, with "1 of
+    5"; three more are one-line rows and the rest sit behind "N more".
+    Clicking a row opens it as the card. An open approval **is** the chat's
+    own `ApprovalCard`, so its answer goes through `answerApproval` →
+    `agents_answer_approval` and the answer gate, with the card's own guard
+    (arm delay, no synthetic keyboard click); nothing about approvals is
+    decided in the panel. With focus in the panel, A and D reach that card's
+    own key handler. A result opens with its title, summary and one facts
+    line, **Open** (its card in the chat, where Ask for changes is) and
+    **Looks good**. A question or a failure opens with "Open chat".
+  - **Looks good** (`agents/reviewed.rs`, `agents_result_reviewed`). A
+    result waits under Needs you while it is the newest version, shared in
+    the last day, not marked and not asked to change. Looks good writes the
+    newest version marked into `<home>/results-reviewed.json` beside the
+    append-only log; `as_shown` sets `reviewed` on the card on every read
+    (additive in `companion-protocol`; the phone ignores it today). The
+    command refuses a result that isn't in that chat or a version it never
+    shared. It records that the user looked: it approves nothing and no
+    agent is told.
+  - **While the panel lists them, the chat doesn't repeat them.** With the
+    panel on a page that shows Needs you (`showsNeeds`), the chat draws its
+    waiting cards as the one quiet line (no "Review"), and hides the "N
+    things need you" bar and the waiting row above the message box. Panel
+    closed, or drilled into another agent: all three are back exactly as
+    before. The Needs you dialog, the bell and the Dock badge are unchanged;
+    the header's count is the panel's own list (it also counts results and
+    questions), so it can be higher than the bell's.
+  - **Now.** Team: one row per agent mid-turn, the Chief included, with
+    what it is doing and a running timer, read from the registry (no fetch,
+    no per-agent polling). A row drills into that agent's page inside the
+    panel, with a back arrow and a Stop for that agent. Agent: the live step
+    list above, unchanged.
+  - **Done.** Team: each agent's latest finished turn today, newest first,
+    a failed or stopped one marked with an icon; three rows, then "Earlier
+    today". The Chief's own turns are the chat beside it and one whose
+    result still waits is under Needs you, so neither is repeated. Agent:
+    its earlier turns today as "Worked 41s · 3 steps" rows that unfold that
+    turn's steps.
+  - **Data.** The registry, plus each agent's last 60 lines read once when
+    the panel opens and again only when that agent's turn ends or fails
+    (`usePanelLines`).
+  - **Opening by itself on the Chief's chat** (`useTeamArrivals`,
+    `teamSigns`). As well as its own turn, it opens on the team's page when
+    an agent starts working or something new needs the user: same rules as
+    above (no focus taken, never where it would cover the chat, closed stays
+    closed) and it never moves a panel the user is already reading.
+  - ⌘K: "Show the team panel" on the Chief's chat, "Show what it's doing"
+    elsewhere (`agents.showActivity`). "Review what needs you" is the
+    existing `agents.needsYou`.
+  - Not built: a "since you were away" state (the desk keeps no last-seen
+    time), the next routine as a row, a result's thumbnail on its card.
 - **Who is doing what** (`AgentWork.tsx`). The step running now
   (`data-current`) has a dot in `--status-running` in the icon column, bold
   primary ink, its timer and "Last activity …" under it; finished steps are

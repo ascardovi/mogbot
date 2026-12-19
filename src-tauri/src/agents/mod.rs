@@ -170,6 +170,7 @@ pub mod reply;
 pub mod repo_trust;
 pub mod results;
 pub mod review;
+pub mod reviewed;
 pub mod rewind;
 pub mod rewind_code;
 pub mod risk_note;
@@ -319,6 +320,8 @@ pub fn as_shown(agent_id: &str, page: &mut [store::AgentMessage]) {
     admin::apply(page);
     // A remembered rule's line: still in force, or undone.
     remember::apply(agent_id, page);
+    // A result the user said "Looks good" to.
+    reviewed::apply(agent_id, page);
 }
 
 /// The Chief of Staff exists from the first time anyone looks.

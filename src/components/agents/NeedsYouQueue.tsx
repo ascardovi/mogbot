@@ -281,9 +281,12 @@ function Queue({
 export function WaitingLine({
   cards,
   arrived,
+  inPanel,
 }: {
   cards: readonly AgentMessage[];
   arrived?: boolean;
+  /** The panel beside the chat has these open as cards: the line only says so. */
+  inPanel?: boolean;
 }) {
   const open = useOpenNeedsYou();
   const first = cards.find((m) => m.approval?.plan) ?? cards[0];
@@ -293,11 +296,17 @@ export function WaitingLine({
       data-arrived={arrived || undefined}
       data-message-ids={cards.map((m) => m.id).join(' ')}
       data-testid="needs-you-line"
+      data-in-panel={inPanel || undefined}
     >
-      {waitingLine(cards)} ·{' '}
-      <TextButton className="agent-note__link" onClick={() => open(first?.id)}>
-        Review
-      </TextButton>
+      {waitingLine(cards)}
+      {!inPanel && (
+        <>
+          {' · '}
+          <TextButton className="agent-note__link" onClick={() => open(first?.id)}>
+            Review
+          </TextButton>
+        </>
+      )}
     </div>
   );
 }

@@ -756,6 +756,7 @@ pub fn run() {
             commands::agents::agents_stop_step,
             commands::agents::agents_check_on,
             commands::agents::agents_revoke_permission,
+            commands::agents::agents_result_reviewed,
             commands::agents::agents_save_secret,
             commands::agents::agents_login_start,
             commands::agents::agents_login_cancel,

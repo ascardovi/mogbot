@@ -869,7 +869,8 @@
 }
 
 .agent-activity {
-  --agents-work-icon: var(--agents-key-size);
+  /* A step's icon sits in the rows' key column (agents-activity.css). */
+  --agents-work-icon: var(--agent-key-size-sm);
   display: flex;
   flex: 0 0 var(--agents-activity-width);
   flex-direction: column;
