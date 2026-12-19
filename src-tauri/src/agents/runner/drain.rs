@@ -734,6 +734,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         // that died again is a failure like any other, said as interrupted.
         let result = result.and_then(|ended| match ended {
             Ended::Died(text) => Err(CommandError::expected(text)),
+            Ended::ExpiredLogin => Err(CommandError::expected("Please sign in again.")),
             ended => Ok(ended),
         });
         if QUITTING.load(Ordering::SeqCst) {
@@ -799,7 +800,7 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
         let mut account_out: Option<(String, String)> = None;
         match result {
             // Made an error above.
-            Ok(Ended::Died(_)) => {}
+            Ok(Ended::Died(_) | Ended::ExpiredLogin) => {}
             Ok(Ended::Interrupted) => {
                 // Its debts and scheduled runs carry over to the next turn.
                 turn_notice(&app, &agent_id);
@@ -833,9 +834,24 @@ pub(super) async fn drain_turns(app: &AppHandle, agent_id: &str, progressed: &mu
                         super::failure::Failure {
                             kind: super::failure::FailureKind::UsageLimit,
                             resets_at,
+                            account: None,
                         },
                     ),
                     None => super::failure::describe_now(engine, &err.to_string()),
+                };
+                // Signed out on an added account, as the try that failed
+                // saw it: the line names it and its button opens it.
+                let on = take_signed_out_on(&agent_id)
+                    .filter(|_| failure.kind == super::failure::FailureKind::SignedOut);
+                let (text, failure) = match on {
+                    Some(name) => (
+                        signed_out_on_line(Engine::Claude, &name),
+                        super::failure::Failure {
+                            account: Some(name),
+                            ..failure
+                        },
+                    ),
+                    None => (text, failure),
                 };
                 // Signed out: the plan reading kept belonged to a login that isn't here.
                 if failure.kind == super::failure::FailureKind::SignedOut {

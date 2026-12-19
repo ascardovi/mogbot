@@ -297,6 +297,79 @@ describe('ErrorLine', () => {
     }
   });
 
+  it('opens the accounts for a signed-out line that names an added account', () => {
+    const onSignIn = vi.fn();
+    const open = vi.fn();
+    const off = onSwitcherRequest(open);
+    try {
+      render(
+        <ErrorLine
+          message={{
+            id: 'expired',
+            agentId: 'chief',
+            ts: 1,
+            kind: 'error',
+            text: 'Claude Code is signed out on Account 2.',
+            failure: { kind: 'signed_out', account: 'Account 2' },
+          }}
+          onSignIn={onSignIn}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Accounts & usage' }));
+      expect(open).toHaveBeenCalledWith('open');
+      expect(onSignIn).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('keeps the one-click sign-in when the line names no account', () => {
+    const onSignIn = vi.fn();
+    const open = vi.fn();
+    const off = onSwitcherRequest(open);
+    try {
+      render(
+        <ErrorLine
+          message={{
+            id: 'out',
+            agentId: 'chief',
+            ts: 1,
+            kind: 'error',
+            text: 'Claude Code is signed out.',
+            failure: { kind: 'signed_out' },
+          }}
+          onSignIn={onSignIn}
+        />
+      );
+      expect(screen.queryByRole('button', { name: 'Accounts & usage' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('signs in directly when the accounts aren’t on screen to open', () => {
+    const onSignIn = vi.fn();
+    render(
+      <ErrorLine
+        message={{
+          id: 'expired',
+          agentId: 'chief',
+          ts: 1,
+          kind: 'error',
+          text: 'Claude Code is signed out on Account 2.',
+          failure: { kind: 'signed_out', account: 'Account 2' },
+        }}
+        onSignIn={onSignIn}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Accounts & usage' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
   it('never offers an account on a failure that isn’t the usage limit', () => {
     const off = onSwitcherRequest(() => {});
     try {

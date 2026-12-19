@@ -150,7 +150,15 @@ pub fn engine_error(value: &Value) -> Option<String> {
         .filter_map(|b| b.get("text").and_then(Value::as_str))
         .collect();
     let text = text.join("\n").trim().to_string();
-    text.starts_with("API Error").then_some(text)
+    (text.starts_with("API Error") || (top_level(value) && expired_login(&text))).then_some(text)
+}
+
+/// Claude reports a terminal login expiry as synthetic assistant text. Do
+/// not treat a general 401 from a tool or a model quoting it as a login event.
+pub fn expired_login(text: &str) -> bool {
+    text.starts_with(
+        "Failed to authenticate: this login reached its time limit and cannot be renewed",
+    )
 }
 
 /// Whether an event belongs to the agent's own conversation rather than a sub-agent's.
@@ -325,6 +333,26 @@ mod tests {
         assert!(matches!(
             claude_steps(&limit, 0).as_slice(),
             [Step::Reply(_)]
+        ));
+    }
+
+    #[test]
+    fn expired_login_is_an_engine_event_not_an_answer() {
+        let text = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again.";
+        let mut event = serde_json::json!({"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":text}]}});
+        assert!(
+            matches!(claude_steps(&event,0).as_slice(), [Step::EngineError(s)] if expired_login(s))
+        );
+        event["parent_tool_use_id"] = "subtask".into();
+        assert!(claude_steps(&event, 0).is_empty());
+        event["parent_tool_use_id"] = serde_json::Value::Null;
+        event["message"]["model"] = "opus".into();
+        assert!(matches!(
+            claude_steps(&event, 0).as_slice(),
+            [Step::Reply(_)]
+        ));
+        assert!(!expired_login(
+            "Failed to authenticate: external tool returned 401"
         ));
     }
 

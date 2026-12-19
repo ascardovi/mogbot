@@ -945,6 +945,7 @@ mod tests {
                             _ => FailureKind::Other,
                         },
                         resets_at: None,
+                        account: None,
                     });
                     let state: &'static str = match c["state"].as_str().unwrap() {
                         "waiting" => "waiting",

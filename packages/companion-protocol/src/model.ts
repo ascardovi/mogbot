@@ -381,6 +381,11 @@ export interface Failure {
    */
   kind: 'usage_limit' | 'signed_out' | 'interrupted' | 'engine_missing' | 'other';
   resetsAt?: number;
+  /**
+   * On `signed_out`: the added account the failed try ran on, by the name
+   * the Mac shows for it (older Macs never send it). A label, never a login.
+   */
+  account?: string;
 }
 
 /**

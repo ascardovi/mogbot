@@ -5781,6 +5781,32 @@ Code 2.1.319, read in its own code and observed on this Mac 2026-11-08):
    silent, and never refused while a lone account could still try.
 6. Routines, check-ins and delegated turns go through the same path. Take
    over drives the session on the account the agent's turns last ran on.
+7. **A login that expired** (18 Dec 2026). Claude Code says so as an
+   assistant message of its own (model `<synthetic>`, top level), beginning
+   "Failed to authenticate: this login reached its time limit and cannot be
+   renewed" (`stream::expired_login`: that exact opening, on a synthetic
+   message only, so the model quoting it, a tool's 401 or a sub-agent's
+   message is never read as one). It is kept out of the chat like the
+   engine's API errors. When that is all the try did (its `result` came as an
+   error, no tool ran on any try, nothing was said, not the app's own tidy;
+   `turn::login_retry_safe`, `accounts::expired_login_moves_on`), the same
+   request runs on the next signed-in account of the same engine, each tried
+   once under the same `MAX_SWITCHES`, after a Note naming the login that
+   expired; the next account says "Switched to …" as usual. Never for an
+   agent set to one account, never a pick-up, never the other engine (this
+   is not the usage limit, so `crossover` isn't asked), and the account is
+   not marked out of usage. An added account's refusal is remembered in
+   memory against its sign-in marker's time (`wallet::rejected_login`): it
+   reads as not signed in, and isn't started again, until it is signed in
+   again here (which rewrites the marker) or the app restarts. Nothing on
+   disk, the token or the order changes. With no account to move to, or
+   after work began, the turn ends signed out, and when the try ran on an
+   added account the line names it ("Claude Code is signed out on Work.",
+   `failure.account`, set only by the try that failed) and its button opens
+   Accounts & usage instead of this Mac's own sign-in. Not verified against
+   a live expired login here: the wording is from the 18 Dec incident, and
+   this Mac's own login expiring is not remembered between turns (it has no
+   marker), so each turn would try it once and say so.
 
 **The conversation carries over.** Verified in Claude Code 2.1.318's own
 code: transcripts live at `$CLAUDE_CONFIG_DIR/projects/<cwd with every

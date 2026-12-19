@@ -779,6 +779,7 @@ mod tests {
         let signed_out = Failure {
             kind: FailureKind::SignedOut,
             resets_at: None,
+            account: None,
         };
         let s = settle(
             &ticket(1),
@@ -817,6 +818,7 @@ mod tests {
         let limit = Failure {
             kind: FailureKind::UsageLimit,
             resets_at: Some(NOW + 50 * MIN),
+            account: None,
         };
         let s = settle(
             &ticket(1),
@@ -837,6 +839,7 @@ mod tests {
         let week = Failure {
             kind: FailureKind::UsageLimit,
             resets_at: Some(NOW + 3 * 24 * 60 * MIN),
+            account: None,
         };
         let line = "Personal has reached its usage limit. It's back Sun at 8:00 AM.";
         let s = settle(&ticket(1), Some((line, &week)), &[], NOW, None, at);
@@ -851,6 +854,7 @@ mod tests {
         let unknown = Failure {
             kind: FailureKind::UsageLimit,
             resets_at: None,
+            account: None,
         };
         let mut late = ticket(8);
         late.first_failed_at = Some(NOW - 3 * 60 * MIN);

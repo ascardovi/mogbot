@@ -183,6 +183,10 @@ pub(super) enum Ended {
     /// Its engine's process ended mid-turn on its own (crashed, killed):
     /// what the chat would say. Picked up once by [`run_on_accounts`].
     Died(String),
+    /// Claude Code refused the account's login (`stream::expired_login`)
+    /// before the try said or did anything. [`run_on_engine`] moves to the
+    /// next account or ends the turn signed out; never the chat's words.
+    ExpiredLogin,
 }
 
 /// What one attempt at a turn came to: an end, or "run it again" with this
@@ -1611,6 +1615,13 @@ async fn run_attempt(
 
     // The engine's API error was all the turn said: it failed, in the
     // app's words (`failure`), never as the agent's answer.
+    if engine == Engine::Claude
+        && saw_result
+        && result_error.is_some()
+        && login_retry_safe(engine_error.as_deref(), acted, said_anything, quiet)
+    {
+        return Ok(Attempt::Ended(Ended::ExpiredLogin));
+    }
     let result_error = match (result_error, engine_error) {
         (None, Some(e)) if !said_anything => Some(e),
         (r, _) => r,
@@ -1680,6 +1691,15 @@ fn user_waits(agent_id: &str) -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .get(agent_id)
         .is_some_and(|r| r.user_asked || r.for_user)
+}
+
+/// Whether a try that ended on Claude Code's "this login … cannot be
+/// renewed" may run again on another account ([`Ended::ExpiredLogin`]):
+/// only when that was all it did. A tool call, a word in the chat (a reply,
+/// a question in blocks) or the app's own tidy turn ends it as signed out
+/// instead, so nothing is done or said twice.
+fn login_retry_safe(error: Option<&str>, acted: bool, answered: bool, quiet: bool) -> bool {
+    !acted && !answered && !quiet && error.is_some_and(stream::expired_login)
 }
 
 /// Whether a turn that ended on `err` runs once more by itself
@@ -1776,6 +1796,43 @@ fn signal_name(sig: i32) -> &'static str {
 #[cfg(test)]
 mod exit_tests {
     use super::*;
+
+    /// An expired login moves to another account only when the try called
+    /// no tool, said nothing and wasn't the app's own tidy; any other error
+    /// (a 401 from elsewhere, an API error) is never read as one.
+    #[test]
+    fn expired_login_retry_never_replays_work() {
+        let err = Some(
+            "Failed to authenticate: this login reached its time limit and cannot be renewed.",
+        );
+        assert!(login_retry_safe(err, false, false, false));
+        assert!(!login_retry_safe(err, true, false, false));
+        assert!(!login_retry_safe(err, false, true, false));
+        assert!(!login_retry_safe(err, false, false, true));
+        assert!(!login_retry_safe(None, false, false, false));
+        assert!(!login_retry_safe(
+            Some("API Error: 401"),
+            false,
+            false,
+            false
+        ));
+        // The wording quoted mid-sentence is not the engine saying it.
+        assert!(!login_retry_safe(
+            Some("API Error: Failed to authenticate: this login reached its time limit and cannot be renewed"),
+            false,
+            false,
+            false
+        ));
+        // Nor does it run again on the same account as a passing error would.
+        assert!(!engine_retry_due(
+            true,
+            false,
+            true,
+            false,
+            false,
+            err.unwrap()
+        ));
+    }
 
     /// A turn that ended on the engine's error having done nothing runs once
     /// more, and only once: the retry runs with `first_try` false.

@@ -649,6 +649,10 @@ export const ErrorLine = memo(function ErrorLine({
 }: ErrorLineProps) {
   const remedy = errorRemedy(message);
   const signIn = remedy === 'sign-in' && onSignIn;
+  // The engine's own sign-in is this Mac's login only. A line that names an
+  // added account (`failure.account`) opens the accounts, where that one
+  // signs in again; any other signed-out line keeps the one-click sign-in.
+  const chooseAccount = Boolean(message.failure?.account) && switcherMounted();
   const install = remedy === 'install' && onInstall;
   const resetsAt = message.failure?.kind === 'usage_limit' ? message.failure.resetsAt : undefined;
   // Offered only while the reset is still ahead (as of when the line was shown).
@@ -746,8 +750,16 @@ export const ErrorLine = memo(function ErrorLine({
                 </Button>
               )}
               {signIn && (
-                <Button tabIndex={0} variant="secondary" onClick={onSignIn}>
-                  {failureFixLabel('sign-in', ENGINE_LABEL[engine])}
+                <Button
+                  tabIndex={0}
+                  variant="secondary"
+                  onClick={() => {
+                    if (!chooseAccount || !requestSwitcher('open')) onSignIn?.();
+                  }}
+                >
+                  {chooseAccount
+                    ? 'Accounts & usage'
+                    : failureFixLabel('sign-in', ENGINE_LABEL[engine])}
                 </Button>
               )}
               {install && (

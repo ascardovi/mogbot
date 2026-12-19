@@ -361,6 +361,9 @@ export interface Failure {
   kind: 'usage_limit' | 'signed_out' | 'interrupted' | 'engine_missing' | 'other';
   /** When the usage limit resets (epoch ms), only when Claude Code said so. */
   resetsAt?: number;
+  /** On `signed_out`: the added account the failed try ran on, as the app
+   * names it. Absent for this Mac's own sign-in and from older builds. */
+  account?: string;
 }
 
 /** How a routine repeats; mirrors `schedule::Repeat`. Days are 0 = Sunday. Shared with the phone. */

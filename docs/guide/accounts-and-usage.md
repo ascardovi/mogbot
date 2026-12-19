@@ -41,6 +41,14 @@ To keep one agent's routines from using too much, give it a routines cap in toke
 You can add more than one Claude Code or Codex account. Agents use them in the order you set, and
 a turn moves on to the next account when one runs out.
 
+If Claude Code says an account's login has expired before the agent answered or did anything, the
+turn runs on your next Claude Code account instead, and the chat says which login expired and which
+account it switched to. It never moves on once the agent has started work, so nothing is done
+twice, and an agent set to one account stays on it. With no other account to use, the turn ends on
+a line naming the account. On the desk, click **Accounts & usage** on that line (or open it in
+Settings), choose the account, then **Sign in** or **⋯ → Sign in again**, and send the message
+again. Refreshing usage doesn't renew a login.
+
 - Add one from **Settings → Accounts & usage → Add an account**, or from the usage-limit line when
   an account runs out.
 - A Claude account's sign-in opens in a new Chrome window where no one is signed in: sign in there

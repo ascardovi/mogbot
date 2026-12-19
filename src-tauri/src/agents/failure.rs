@@ -38,16 +38,24 @@ pub struct Failure {
     /// form that can be put on this Mac's clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<i64>,
+    /// On `signed_out`: the added account the turn ran on when its engine
+    /// said so, by the name the app shows for it. Never this Mac's own
+    /// sign-in, and never guessed: set only by the try that failed
+    /// (`runner::accounts`), so the line's button can open that account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl Failure {
     pub const OTHER: Failure = Failure {
         kind: FailureKind::Other,
         resets_at: None,
+        account: None,
     };
     pub const INTERRUPTED: Failure = Failure {
         kind: FailureKind::Interrupted,
         resets_at: None,
+        account: None,
     };
 }
 
@@ -84,6 +92,7 @@ where
             Failure {
                 kind: FailureKind::UsageLimit,
                 resets_at: Some(at),
+                account: None,
             },
         ),
         _ => (text, failure),
@@ -136,6 +145,7 @@ where
             Failure {
                 kind: FailureKind::UsageLimit,
                 resets_at,
+                account: None,
             },
         );
     }
@@ -145,6 +155,7 @@ where
             Failure {
                 kind: FailureKind::SignedOut,
                 resets_at: None,
+                account: None,
             },
         );
     }
@@ -162,6 +173,7 @@ where
             Failure {
                 kind: FailureKind::EngineMissing,
                 resets_at: None,
+                account: None,
             },
         );
     }
@@ -514,6 +526,7 @@ fn is_usage_limit(lower: &str) -> bool {
 fn is_signed_out(lower: &str) -> bool {
     [
         "please run /login",
+        "this login reached its time limit and cannot be renewed",
         "401 unauthorized",
         "sign in again",
         "oauth token has expired",
