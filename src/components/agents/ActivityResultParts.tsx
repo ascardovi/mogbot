@@ -71,17 +71,16 @@ export function ResultShot({
 }: {
   agent: Pick<Agent, 'home'>;
   shot: GlanceShot;
-  /** "Before" / "After": the agent's caption, on the picture. */
+  /** "Before" / "After": the agent's caption, under the picture and clear of it. */
   tag?: string;
   /** Pictures not shown: "+2", on the picture. */
   more?: number;
   size?: 'row';
 }) {
   const [loaded, setLoaded] = useState(false);
-  return (
+  const picture = (
     <span className="activity-shot" data-loaded={loaded || undefined} data-size={size}>
       <AttachmentImage agent={agent} attachment={shot.file} onLoad={() => setLoaded(true)} />
-      {tag && <span className="activity-shot__tag">{tag}</span>}
       {more !== undefined && more > 0 && (
         <span className="activity-shot__more">
           <span aria-hidden>+{more}</span>
@@ -90,6 +89,13 @@ export function ResultShot({
           </span>
         </span>
       )}
+    </span>
+  );
+  if (!tag) return picture;
+  return (
+    <span className="activity-shot-cell">
+      {picture}
+      <span className="activity-shot__tag">{tag}</span>
     </span>
   );
 }
@@ -158,10 +164,6 @@ export function ResultStrip({ agent, strip }: { agent: Pick<Agent, 'home'>; stri
 export function PreviewLinks({ onOpen, onBrowser }: { onOpen: () => void; onBrowser: () => void }) {
   return (
     <p className="activity-preview">
-      <span className="activity-preview__label">
-        <GlobeIcon size={12} />
-        Live preview
-      </span>
       <TextButton tabIndex={0} className="activity-preview__link" onClick={onOpen}>
         Open preview
       </TextButton>

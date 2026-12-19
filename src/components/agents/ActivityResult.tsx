@@ -43,7 +43,7 @@ interface ActivityResultProps {
   agent: Agent;
   message: AgentMessage;
   card: ResultCard;
-  /** "1 of 5": its place among what waits. */
+  /** "1 of 5": its place among what waits; empty when it is the only one. */
   place: string;
   /** Opens its conversation at the result's own card. */
   onOpenChat?: () => void;
@@ -218,7 +218,7 @@ export function ActivityResult({
               aria-expanded={false}
               onClick={expand}
             >
-              Open
+              View details
               <kbd className="agent-approval__key" aria-hidden>
                 O
               </kbd>

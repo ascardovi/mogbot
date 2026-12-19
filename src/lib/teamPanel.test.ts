@@ -7,6 +7,7 @@ import {
   capped,
   needsItems,
   needsLayout,
+  needsNote,
   nowRows,
   teamArrivals,
   teamDone,
@@ -161,10 +162,22 @@ describe('Now and Done', () => {
 
 describe('the header and what opens the panel', () => {
   it('says only what is true', () => {
-    expect(teamLine(5, 3)).toBe('5 need you · 3 working');
-    expect(teamLine(1, 0)).toBe('1 needs you');
-    expect(teamLine(0, 1)).toBe('1 working');
-    expect(teamLine(0, 0)).toBe('All quiet');
+    // Who is working only: what needs you is counted once, beside its list.
+    expect(teamLine(3)).toBe('3 working');
+    expect(teamLine(0)).toBe('All quiet');
+  });
+
+  it('says what the Needs you number counts when it could be read another way', () => {
+    const item = (kind: 'card' | 'result', key: string) => ({ kind, key }) as never;
+    const five = ['a', 'b', 'c', 'd'].map((k) => item('card', k)).concat(item('result', 'e'));
+    // Five items from three agents: the bell's number, named.
+    expect(needsNote(five, 3)).toBe('3 agents');
+    expect(needsNote([item('card', 'a'), item('card', 'b')], 1)).toBe('1 agent');
+    // One each: the number already says it.
+    expect(needsNote([item('card', 'a'), item('card', 'b')], 2)).toBe('');
+    // Results hold nobody up, and the bell doesn't count them.
+    expect(needsNote([item('result', 'a')], 0)).toBe('to review');
+    expect(needsNote([], 0)).toBe('');
   });
 
   it('counts a turn starting or a new request, never one going away', () => {

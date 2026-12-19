@@ -37,6 +37,8 @@ interface NeedsProps {
   items: PanelItem[];
   /** The team's panel names whose each is; an agent's own doesn't. */
   team: boolean;
+  /** What the count counts, when it isn't plain (`needsNote`). */
+  note?: string;
   now: number;
   /** Answered here: gone from the list at once, before the Mac's line catches up. */
   onGone: (key: string) => void;
@@ -44,7 +46,7 @@ interface NeedsProps {
   onOpen?: (item: PanelItem) => void;
 }
 
-export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) {
+export function ActivityNeeds({ items, team, note, now, onGone, onOpen }: NeedsProps) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const { showToast } = useOptionalToast();
@@ -67,14 +69,15 @@ export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) 
   const age = (
     <span className="activity-card__age">
       <i className="activity-dot" data-tone="wait" aria-hidden />
-      <span className="sr-only">Waiting </span>
-      {formatAge(open.ts, now)}
+      Waiting {formatAge(open.ts, now)}
     </span>
   );
-  const place = <span className="activity-card__at">{`${position} of ${items.length}`}</span>;
+  // Its place among what waits: said only when there is more than one.
+  const at = items.length > 1 ? `${position} of ${items.length}` : '';
+  const place = at ? <span className="activity-card__at">{at}</span> : null;
   return (
     <section aria-label={`Needs you: ${items.length}`} className="activity-needs">
-      <SectionHead label="Needs you" count={items.length} />
+      <SectionHead label="Needs you" count={items.length} right={note || undefined} />
       <div
         className="agent-card activity-card"
         data-kind={open.kind}
@@ -124,7 +127,7 @@ export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) 
             agent={open.agent}
             message={open.message}
             card={open.card}
-            place={`${position} of ${items.length}`}
+            place={at}
             onOpenChat={onOpen ? () => onOpen(open) : undefined}
             onLooksGood={() => void looksGood(open)}
             onAsked={() => onGone(open.key)}
@@ -161,11 +164,11 @@ export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) 
             item.kind === 'result' ? <RowThumb agent={item.agent} card={item.card} /> : undefined
           }
           time={formatAge(item.ts, now)}
-          label={`${team ? `${item.agent.name}: ` : ''}${item.text}. Open it`}
+          label={`${team ? `${item.agent.name}: ` : ''}${item.text}. Waiting ${formatAge(item.ts, now)}. Open it`}
           onClick={() => setOpenKey(item.key)}
         />
       ))}
-      {more > 0 && <MoreRow label={`${more} more`} onClick={() => setAll(true)} />}
+      {more > 0 && <MoreRow label={`Show ${more} more`} onClick={() => setAll(true)} />}
     </section>
   );
 }

@@ -15,10 +15,14 @@
 import type { Agent, AgentMessage, ResultCard, TurnWork } from './agents';
 import { cardTitle, cut, type QueueJob } from './needsYouQueue';
 import { workSummary } from './agentWork';
-import { needsYouCount, workingCount } from '../../packages/companion-protocol/src/attention';
+import {
+  needsYouCount,
+  teamLine,
+  workingCount,
+} from '../../packages/companion-protocol/src/attention';
 
-/** One open card, then this many one-line rows, then "N more". */
-export const NEEDS_ROWS = 3;
+/** One open card, then this many rows, then "Show N more". */
+export const NEEDS_ROWS = 2;
 /** Done shows this many lines, then "Earlier today". */
 export const DONE_ROWS = 3;
 /** A result nobody answered stops waiting after a day: it is still in its chat. */
@@ -267,13 +271,20 @@ export function capped<T>(rows: readonly T[], cap: number, all: boolean) {
   return { shown, more: rows.length - shown.length };
 }
 
-/** The Team header's line: "5 need you · 3 working", "1 working", "All quiet". */
-export function teamLine(needs: number, working: number): string {
-  const parts = [
-    needs > 0 ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : '',
-    working > 0 ? `${working} working` : '',
-  ].filter(Boolean);
-  return parts.join(' · ') || 'All quiet';
+/**
+ * What the number beside "Needs you" counts, when it could be read another
+ * way. The bell and the sidebar count agents (`needsYouCount`); the panel
+ * lists every item, so five items from three agents says "3 agents", from
+ * that same count. Results nobody is held up by say "to review": the bell
+ * doesn't count those. Empty when the number already says it.
+ */
+export function needsNote(items: readonly PanelItem[], agentsWaiting: number): string {
+  if (items.length === 0) return '';
+  if (items.every((i) => i.kind === 'result')) return 'to review';
+  if (agentsWaiting > 0 && agentsWaiting !== items.length) {
+    return `${agentsWaiting} ${agentsWaiting === 1 ? 'agent' : 'agents'}`;
+  }
+  return '';
 }
 
 /**
@@ -308,4 +319,4 @@ export function teamArrivals(seen: ReadonlyMap<string, string>, live: ReadonlyMa
   return fresh;
 }
 
-export { needsYouCount, workingCount };
+export { needsYouCount, teamLine, workingCount };

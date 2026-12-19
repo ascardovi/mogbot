@@ -1127,11 +1127,8 @@ steps has no line.
   (`agents.showActivity`, offered while the open chat's turn runs) all open
   one panel in the chat's dock, right of the chat (not a modal; under 860px
   of dock it lies over the chat's right side). One turn at a time, named by
-  agent id and the turn's start. Header: the agent's key and name, "Working
-  · 3m 1s" or "Finished · 26s · 4 steps" followed by what that turn ran on
-  ("· Codex · work@acme.com · gpt-5", `ranOnLine` in the companion
-  protocol: the turn's own record, never the agent's settings, absent
-  when nothing was recorded; never on the team's page), the ⋯ with Open project, the
+  agent id and the turn's start. Header: the agent's key and name and "Working
+  · 3m 1s" or "Finished · 26s · 4 steps" (state and time only), the ⋯ with Open project, the
   chat's own Stop while that turn runs (not in a room), and close. Body: the
   same step list as before (`StepList`: labels, outcomes, its remarks at
   their moment, a teammate's steps nested under the ask, screenshots, a kept
@@ -1177,12 +1174,26 @@ steps has no line.
 - **Three questions, one panel** (`AgentActivity.tsx`, `ActivityNeeds.tsx`,
   `ActivityRows.tsx`, `usePanelData.ts`, the pure model `lib/teamPanel.ts`;
   desk only). The same panel answers what needs you, what is going on now
-  and what was done. A part with nothing in it is not drawn (with nothing
-  waiting the team's page says "Nothing needs you" in one line). One row
-  shape throughout: key, name, what, time. Keys are the ordinary keycap at
-  rest; an amber dot means waiting, a blue one working, a red icon failed.
-  - **Scope.** Beside the Chief's chat it is the team ("Team · 5 need you ·
-    3 working"); beside any other agent's it is that agent only. A room
+  and what was done. A part with nothing in it is not drawn: with work
+  live the team's page starts at Now, and only a page with nothing at all
+  says one sentence ("Nothing needs you, and nobody is working."). One row
+  shape throughout: the key, what (13px, the row's width) over whose it is
+  (12px), and the time; 44px, or one 36px line in an agent's own panel where
+  every row is its. Live and waiting work is primary, finished work
+  secondary, muted only for times and counts. Sections sit 24px apart; the
+  header starts on the list's edge and its close glyph ends on the times'
+  edge. Keys are the ordinary keycap at rest; an amber dot means waiting,
+  a blue one working, a red icon failed.
+  - **One time language.** Now: how long it has run. Needs you: how long it
+    has waited ("Waiting 11m" on the open card, the age on a row). Done:
+    the clock time it ended, the whole date on hover (`fullDate`).
+  - **What a turn ran on** (`RanOnRecord`): one muted line above a turn's
+    steps, "Ran on Codex · work@acme.com · gpt-5" (`ranOnLine` in the
+    companion protocol: the turn's own record, never the agent's settings,
+    absent when nothing was recorded). It is the record; the header's ⋯ and
+    the agent's name are the next turn's settings.
+  - **Scope.** Beside the Chief's chat it is the team ("Team · 3 working",
+    `attention.teamLine`, the sidebar's own line); beside any other agent's it is that agent only. A room
     keeps the single-turn panel above, with no Needs you (a room's requests
     are answered in the room).
   - **Needs you.** Pending cards exactly as the Needs you dialog lists them
@@ -1190,7 +1201,8 @@ steps has no line.
     its chat, an agent whose last turn failed, and results not yet looked
     at. What holds work up comes first (cards, questions, failures, then
     results), oldest first within each. One is open as the card, with "1 of
-    5"; three more are one-line rows and the rest sit behind "N more".
+    5" (not said when it is the only one); two more are rows and the rest
+    sit behind "Show N more" (`NEEDS_ROWS`), so Now stays in reach.
     Clicking a row opens it as the card. An open approval **is** the chat's
     own `ApprovalCard`, so its answer goes through `answerApproval` →
     `agents_answer_approval` and the answer gate, with the card's own guard
@@ -1212,9 +1224,10 @@ steps has no line.
     verified" (attributed, as `CHECKED_HEADING` is; what isn't verified
     carries an icon), each part a button that says its lines on hover and
     focus and opens the details. A result in a project also has one line,
-    "Live preview · Open preview · Open in browser" (see "Preview beside
-    the chat"), only where the preview pane exists.
-  - **Its details, in place.** Open, a click anywhere on the glance, or O
+    "Open preview · Open in browser" (see "Preview beside
+    the chat"), only where the preview pane exists. A before and after's
+    words sit under each picture, clear of the page.
+  - **Its details, in place.** View details, a click anywhere on the glance, or O
     unfolds the same card (height animated, `Fold`; nothing is repeated)
     into the chat card's own body (`ResultBody`: the whole summary, the
     compare and gallery whose pictures open the chat's viewer, files and
@@ -1226,8 +1239,8 @@ steps has no line.
     agent that made the result, in the result's conversation; the result
     then stops waiting, as it does when asked in the chat.
   - **Results as rows.** A waiting result's row, a team Done row and an
-    agent's Done turn that ended on a result carry its tiny picture
-    (`RowThumb`: the "after" of a pair, else the first) after the words; an
+    agent's Done turn that ended on a result carry its small picture
+    (`RowThumb`: the "after" of a pair, else the first) before the time; an
     agent's Done turn is then named by the result's title.
   - **Looks good** (`agents/reviewed.rs`, `agents_result_reviewed`). A
     result waits under Needs you while it is the newest version, shared in
@@ -1243,16 +1256,21 @@ steps has no line.
     waiting cards as the one quiet line (no "Review"), and hides the "N
     things need you" bar and the waiting row above the message box. Panel
     closed, or drilled into another agent: all three are back exactly as
-    before. The Needs you dialog, the bell and the Dock badge are unchanged;
-    the header's count is the panel's own list (it also counts results and
-    questions), so it can be higher than the bell's.
+    before. The Needs you dialog, the bell and the Dock badge are unchanged.
+  - **One count.** The number beside "Needs you" is the panel's own list
+    (it also counts results and each request). The bell and the sidebar
+    count agents (`needsYouCount`). So the header says which when they
+    differ (`needsNote`): "Needs you 5 … 3 agents" with the bell's own
+    count from the same call, or "to review" when all that waits is
+    results, which the bell doesn't count. The Team line no longer
+    repeats a count.
   - **Now.** Team: one row per agent mid-turn, the Chief included, with
     what it is doing and a running timer, read from the registry (no fetch,
     no per-agent polling). A row drills into that agent's page inside the
     panel, with a back arrow and a Stop for that agent. Agent: the live step
     list above, unchanged.
   - **Done.** Team: each agent's latest finished turn today, newest first,
-    a failed or stopped one marked with an icon; three rows, then "Earlier
+    a failed or stopped one marked with an icon, each with the time it ended; three rows, then "Earlier
     today". The Chief's own turns are the chat beside it and one whose
     result still waits is under Needs you, so neither is repeated. Agent:
     its earlier turns today as "Worked 41s · 3 steps" rows that unfold that
@@ -1380,11 +1398,13 @@ steps has no line.
 
 For people who live in a terminal and want to see what ran:
 
-- **Ran on**: beside the folded line and after the activity panel's
-  status (the phone's activity sheet says it too, under its status),
-  "Claude Code · sam@acme.com · Opus"
-  (the model in the Model menu's words, `modelWords`; the id as reported in
-  its tooltip). The engine and account are the ones the runner started
+- **Ran on**: beside the folded line under a reply, the model only ("Opus",
+  the Model menu's words, `modelWords`; nothing when no model was recorded,
+  never filled from the agent's settings), with the whole record on hover.
+  The whole line, "Ran on Claude Code · sam@acme.com · Opus", is in the
+  activity panel above that turn's steps (the phone's activity sheet says
+  it too, under its status). A receipt under every reply repeated the same
+  address down the chat. The engine and account are the ones the runner started
   the turn on (`work::on_ran_on`; the last try's, when a limit moved it).
   The model is only what the engine said: Claude Code's `system/init`
   event, Codex's `thread/start` result (`Step::Model`). Absent when it

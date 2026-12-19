@@ -193,7 +193,7 @@ describe('the glance', () => {
 
   it('never loads a picture from an address: only files in the agent’s own folder', async () => {
     await open([SHOTS]);
-    fireEvent.click(within(card()).getByRole('button', { name: /^Open/ }));
+    fireEvent.click(within(card()).getByRole('button', { name: /^View details/ }));
     const sources = [...card().querySelectorAll('img')].map((i) => i.getAttribute('src') ?? '');
     expect(sources.length).toBeGreaterThan(1);
     for (const src of sources) {
@@ -207,7 +207,7 @@ describe('opening the details', () => {
   it('Open shows the whole result in the card, and Back returns to the glance', async () => {
     await open([SHOTS]);
     expect(details()).toBe(false);
-    fireEvent.click(within(card()).getByRole('button', { name: /^Open/ }));
+    fireEvent.click(within(card()).getByRole('button', { name: /^View details/ }));
     expect(details()).toBe(true);
     const body = within(card().querySelector<HTMLElement>('.activity-result__details')!);
     expect(body.getByText('Second paragraph.')).toBeTruthy();
@@ -240,7 +240,7 @@ describe('opening the details', () => {
 
   it('“Open in chat” goes to the result in its conversation', async () => {
     await open([SHOTS]);
-    fireEvent.click(within(card()).getByRole('button', { name: /^Open/ }));
+    fireEvent.click(within(card()).getByRole('button', { name: /^View details/ }));
     fireEvent.click(within(card()).getByRole('button', { name: 'Open in chat' }));
     expect(opened).toHaveBeenCalledWith('qa', 'report', 'c2');
   });
@@ -259,7 +259,7 @@ describe('the same commands as the chat’s card', () => {
 
   it('Ask for changes sends to the agent that made it, revising this result', async () => {
     await open([SHOTS]);
-    fireEvent.click(within(card()).getByRole('button', { name: /^Open/ }));
+    fireEvent.click(within(card()).getByRole('button', { name: /^View details/ }));
     fireEvent.click(within(card()).getByRole('button', { name: 'Ask for changes' }));
     const field = within(card()).getByPlaceholderText('What should v2 change?');
     fireEvent.change(field, { target: { value: 'Bigger buttons' } });

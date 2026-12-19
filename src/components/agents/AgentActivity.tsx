@@ -3,9 +3,9 @@
  * done. One panel, three plain parts; a part with nothing in it isn't drawn.
  *
  *   [team] Team                                  [panel]
- *          5 need you · 3 working
+ *          3 working
  *   ----------------------------------------------------
- *   Needs you 5   one open card, three lines, "1 more"
+ *   Needs you 5   one open card, two rows, "Show 2 more"
  *   Now 3         one line per agent mid-turn
  *   Done          each agent's latest finished turn today
  *
@@ -37,7 +37,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowLeftIcon, CheckIcon, CollaboratorsIcon, SidebarIcon } from '@/components/icons';
+import { ArrowLeftIcon, CollaboratorsIcon, SidebarIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
 import {
@@ -49,10 +49,12 @@ import {
 } from '../../lib/agents';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
-import { formatDuration, ranOnLine } from '../../../packages/companion-protocol/src/work';
+import { formatDuration } from '../../../packages/companion-protocol/src/work';
 import { workSummary } from '../../lib/agentWork';
 import {
   agentDone,
+  needsNote,
+  needsYouCount,
   nowRows,
   teamArrivals,
   teamDone,
@@ -69,9 +71,10 @@ import { TextButton } from '../primitives/TextButton';
 import { usePresence } from './useAgentMotion';
 import { useLocalStorageFlag } from '../../hooks/useLocalStorageFlag';
 import { ActivityNeeds } from './ActivityNeeds';
-import { AgentDone, SectionHead, TeamDone, TeamNow } from './ActivityRows';
+import { AgentDone, RanOnRecord, SectionHead, TeamDone, TeamNow } from './ActivityRows';
 import { approvalKey } from './approvalKeys';
 import { usePanelData } from './usePanelData';
+import { useTeamSetup } from '../../lib/teamSetup';
 
 /** A finished turn, as the line it is kept under knows it. */
 export interface KeptTurn {
@@ -391,6 +394,9 @@ export function ActivityPanel({
 
   const everyone = useAgentsSelector((s) => s.agents);
   const working = useMemo(() => (team ? nowRows(everyone) : NO_ROWS), [team, everyone]);
+  // How many agents wait on the user: the bell's and the sidebar's own count.
+  const teamSetup = useTeamSetup();
+  const note = needsNote(needs, team ? needsYouCount(everyone, teamSetup) : 0);
   const done = useMemo(
     () =>
       team ? teamDone(data.agents, data.lines, data.now, new Set(needs.map((i) => i.key))) : [],
@@ -408,7 +414,7 @@ export function ActivityPanel({
   const shown = kept?.work ?? (live ? undefined : last);
   // The phone's five: Working, Waiting for you, Finished, Stopped, Didn't finish.
   const status = team
-    ? teamLine(needs.length, working.length)
+    ? teamLine(working.length)
     : waiting
       ? 'Waiting for you'
       : live
@@ -422,7 +428,6 @@ export function ActivityPanel({
   // What the turn on show ran on, only as recorded for that turn: never the
   // agent's settings, which may have changed since.
   const turn = team ? undefined : (live ?? shown);
-  const ranOn = ranOnLine(turn);
   const ask = needsOk && (chat ? own : true) ? needsOk : undefined;
   const stop =
     live && agent
@@ -549,15 +554,7 @@ export function ActivityPanel({
         <div className="agent-activity__title">
           <h3>{name}</h3>
           {/* The clock ticks every second: read when asked, never announced. */}
-          <p aria-live="off">
-            {status}
-            {ranOn && (
-              <span className="agent-activity__ran-on" title={`Ran on ${ranOnLine(turn, true)}`}>
-                {' · '}
-                {ranOn}
-              </span>
-            )}
-          </p>
+          <p aria-live="off">{status}</p>
         </div>
         {live && agent && <WorkMenu agent={agent} />}
         {stop && (
@@ -586,15 +583,14 @@ export function ActivityPanel({
         aria-label={team ? 'The team now' : live ? `${name}’s steps so far` : `What ${name} did`}
       >
         <div className="agent-activity__body">
-          {team && needs.length === 0 && (
-            <p className="activity-quiet">
-              <CheckIcon size={14} />
-              <span>Nothing needs you</span>
-            </p>
+          {/* Only a panel with nothing else in it says so. */}
+          {team && needs.length === 0 && working.length === 0 && done.length === 0 && (
+            <p className="activity-quiet">Nothing needs you, and nobody is working.</p>
           )}
           <ActivityNeeds
             items={needs}
             team={team}
+            note={note}
             now={data.now}
             onGone={(key) => setGone((was) => new Set([...was, key]))}
             onOpen={canOpen ? openItem : undefined}
@@ -611,7 +607,6 @@ export function ActivityPanel({
               />
               <TeamDone
                 rows={done}
-                now={data.now}
                 onOpen={
                   onOpenMessage
                     ? (row) => onOpenMessage(row.agent.id, row.message.id, row.message.conversation)
@@ -621,6 +616,7 @@ export function ActivityPanel({
             </>
           ) : turnPage ? (
             <div className="activity-timeline agent-work">
+              <RanOnRecord work={turn} />
               {timeline ??
                 (kept ? (
                   <FinishedSteps {...kept} />
@@ -643,6 +639,7 @@ export function ActivityPanel({
                     }
                   />
                   <div className="activity-timeline agent-work">
+                    <RanOnRecord work={live ?? justEnded} />
                     {timeline ?? <StepList work={justEnded!} agent={agent} />}
                   </div>
                   <div ref={nowEndRef} />

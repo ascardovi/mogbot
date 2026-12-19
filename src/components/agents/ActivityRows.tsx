@@ -1,13 +1,19 @@
 /**
  * The panel's plain parts (`AgentActivity.tsx`): a section header, the one
- * row shape (key · name · what · time), the fold under a capped list, and
+ * row shape (key · what, over who · time), the fold under a capped list, and
  * the Now and Done lists for the team and for one agent.
  *
  *   Now  3
- *   [key] Native App    Building the iOS app        ● 3m 12s
+ *   [key] Building the iOS app                    ● 3m 12s
+ *         Native App
  *   Done
- *   [key] Client Sites  Footer year updated to 2026      52m
+ *   [key] Footer year updated to 2026              2:08 PM
+ *         Client Sites
  *         Earlier today ›
+ *
+ * The work is the first line and has the row's width; whose it is sits
+ * under it. One time language: how long under Now, how long it has waited
+ * under Needs you, when it ended under Done (the whole date on hover).
  *
  * Keys are the app's own keycap at rest: a blue dot beside a timer says
  * working, an amber one beside an age says waiting, a warning icon says a
@@ -18,11 +24,10 @@
 
 import { useState, type ReactNode } from 'react';
 import { ChevronRightIcon, WarningIcon } from '@/components/icons';
-import type { Agent } from '../../lib/agents';
+import type { Agent, TurnWork } from '../../lib/agents';
 import { plainActivity, formatClock } from '../../lib/agents';
-import { formatAge } from '../../lib/formatAgo';
 import { DONE_ROWS, capped, type DoneRow, type NowRow, type TurnRow } from '../../lib/teamPanel';
-import { formatDuration } from '../../../packages/companion-protocol/src/work';
+import { formatDuration, ranOnLine } from '../../../packages/companion-protocol/src/work';
 import { useNow } from '../../hooks/useNow';
 import { AgentKey } from './AgentKey';
 import { FinishedSteps } from './AgentWork';
@@ -59,6 +64,8 @@ interface RowProps {
   /** A result's tiny picture (`RowThumb`), after the words. */
   thumb?: ReactNode;
   time: ReactNode;
+  /** What the time says in full (a date), on hover. */
+  timeTitle?: string;
   tone: 'wait' | 'now' | 'done';
   /** It failed or was stopped. */
   bad?: boolean;
@@ -66,12 +73,11 @@ interface RowProps {
   onClick?: () => void;
 }
 
-/** One line: key · name · what · time. A button when it leads somewhere. */
-export function Row({ agent, text, thumb, time, tone, bad, label, onClick }: RowProps) {
+/** One row: key · what, over who · time. A button when it leads somewhere. */
+export function Row({ agent, text, thumb, time, timeTitle, tone, bad, label, onClick }: RowProps) {
   const body = (
     <>
       {agent && <RowKey agent={agent} />}
-      {agent && <span className="activity-row__name">{agent.name}</span>}
       <span className="activity-row__text">
         {bad && (
           <span className="activity-warn" aria-hidden>
@@ -79,9 +85,10 @@ export function Row({ agent, text, thumb, time, tone, bad, label, onClick }: Row
           </span>
         )}
         <span className="activity-row__words">{text}</span>
-        {thumb}
       </span>
-      <span className="activity-row__time">
+      {agent && <span className="activity-row__name">{agent.name}</span>}
+      {thumb}
+      <span className="activity-row__time" title={timeTitle}>
         {tone === 'now' && <i className="activity-dot" data-tone="now" aria-hidden />}
         {time}
       </span>
@@ -102,7 +109,30 @@ export function Row({ agent, text, thumb, time, tone, bad, label, onClick }: Row
   );
 }
 
-/** "1 more ›", "Earlier today ›": what a capped list holds back. */
+/** When something ended, in full: what a clock time says on hover. */
+export const fullDate = (ts: number) =>
+  new Date(ts).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' });
+
+/**
+ * "Ran on Claude Code · work@acme.com · Opus": the record of one turn, in the
+ * panel's body. Only what was recorded for that turn; nothing when nothing
+ * was. The header's menu is the next turn's settings, not this.
+ */
+export function RanOnRecord({
+  work,
+}: {
+  work: Pick<TurnWork, 'engine' | 'account' | 'model'> | null | undefined;
+}) {
+  const line = ranOnLine(work);
+  if (!line) return null;
+  return (
+    <p className="activity-ran-on" title={`Ran on ${ranOnLine(work, true)}`}>
+      Ran on {line}
+    </p>
+  );
+}
+
+/** "Show 2 more ›", "Earlier today ›": what a capped list holds back. */
 export function MoreRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" tabIndex={0} className="activity-more" onClick={onClick}>
@@ -140,15 +170,7 @@ export function TeamNow({ rows, onDrill }: { rows: NowRow[]; onDrill?: (row: Now
 }
 
 /** The team's Done: each agent's latest finished turn today, newest first. */
-export function TeamDone({
-  rows,
-  now,
-  onOpen,
-}: {
-  rows: DoneRow[];
-  now: number;
-  onOpen?: (row: DoneRow) => void;
-}) {
+export function TeamDone({ rows, onOpen }: { rows: DoneRow[]; onOpen?: (row: DoneRow) => void }) {
   const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const { shown, more } = capped(rows, DONE_ROWS, all);
@@ -163,7 +185,8 @@ export function TeamDone({
           bad={row.bad}
           text={row.text}
           thumb={<RowThumb agent={row.agent} card={row.message.result} />}
-          time={formatAge(row.ts, now)}
+          time={formatClock(row.ts)}
+          timeTitle={fullDate(row.ts)}
           label={`${row.agent.name}: ${row.bad ? 'didn’t finish. ' : ''}${row.text}. Open its chat`}
           onClick={onOpen ? () => onOpen(row) : undefined}
         />
@@ -216,10 +239,13 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
                 <span className="activity-turn__words">{result?.title ?? row.label}</span>
                 <RowThumb agent={agent} card={result} />
               </span>
-              <span className="activity-row__time">{formatClock(row.work.endedAt!)}</span>
+              <span className="activity-row__time" title={fullDate(row.work.endedAt!)}>
+                {formatClock(row.work.endedAt!)}
+              </span>
             </button>
             {isOpen && (
               <div className="activity-timeline agent-work">
+                <RanOnRecord work={row.work} />
                 <FinishedSteps
                   work={row.work}
                   agent={agent}

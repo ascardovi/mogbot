@@ -105,42 +105,58 @@
   border-radius: 0;
 }
 
-/* "Before", "After" and "+2": small words on the picture. */
-.activity-shot__tag,
+/* A before and after: each picture over its own word, clear of the page. */
+.activity-shot-cell {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.activity-shot-cell > .activity-shot {
+  flex: 0 0 auto;
+}
+
+.activity-shot__tag {
+  overflow: hidden;
+  line-height: var(--spacing-lg);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "+2": small, on the picture's corner. */
 .activity-shot__more {
   position: absolute;
   top: var(--spacing-xs);
-  max-width: calc(100% - var(--spacing-sm));
+  right: var(--spacing-xs);
   padding: 0 var(--spacing-tight);
-  overflow: hidden;
   font-size: var(--font-size-body-sm);
   font-weight: var(--font-weight-label);
+  font-variant-numeric: tabular-nums;
   line-height: var(--spacing-lg);
   color: var(--text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
   background: var(--agents-card-surface);
   border-radius: var(--radius-sm);
 }
 
-.activity-shot__tag {
-  left: var(--spacing-xs);
-}
-
-.activity-shot__more {
-  right: var(--spacing-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.activity-shot:has(.activity-shot__more) .activity-shot__tag {
-  max-width: calc(100% - var(--spacing-2xl) - var(--spacing-sm));
-}
-
-/* On a row: the same picture, the row's height less its air. */
+/* On a row: the same picture, small. Beside two lines it has both lines' height. */
 .activity-shot[data-size='row'] {
   flex: 0 0 auto;
   height: var(--spacing-lg);
   border-radius: var(--radius-sm);
+}
+
+.activity-row > .activity-shot[data-size='row'] {
+  grid-row: 1 / -1;
+  grid-column: 3;
+  align-self: center;
+  height: var(--activity-thumb);
+}
+
+.activity-row[data-wide] > .activity-shot[data-size='row'] {
+  grid-column: 2;
 }
 
 .activity-shot[data-size='row'] .agent-attachments__missing > :not(svg) {
@@ -247,7 +263,7 @@
 
 /* An agent's own panel puts the age in the card's corner: the bar ends short of it. */
 .activity-card:not([data-who]) .activity-result__bar {
-  padding-right: calc(var(--spacing-2xl) * 2);
+  padding-right: var(--activity-age);
 }
 
 .activity-result__details {
@@ -308,14 +324,6 @@
   gap: var(--spacing-md);
   margin-top: var(--spacing-sm);
   line-height: var(--spacing-xl);
-}
-
-.activity-preview__label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-right: auto;
-  color: var(--text-muted);
 }
 
 .text-button.button.activity-preview__link {

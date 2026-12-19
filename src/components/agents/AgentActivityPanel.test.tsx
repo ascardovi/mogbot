@@ -186,8 +186,10 @@ describe('the team, on the Chief’s chat', () => {
     await open(BUSY, CHIEF);
     const panel = screen.getByRole('complementary', { name: 'Team' });
     expect(panel.getAttribute('data-scope')).toBe('team');
-    expect(within(panel).getByText('2 need you · 1 working')).toBeTruthy();
-    expect(headers()).toEqual(['Needs you2', 'Now1', 'Done']);
+    // The header says who is working; what needs you is counted once, by its list.
+    expect(within(panel).getByText('1 working')).toBeTruthy();
+    // Two things wait, from one agent the bell counts (the other is a result to look at).
+    expect(headers()).toEqual(['Needs you21 agent', 'Now1', 'Done']);
     // One open card, with the chat card's own answers; the rest are lines.
     const openCard = panel.querySelector('[data-open-card]')!;
     expect(openCard.textContent).toContain('Push branch site/footer-links');
@@ -201,11 +203,12 @@ describe('the team, on the Chief’s chat', () => {
   it('draws no section that has nothing in it', async () => {
     await open({ agents: [CHIEF, NATIVE], lines: {} }, CHIEF);
     expect(headers()).toEqual(['Now1']);
-    expect(screen.getByText('Nothing needs you')).toBeTruthy();
+    // Work is live: the panel starts with it, and says nothing about nothing.
+    expect(document.querySelector('.activity-quiet')).toBeNull();
     expect(document.querySelector('[data-open-card]')).toBeNull();
   });
 
-  it('keeps to one card, three lines and “N more”', async () => {
+  it('keeps to one card, two rows and “Show N more”', async () => {
     const asking = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) =>
       agent(id, `Agent ${id}`, { pendingApprovals: 1, status: { state: 'waiting' } })
     );
@@ -214,8 +217,8 @@ describe('the team, on the Chief’s chat', () => {
     );
     await open({ agents: [CHIEF, ...asking], lines }, CHIEF);
     expect(document.querySelectorAll('[data-open-card]')).toHaveLength(1);
-    expect(document.querySelectorAll('.activity-row[data-tone="wait"]')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('button', { name: /2 more/ }));
+    expect(document.querySelectorAll('.activity-row[data-tone="wait"]')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
     expect(document.querySelectorAll('.activity-row[data-tone="wait"]')).toHaveLength(5);
   });
 
@@ -229,7 +232,7 @@ describe('the team, on the Chief’s chat', () => {
     });
     const sent = calls.find((c) => c.cmd === 'agents_answer_approval');
     expect(sent?.args).toMatchObject({ agentId: 'sites', requestId: 'r-push', allow: true });
-    await waitFor(() => expect(headers()[0]).toBe('Needs you1'));
+    await waitFor(() => expect(headers()[0]).toBe('Needs you1to review'));
     // The next one is the open card now: a result, with no Allow or Deny.
     const next = document.querySelector('[data-open-card]')!;
     expect(next.getAttribute('data-kind')).toBe('result');
@@ -244,7 +247,9 @@ describe('the team, on the Chief’s chat', () => {
     });
     const sent = calls.find((c) => c.cmd === 'agents_result_reviewed');
     expect(sent?.args).toMatchObject({ agentId: 'qa', resultId: 'res-checkout', version: 1 });
-    await waitFor(() => expect(screen.getByText('Nothing needs you')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText('Nothing needs you, and nobody is working.')).toBeTruthy()
+    );
   });
 
   it('a Now row opens that agent’s steps, and Back returns to the team', async () => {
@@ -293,9 +298,11 @@ describe('one agent, on its own chat', () => {
       startedAt: 0,
       home: true,
     });
-    const ranOn = document.querySelector('.agent-activity__ran-on')!;
-    expect(ranOn.textContent).toBe(' · Codex · custom-v2');
+    // In the body, above its steps: the header keeps to the state and the time.
+    const ranOn = document.querySelector('.activity-ran-on')!;
+    expect(ranOn.textContent).toBe('Ran on Codex · custom-v2');
     expect(ranOn.getAttribute('title')).toBe('Ran on Codex · custom-v2');
+    expect(document.querySelector('.agent-activity__title p')!.textContent).toMatch(/^Working · /);
   });
 
   it('says nothing about the engine when the turn recorded none', async () => {
@@ -305,7 +312,7 @@ describe('one agent, on its own chat', () => {
       home: true,
     });
     expect(screen.getByRole('complementary', { name: 'What Native App is doing' })).toBeTruthy();
-    expect(document.querySelector('.agent-activity__ran-on')).toBeNull();
+    expect(document.querySelector('.activity-ran-on')).toBeNull();
   });
 });
 

@@ -262,7 +262,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-shots',
     title: 'Agents — a result with screenshots, at a glance',
     looksRightWhen:
-      'The team panel, “Needs you 1”, one card. Native App’s key and name, an amber dot and “2m”. The title “Sremski GTA · Mobile controls”. ONE summary sentence cut to two lines with an ellipsis (no markdown stars, no second paragraph). Under it one 16:10 picture the card’s full width, rounded, with a hairline edge and a small “+2” in its top-right corner. Then one quiet line: “Says it checked 2” and, with a small question-mark icon, “1 not verified”. The foot: “1 of 1” at the left, Open and a neutral “Looks good” at the right. Nothing glows; no second border inside the card.',
+      'The team panel, “Needs you 1”, one card. Native App’s key and name, an amber dot and “Waiting 2m”. The title “Sremski GTA · Mobile controls”. ONE summary sentence cut to two lines with an ellipsis (no markdown stars, no second paragraph). Under it one 16:10 picture the card’s full width, rounded, with a hairline edge and a small “+2” in its top-right corner. Then one quiet line: “Says it checked 2” and, with a small question-mark icon, “1 not verified”. The foot: “View details” and a neutral “Looks good” at the right, and no “1 of 1”. Nothing glows; no second border inside the card.',
     requires: LOADED,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -272,7 +272,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-compare',
     title: 'Agents — a before and after, at a glance',
     looksRightWhen:
-      'Client Sites’ result: title “Pricing cards on mobile”, a summary of at most two lines, then TWO 16:10 pictures side by side with equal widths and one gap, labelled “Before” and “After” in their top-left corners. The link is not drawn here (it is in the details). Trust line: “Says it checked 2” and “1 not verified” with its icon.',
+      'Client Sites’ result: title “Pricing cards on mobile”, a summary of at most two lines, then TWO 16:10 pictures side by side with equal widths and one gap, each over its own word, “Before” and “After”, under the picture and clear of the page. The link is not drawn here (it is in the details). Trust line: “Says it checked 2” and “1 not verified” with its icon.',
     requires: `${CARD} .activity-strip[data-kind="pair"] .activity-shot[data-loaded]`,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -302,7 +302,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-text',
     title: 'Agents — a result that is only words: the card stays short',
     looksRightWhen:
-      'Research’s “Pricing pages compared”: the title, two lines of summary ending in an ellipsis, and the foot (“1 of 1”, Open, Looks good). No strip, no placeholder picture, no trust line: the result carries none of them.',
+      'Research’s “Pricing pages compared”: the title, two lines of summary ending in an ellipsis, and the foot (View details, Looks good). No strip, no placeholder picture, no trust line: the result carries none of them.',
     requires: CARD,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -310,9 +310,9 @@ export const agentsPanelResultScenarios: Scenario[] = [
   },
   {
     id: 'agents-panel-result-details',
-    title: 'Agents — Open shows the whole result in the same card',
+    title: 'Agents — View details shows the whole result in the same card',
     looksRightWhen:
-      'Open was clicked on the screenshots result. The same card, taller: “← Back” at the left and “Open in chat” at the right on one quiet line, then the title, then the WHOLE summary (both paragraphs, “Haptics” bold), the three pictures as a small gallery with their captions, and “It says it checked” over “Not verified” in one hairline block (stacked, not side by side). The foot: “1 of 1”, “Ask for changes” and “Looks good”. The glance’s thumbnail, clamped summary and trust line are gone (not repeated).',
+      '“View details” was clicked on the screenshots result. The same card, taller: “← Back” at the left and “Open in chat” at the right on one quiet line, then the title, then the WHOLE summary (both paragraphs, “Haptics” bold), the three pictures as a small gallery with their captions, and “It says it checked” over “Not verified” in one hairline block (stacked, not side by side). The foot: “Ask for changes” and “Looks good”. The glance’s thumbnail, clamped summary and trust line are gone (not repeated).',
     requires: `${CARD} .activity-result[data-details] .agent-result__gallery img`,
     openSelector: AGENTS_TAB,
     steps: [openChief, { click: OPEN }, { wait: 500 }],
@@ -332,7 +332,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-ask',
     title: 'Agents — Ask for changes, in the card',
     looksRightWhen:
-      'Details open and “Ask for changes” clicked: under the checks, the chat card’s own field (“Changes to October invoice summary · v1”, a text area with “What should v2 change?”, Cancel and a disabled Send). The foot keeps “1 of 1” and “Looks good”; “Ask for changes” is gone while the field is open. The five files are rows above it, each with Open.',
+      'Details open and “Ask for changes” clicked: under the checks, the chat card’s own field (“Changes to October invoice summary · v1”, a text area with “What should v2 change?”, Cancel and a disabled Send). The foot keeps “Looks good”; “Ask for changes” is gone while the field is open. The five files are rows above it, each with Open.',
     requires: `${CARD} .agent-result-ask`,
     openSelector: AGENTS_TAB,
     steps: [
@@ -347,7 +347,7 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-site',
     title: 'Agents — a result with a site: Open preview and Open in browser',
     looksRightWhen:
-      'Client Sites’ “Redesign: pricing first”: the before and after pair, then ONE quiet line: a small globe and “Live preview” at the left, “Open preview” and “Open in browser” as two text actions at the right, side by side. Then the trust line, then the foot. No extra box around the preview line.',
+      'Client Sites’ “Redesign: pricing first”: the before and after pair, then ONE quiet line: “Open preview” and “Open in browser” as two text actions side by side on the card’s left edge, with no legend beside them. Then the trust line, then the foot. No extra box around the preview line.',
     requires: `${CARD} .activity-preview`,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -367,10 +367,10 @@ export const agentsPanelResultScenarios: Scenario[] = [
     id: 'agents-panel-result-rows',
     title: 'Agents — results as rows: a tiny picture where there is one',
     looksRightWhen:
-      '“Needs you 5”. The open card is Research’s words-only result (the oldest). Under it three one-line rows, each key · name · “<title>, ready to review” · age: Finance (no picture), QA (no picture), Client Sites with a TINY 16:10 picture after its words, before its age. “1 more ›”. Under Done, Social Posts’ “Homepage hero, tightened” has a tiny picture too. Rows with and without a picture are the same height and their ages line up on the right.',
+      '“Needs you 5”. The open card is Research’s words-only result (the oldest). “Show 2 more” was clicked, so under it are four rows, each key · “<title>, ready to review” over the agent’s name · how long it has waited: Finance (no picture), QA (no picture), Client Sites with a SMALL 16:10 picture, two lines tall, before its age, and Native App with one too. Under Done, Social Posts’ “Homepage hero, tightened” has a small picture too, and the time it ended. Rows with and without a picture are the same height and their times line up on the right.',
     requires: `${PANEL} .activity-row .activity-shot[data-loaded]`,
     openSelector: AGENTS_TAB,
-    steps: [openChief],
+    steps: [openChief, { click: `${PANEL} .activity-needs .activity-more` }],
     commands: team(ALL),
   },
 ];

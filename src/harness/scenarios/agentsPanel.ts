@@ -516,7 +516,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-chief-busy',
     title: 'Agents — the Chief’s chat: the team panel, five waiting and three working',
     looksRightWhen:
-      'The Chief’s chat was opened and nothing else clicked. A panel is open on the right: a small team tile, “Team”, “5 need you · 3 working”, and a panel button that closes it. Three plain headers, each with one row shape (key · name · what · right-aligned time): “Needs you 5” with ONE card open (Client Sites’ key and name, an amber dot and “11m”, “3 steps to go live”, its three steps, what the OK covers, “1 of 5” at the foot’s left, Deny and “Allow all 3” at its right), then three one-line rows (Lead Gen, Hiring, Research) and “1 more ›”; “Now 3” (Native App, Finance, Social Posts, each with a blue dot and a ticking timer); “Done” (three muted lines with ages) and “Earlier today ›”. Every key is the app’s ordinary keycap, none lit. The chat shows no card and no “things need you” bar above the composer. Focus is in the message box.',
+      'The Chief’s chat was opened and nothing else clicked. A panel is open on the right: a small team tile on the list’s left edge, “Team”, “3 working”, and a panel button that closes it, its glyph ending on the times’ edge. Three plain headers, each with one row shape (key · what in 13px, over whose it is in 12px · right-aligned time): “Needs you 5” with “3 agents” at its right (the bell’s and the sidebar’s number) and ONE card open (Client Sites’ key and name, an amber dot and “Waiting 11m”, “3 steps to go live”, its three steps, what the OK covers, “1 of 5” at the foot’s left, Deny and “Allow all 3” at its right), then two rows (Lead Gen, Hiring; no request is cut short) and “Show 2 more ›” on the rows’ text edge; “Now 3” (Native App, Finance, Social Posts, each with a blue dot and a ticking timer); “Done” (finished titles in the secondary colour, each with the time it ended) and “Earlier today ›”. Every key is the app’s ordinary keycap, none lit. The chat shows no card and no “things need you” bar above the composer. Focus is in the message box.',
     requires: `${PANEL}[data-scope="team"] .activity-card`,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -526,8 +526,8 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-chief-calm',
     title: 'Agents — the Chief’s chat: nothing needs you',
     looksRightWhen:
-      'The team panel says “Team · 1 working”. First a quiet line with a tick, “Nothing needs you” (no Needs you header, no empty box). Then “Now 1” (Native App, “Uploading build 43”, a blue dot and its timer) and “Done” (Client Sites, QA, Lead Gen, muted, with ages) and “Earlier today ›”.',
-    requires: `${PANEL}[data-scope="team"] .activity-quiet`,
+      'The team panel says “Team · 1 working”. It starts with “Now 1” (Native App, “Uploading build 43”, a blue dot and its timer): no “Nothing needs you” line, no Needs you header, no empty box. Then “Done” (Client Sites, QA, Lead Gen, each with the time it ended) and “Earlier today ›”.',
+    requires: `${PANEL}[data-scope="team"] .activity-row[data-tone="done"]`,
     openSelector: AGENTS_TAB,
     steps: [openChief],
     commands: team(CALM),
@@ -536,7 +536,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-many-waiting',
     title: 'Agents — the Chief’s chat: seven things waiting',
     looksRightWhen:
-      '“Team · 7 need you · 1 working”. “Needs you 7”: one open card (“1 of 7”), three rows, and “3 more ›”; the list never grows past that by itself. Finance’s payment row is one line like the others. “Now 1”, then Done.',
+      '“Team · 1 working”. “Needs you 7”: one open card (“1 of 7”), two rows, and “Show 4 more ›”; the list never grows past that by itself, so Now stays in reach. Finance’s payment row is shaped like the others. “Now 1”, then Done.',
     requires: `${PANEL}[data-scope="team"] .activity-more`,
     openSelector: AGENTS_TAB,
     steps: [openChief],
@@ -546,7 +546,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-chief-drill',
     title: 'Agents — a Now row opens that agent’s steps in the panel, with a way back',
     looksRightWhen:
-      'Native App’s row under Now was clicked. The panel now says Native App, “Working · 3m … · Codex · gpt-5-codex” with a back arrow at the far left of its header and Stop at the right. “Now” with “6 steps” at its right, its steps with their times and the running one (blue dot, bold) last; “Done” with its two earlier turns today, each “› Worked … · N steps” with the time it ended. The Chief’s chat beside it has its “things need you” bar back, since the panel is no longer listing them.',
+      'Native App’s row under Now was clicked. The panel now says Native App, “Working · 3m …” with a back arrow in the header’s left inset (the key and the name sit where the team’s did) and Stop at the right. “Now” with “6 steps” at its right, one muted line “Ran on Codex · gpt-5-codex” (what this turn ran on), its steps with their times and the running one (blue dot, bold) last; “Done” with its two earlier turns today, each “› Worked … · N steps” with the time it ended. The Chief’s chat beside it has its “things need you” bar back, since the panel is no longer listing them.',
     requires: `${PANEL}[data-scope="agent"] .agent-activity__back`,
     openSelector: AGENTS_TAB,
     steps: [openChief, { click: `${PANEL} .activity-row[data-tone="now"]` }],
@@ -556,7 +556,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-agent',
     title: 'Agents — an agent’s own chat: its requests, its steps, its earlier turns',
     looksRightWhen:
-      'Client Sites’ chat. The panel says Client Sites, “Waiting for you · Claude Code · work@acme.com · Opus” (what this turn ran on, cut with an ellipsis if the panel is narrow), Stop. “Needs you 2”: the push open as a card (its title, an amber dot and “1m” on the same line, why, “1 of 2”, Deny / Allow) and one line under it, “Pricing page mobile fix, ready to review”, with no key or name (they are all its own). “Now” with “9 steps”: its steps, QA’s steps nested under the one that asked it (QA’s key, name, “Working · …”), and a last row with an amber dot. “Done”: two rows, “› Worked 41s · 3 steps · edited 1 file” and “› Worked 6 min · 14 steps · edited 2 files”, each with its time. In the chat, where the push card would be, one quiet centred line; no bar above the composer.',
+      'Client Sites’ chat. The panel says Client Sites, “Waiting for you”, Stop. “Needs you 2”: the push open as a card (its title, an amber dot and “Waiting 1m” on the same line, why, “1 of 2”, Deny / Allow) and one line under it, “Pricing page mobile fix, ready to review”, with no key or name (they are all its own). “Now” with “9 steps”: one muted line “Ran on Claude Code · work@acme.com · Opus” (what this turn ran on), its steps, QA’s steps nested under the one that asked it (QA’s key, name, “Working · …”), and a last row with an amber dot. “Done”: two rows, “› Worked 41s · 3 steps · edited 1 file” and “› Worked 6 min · 14 steps · edited 2 files”, each with its time. In the chat, where the push card would be, one quiet centred line; no bar above the composer.',
     requires: `${PANEL}[data-scope="agent"] .activity-card`,
     openSelector: AGENTS_TAB,
     steps: [openSites],
@@ -575,13 +575,14 @@ export const agentsPanelScenarios: Scenario[] = [
   },
   {
     id: 'agents-panel-result',
-    title: 'Agents — a finished result open as the card: Open and Looks good',
+    title: 'Agents — a finished result open as the card: View details and Looks good',
     looksRightWhen:
-      'The Research row under Needs you was clicked: its result is the open card now. Research’s key and name, an amber dot and its age; the title “Pricing pages compared”, its summary in two lines at most, one quiet trust line (“Says it checked 1” and, with a question-mark icon, “1 not verified”), then its place (“4 of 5”) at the left and Open and a neutral “Looks good” at the right. No Allow or Deny. The go-live card is a one-line row now.',
+      'The Research row under Needs you was clicked: its result is the open card now. Research’s key and name, an amber dot and how long it has waited; the title “Pricing pages compared”, its summary in two lines at most, one quiet trust line (“Says it checked 1” and, with a question-mark icon, “1 not verified”), then its place (“4 of 5”) at the left and “View details” and a neutral “Looks good” at the right. No Allow or Deny. The go-live card is a row now.',
     requires: `${PANEL} .activity-card[data-kind="result"]`,
     openSelector: AGENTS_TAB,
     steps: [
       openChief,
+      { click: `${PANEL} .activity-needs .activity-more` },
       { click: `${PANEL} .activity-row[data-tone="wait"]`, text: 'Pricing pages compared' },
     ],
     commands: team(BUSY),

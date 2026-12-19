@@ -47,15 +47,19 @@ const reply = (w: TurnWork): AgentMessage => ({
 });
 
 describe('which account and model ran the turn', () => {
-  it('sits beside the folded line, only as recorded', () => {
-    renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
-    const line = screen.getByText('Claude Code · work@acme.com · Opus');
+  it('the folded line says the model only; the engine and account are on hover', () => {
+    const { container } = renderInChat(<AgentBubble message={reply(work)} agent={agent} />);
+    const line = container.querySelector('.agent-work__ran-on')!;
+    // A receipt under every reply repeated the same address down the chat.
+    expect(line.textContent).toBe('Opus');
     expect(line).toHaveAttribute('title', 'Ran on Claude Code · work@acme.com · claude-opus-4-6');
   });
 
-  it('leaves out what the engine didn’t say', () => {
-    renderInChat(<AgentBubble message={reply({ ...work, model: undefined })} agent={agent} />);
-    expect(screen.getByText('Claude Code · work@acme.com')).toBeInTheDocument();
+  it('says nothing beside the line when no model was recorded: never the settings', () => {
+    const { container } = renderInChat(
+      <AgentBubble message={reply({ ...work, model: undefined })} agent={agent} />
+    );
+    expect(container.querySelector('.agent-work__ran-on')).toBeNull();
   });
 
   it('says nothing for a turn from before it was recorded', () => {
