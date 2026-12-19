@@ -238,12 +238,15 @@ fn the_agents_own_browser_is_told_apart_from_the_users_chrome() {
         "mcp__browser__open",
         json!({"url": "https://www.example.com/a?token=x"}),
     );
-    assert_eq!(open.label, "Used its own browser · example.com");
-    assert_eq!(open.doing, "Using its own browser · example.com");
+    assert_eq!(open.label, "Opened a page in its own browser · example.com");
+    assert_eq!(
+        open.doing,
+        "Opening a page in its own browser · example.com"
+    );
     assert_eq!(open.kind, StepKind::Web);
     let shot = d("mcp__browser__screenshot", json!({}));
     assert_eq!(shot.kind, StepKind::Screenshot);
-    assert_eq!(shot.label, "Used its own browser");
+    assert_eq!(shot.label, "Took a screenshot in its own browser");
     // The user's Chrome still reads as before, never as its own browser.
     let chrome = d(
         "mcp__claude-in-chrome__navigate",
@@ -262,10 +265,50 @@ fn the_agents_own_browser_is_told_apart_from_the_users_chrome() {
     });
     begin(agent, 0);
     let doing = on_action(agent, d("mcp__browser__read_page", json!({})), 1);
-    assert_eq!(doing, "Using its own browser · news.example.org");
+    assert_eq!(
+        doing,
+        "Reading the page in its own browser · news.example.org"
+    );
     let steps = live(agent).unwrap().steps;
-    assert_eq!(steps[0].label, "Used its own browser · news.example.org");
+    assert_eq!(
+        steps[0].label,
+        "Read the page in its own browser · news.example.org"
+    );
     forget_agent(agent);
+
+    // A run of browser steps says what each one did, by its tool alone:
+    // never what was typed, a control's ref or a page's path.
+    let chrome = |tool: &str, input: Value| {
+        d(
+            &format!("mcp__{}__{tool}", crate::user_chrome::tools::SERVER_KEY),
+            input,
+        )
+        .label
+    };
+    assert_eq!(
+        chrome(
+            "navigate",
+            json!({"url": "http://localhost:5173/play?k=secret"})
+        ),
+        "Opened a page in your Chrome · localhost"
+    );
+    assert_eq!(
+        chrome("screenshot", json!({})),
+        "Took a screenshot in your Chrome"
+    );
+    assert_eq!(
+        chrome("click", json!({"ref": "e12"})),
+        "Clicked in your Chrome"
+    );
+    assert_eq!(
+        chrome("type", json!({"text": "hunter2", "ref": "e3"})),
+        "Typed in a field in your Chrome"
+    );
+    assert_eq!(
+        chrome("read_page", json!({})),
+        "Read the page in your Chrome"
+    );
+    assert_eq!(chrome("something_new", json!({})), "Used your Chrome");
 }
 
 #[test]

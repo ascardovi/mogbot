@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   convertFileSrc: (p: string) => `asset://${p}`,
 }));
 
+import { JUST_DID_MS } from '../../../packages/companion-protocol/src/work';
 const T0 = 1_762_290_000_000;
 const agent = {
   id: 'acme',
@@ -278,8 +279,21 @@ describe('the step it is on right now', () => {
     expect(screen.getByText('Live')).toBeInTheDocument();
   });
 
-  it('is the plain working line between calls', () => {
+  it('says the step that just came back, not a bare "Thinking", while steps keep arriving', () => {
     at(1_000);
+    renderInChat(
+      <WorkingIndicator
+        activity="Thinking"
+        work={live({ current: undefined, doing: undefined })}
+        agent={agent}
+      />
+    );
+    expect(screen.getByText('Ran the Cypress tests')).toBeInTheDocument();
+    expect(screen.queryByText('Thinking')).toBeNull();
+  });
+
+  it('is the plain working line once the newest step has been over a few seconds', () => {
+    at(JUST_DID_MS + 1_000);
     renderInChat(
       <WorkingIndicator
         activity="Thinking"

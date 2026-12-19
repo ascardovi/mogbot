@@ -285,6 +285,28 @@ describe('one agent, on its own chat', () => {
     expect(within(panel).queryByRole('button', { name: 'Back to the team' })).toBeNull();
   });
 
+  it('with a card of its own open the header says "Waiting for you", never Finished', async () => {
+    // Its last turn is over and the Mac calls it idle: the open card still decides.
+    const idle = { ...SITES, status: { state: 'idle' } } as Agent;
+    await open({ ...world, agents: [CHIEF, idle, NATIVE, QA] }, idle, {
+      agentId: 'sites',
+      startedAt: 0,
+      home: true,
+    });
+    const status = () => document.querySelector('.agent-activity__title > p')?.textContent;
+    expect(status()).toBe('Waiting for you');
+    leaveChat();
+    // Nothing open, nothing running: the header says so, and Done has the turn.
+    const calm: World = { ...world, lines: { sites: [world.lines.sites[0]] } };
+    const free = { ...idle, pendingApprovals: 0 } as Agent;
+    await open({ ...calm, agents: [CHIEF, free] }, free, {
+      agentId: 'sites',
+      startedAt: 0,
+      home: true,
+    });
+    expect(status()).toBe('Nothing running');
+  });
+
   it('says what the running turn ran on from the turn’s own record, never the settings', async () => {
     const live = working(3, 'Building the iOS app');
     const onCodex = agent('native', 'Native App', {

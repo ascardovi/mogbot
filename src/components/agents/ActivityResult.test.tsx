@@ -304,14 +304,14 @@ describe('the same commands as the chat’s card', () => {
 
 describe('results as rows', () => {
   it('a waiting result’s row and a Done row carry its picture; one without has none', async () => {
-    const waiting = result({ title: 'Words' }, 50, 'words');
     const withShot = result(
       { title: 'Hero', items: [{ kind: 'file', file: image('hero.png') }] },
-      10,
+      50,
       'hero'
     );
-    await open([waiting, withShot]);
-    // The older one is the open card; the other is a row.
+    const waiting = result({ title: 'Words' }, 10, 'words');
+    await open([withShot, waiting]);
+    // Results lead newest first: the newer one is the open card, the other a row.
     const row = document.querySelector<HTMLElement>('button.activity-row')!;
     expect(row.textContent).toContain('Hero, ready to review');
     expect(row.querySelector('.activity-shot[data-size="row"] img')!.getAttribute('alt')).toBe(

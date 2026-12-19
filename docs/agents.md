@@ -1326,9 +1326,29 @@ steps has no line.
   is marked running, and a last row with a dot in `--accent-warning` says
   "Needs your OK on …" with Review, which opens
   Needs you on the card (the chat's `needsOk`; a room's panel has the words
-  only). A finished turn over `FOLD_FROM` (60) rows shows its last
-  `FOLD_TO` (40) under "Show N earlier steps"; a live turn is already capped
-  by the Mac ("N earlier steps"). The header's last word is from the line
+  only). A finished turn over `FOLD_FROM` rows shows its last
+  `FOLD_TO` (12; `FOLD_FROM` 20) under one line that counts everything
+  above, kept or not ("370 earlier steps · Show the last 42"); a live turn
+  is already capped by the Mac. Long runs are compacted one way, for desk
+  and phone: `foldRuns` (`companion-protocol/turnLines.ts`) makes
+  neighbouring steps with the same words and kind one row with a count
+  ("Took a screenshot … ×4", `AgentWorkRuns.tsx`), opened to each step with
+  its time; never one that failed, was declined, asked a teammate or has
+  something said between. The phone doesn't draw it yet. Browser steps say
+  what happened by the tool alone (`work::own_browser`: "Opened a page in
+  your Chrome · host", "Clicked…", "Typed in a field…"; never the text
+  typed, a ref or a path; still ending on the browser and host that
+  `siteOfStep` and `reachedForChrome` read). A remark made on the way is
+  two lines with Show all. While it runs only a row new to the list
+  arrives (`useThreadArrivals`). Between calls the live line and the
+  sidebar row say the step that just came back for `JUST_DID_MS` (6s)
+  instead of a bare "Thinking" (`justDid`, shared with the phone). Done
+  rows lead with the turn's result title, else the first words of the
+  user line right before it began (`agentDone`; none for a routine's or a
+  queued turn, never the nearest thing said), then how long it took. With
+  a card or question of its own open the header says "Waiting for you";
+  at home a just-finished turn's size is said by its Done row, not twice.
+  Results under Needs you sort newest first. The header's last word is from the line
   the turn is kept under, the phone's five titles: "Working · …", "Waiting
   for you", "Finished · …", "Stopped · …" (`stopped`), "Didn't finish · …"
   (an error line or a failure). Limits: a teammate that has

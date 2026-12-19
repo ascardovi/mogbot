@@ -703,7 +703,8 @@ fn browsed(url: Option<&str>) -> Action {
 }
 
 /// The agents' own browser (`agent_browser::tools`): told apart from the
-/// user's Chrome on every step, "Using its own browser · example.com". The
+/// user's Chrome on every step, and each says what happened: "Took a
+/// screenshot in its own browser · example.com". The
 /// site is the address the call names (`open`, `navigate`); otherwise
 /// [`on_action`] fills in the page it's on.
 pub const OWN_BROWSER: &str = "its own browser";
@@ -715,13 +716,55 @@ fn own_browser(which: &str, tool: &str, url: Option<&str>) -> Action {
         "screenshot" => StepKind::Screenshot,
         _ => StepKind::Web,
     };
+    // What happened, by the tool alone: a run of browser steps used to be a
+    // column of "Used your Chrome · localhost". Never an argument: what was
+    // typed, a control's ref and a page's path stay out of the words.
+    let (did, doing, ask) = match tool {
+        "open" | "navigate" => ("Opened a page", "Opening a page", "open a page"),
+        "screenshot" => (
+            "Took a screenshot",
+            "Taking a screenshot",
+            "take a screenshot",
+        ),
+        "read_page" | "find" | "get_text" => ("Read the page", "Reading the page", "read the page"),
+        "click" => ("Clicked", "Clicking", "click"),
+        "hover" => (
+            "Pointed at a control",
+            "Pointing at a control",
+            "point at a control",
+        ),
+        "type" => ("Typed in a field", "Typing in a field", "type in a field"),
+        "select" => ("Chose an option", "Choosing an option", "choose an option"),
+        "press" => ("Pressed a key", "Pressing a key", "press a key"),
+        "scroll" => ("Scrolled", "Scrolling", "scroll"),
+        "wait_for" => (
+            "Waited for the page",
+            "Waiting for the page",
+            "wait for the page",
+        ),
+        "tabs" => ("Checked its tabs", "Checking its tabs", "check its tabs"),
+        "close_tab" => ("Closed a tab", "Closing a tab", "close a tab"),
+        "attach_image" | "upload" => ("Attached a file", "Attaching a file", "attach a file"),
+        "read_console" => (
+            "Read the console",
+            "Reading the console",
+            "read the console",
+        ),
+        "read_network" => (
+            "Read the network log",
+            "Reading the network log",
+            "read the network log",
+        ),
+        _ => ("Used", "Using", "use"),
+    };
+    let join = if did == "Used" { " " } else { " in " };
     let site = url.and_then(site_of);
     let tail = site.map(|h| format!(" · {h}")).unwrap_or_default();
     act(
         kind,
-        format!("Used {which}{tail}"),
-        format!("Using {which}{tail}"),
-        format!("use {which}{tail}"),
+        format!("{did}{join}{which}{tail}"),
+        format!("{doing}{join}{which}{tail}"),
+        format!("{ask}{join}{which}{tail}"),
     )
 }
 
@@ -735,18 +778,20 @@ fn site_of(url: &str) -> Option<String> {
 /// An own-browser step that didn't name a site: the page that agent's
 /// browser is on.
 fn with_site(agent_id: &str, mut action: Action) -> Action {
-    let (which, key) = if action.label == format!("Used {OWN_BROWSER}") {
-        (OWN_BROWSER, super::browser_gate::agents_key(agent_id))
-    } else if action.label == format!("Used {YOUR_CHROME}") {
-        (YOUR_CHROME, super::browser_gate::user_chrome_key(agent_id))
+    // Only a browser step ends on the browser's name; one that named its
+    // site already ends on the site.
+    let key = if action.label.ends_with(OWN_BROWSER) {
+        super::browser_gate::agents_key(agent_id)
+    } else if action.label.ends_with(YOUR_CHROME) {
+        super::browser_gate::user_chrome_key(agent_id)
     } else {
         return action;
     };
     let page = super::browser_gate::page_of(&key);
     if let Some(h) = page.url.as_deref().and_then(site_of) {
-        action.label = format!("Used {which} · {h}");
-        action.doing = format!("Using {which} · {h}");
-        action.ask = format!("use {which} · {h}");
+        for words in [&mut action.label, &mut action.doing, &mut action.ask] {
+            words.push_str(&format!(" · {h}"));
+        }
     }
     action
 }

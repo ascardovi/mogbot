@@ -317,6 +317,19 @@
   white-space: nowrap;
 }
 
+/* How long it took, after what it was: kept whole when the title is cut. */
+.activity-turn__took {
+  flex: 0 0 auto;
+  margin-left: calc(-1 * var(--spacing-xs));
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.activity-turn__took::before {
+  content: '·';
+  margin-right: var(--spacing-xs);
+}
+
 /* A site to look at: its two ways in, as quiet as the trust line. */
 .activity-card p.activity-preview {
   display: flex;

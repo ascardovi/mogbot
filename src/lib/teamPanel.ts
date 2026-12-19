@@ -14,7 +14,7 @@
 
 import type { Agent, AgentMessage, ResultCard, TurnWork } from './agents';
 import { cardTitle, cut, type QueueJob } from './needsYouQueue';
-import { workSummary } from './agentWork';
+import { formatWorked, workSummary } from './agentWork';
 import {
   needsYouCount,
   teamLine,
@@ -81,7 +81,8 @@ function failedText(lines: readonly AgentMessage[] | undefined): string {
 
 /**
  * What holds work up comes first: cards, then questions, then failures, then
- * results waiting to be looked at. Oldest first within each.
+ * results waiting to be looked at. Oldest first within each, except results:
+ * nothing waits on those, so the newest piece of work leads.
  */
 const NEEDS_ORDER: Record<PanelItem['kind'], number> = { card: 0, asks: 1, failed: 2, result: 3 };
 
@@ -160,7 +161,11 @@ export function needsItems(
   }
   return items
     .filter((i) => !gone.has(i.key))
-    .sort((a, b) => NEEDS_ORDER[a.kind] - NEEDS_ORDER[b.kind] || a.ts - b.ts);
+    .sort(
+      (a, b) =>
+        NEEDS_ORDER[a.kind] - NEEDS_ORDER[b.kind] ||
+        (a.kind === 'result' ? b.ts - a.ts : a.ts - b.ts)
+    );
 }
 
 /** The open card, the rows under it, and how many are behind "N more". */
@@ -251,18 +256,58 @@ export function teamDone(
 export interface TurnRow {
   message: AgentMessage;
   work: TurnWork;
+  /** "Worked 4 min · 37 steps". */
   label: string;
+  /** What the turn was about, when the chat says: its result, else what was asked. */
+  title: string | null;
+  /** The result the turn made, wherever in the turn its line is. */
+  result: AgentMessage['result'];
+  /** "4 min", beside a title. */
+  took: string;
   bad: boolean;
+}
+
+const sameChat = (a: AgentMessage, b: AgentMessage) =>
+  (a.conversation ?? '') === (b.conversation ?? '');
+
+/** The result a turn made: on its last line, or shared while it ran. */
+function turnResult(lines: readonly AgentMessage[], end: AgentMessage): AgentMessage['result'] {
+  if (end.result) return end.result;
+  const { startedAt, endedAt } = end.work!;
+  const made = lines.filter(
+    (l) => l.result && sameChat(l, end) && l.ts >= startedAt && l.ts <= endedAt!
+  );
+  return made[made.length - 1]?.result;
+}
+
+/**
+ * The first words of what the user asked, only when the line right before
+ * the turn began is theirs. A turn a routine or a teammate started, or one
+ * that took a message queued earlier, has no such line and gets no title:
+ * never the nearest thing the user happened to say.
+ */
+function turnAsk(lines: readonly AgentMessage[], end: AgentMessage): string | null {
+  const before = lines.filter((l) => sameChat(l, end) && l.ts <= end.work!.startedAt);
+  const last = before[before.length - 1];
+  const said = last?.kind === 'user' ? firstLine(last.text) : '';
+  return said ? cut(said, 48) : null;
 }
 
 /** One agent's Done: its turns finished today, newest first, less the one running. */
 export function agentDone(lines: readonly AgentMessage[], now: number): TurnRow[] {
-  return turnsToday(lines, now).map((message) => ({
-    message,
-    work: message.work!,
-    label: workSummary(message.work!),
-    bad: turnBad(message),
-  }));
+  return turnsToday(lines, now).map((message) => {
+    const work = message.work!;
+    const result = turnResult(lines, message);
+    return {
+      message,
+      work,
+      label: workSummary(work),
+      title: result?.title ?? turnAsk(lines, message),
+      result,
+      took: formatWorked(work.endedAt! - work.startedAt),
+      bad: turnBad(message),
+    };
+  });
 }
 
 /** The first `cap` rows, and how many are behind the fold. */

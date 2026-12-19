@@ -279,6 +279,116 @@ describe('who is doing what, in the panel', () => {
     expect(container.querySelector('.agent-work__nested')).toHaveTextContent('Read app.json');
   });
 
+  it('folds neighbours that read the same into one row with a count, opened to each with its time', () => {
+    const shot = (i: number) => ({
+      at: T0 + i * 1_000,
+      kind: 'screenshot' as const,
+      label: 'Took a screenshot in your Chrome · localhost',
+    });
+    const steps = [
+      { at: T0, kind: 'web' as const, label: 'Opened a page in your Chrome · localhost' },
+      shot(1),
+      shot(2),
+      shot(3),
+      shot(4),
+      { at: T0 + 5_000, kind: 'web' as const, label: 'Clicked in your Chrome · localhost' },
+    ];
+    const { container } = render(
+      <StepList
+        work={work({ stepCount: steps.length, steps, endedAt: T0 + 60_000 })}
+        agent={acme}
+      />
+    );
+    expect(container.querySelectorAll('.agent-work__step')).toHaveLength(3);
+    const run = screen.getByRole('button', {
+      name: 'Took a screenshot in your Chrome · localhost, 4 times. Show each',
+    });
+    expect(run).toHaveTextContent('×4');
+    expect(run).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(run);
+    expect(container.querySelectorAll('.agent-work__step')).toHaveLength(6);
+    expect([...container.querySelectorAll('.agent-work__time')].map((t) => t.textContent)).toEqual([
+      '0:00',
+      '0:01',
+      '0:02',
+      '0:03',
+      '0:04',
+      '0:05',
+    ]);
+  });
+
+  it('while it runs only a row new to the list arrives: never a call coming back or a run opening', () => {
+    const steps: TurnWork['steps'] = Array.from({ length: 13 }, (_, i) => ({
+      at: T0 + i * 1000,
+      kind: 'read',
+      label: `Read file-${i}.ts`,
+    }));
+    const list = (count: number, running = false) => (
+      <StepList
+        agent={acme}
+        work={work({ stepCount: count, steps: steps.slice(count - 12, count) })}
+        live={{
+          activity: null,
+          current: running
+            ? {
+                call: {
+                  kind: 'read',
+                  label: 'Reading file-12.ts',
+                  startedAt: T0 + 12000,
+                  streams: false,
+                  canStop: false,
+                },
+                elapsed: '0:01',
+                details: null,
+              }
+            : null,
+        }}
+      />
+    );
+    const view = render(list(12));
+    const arrived = () => view.container.querySelectorAll('[data-arrived]');
+    expect(arrived()).toHaveLength(0);
+    const retained = screen.getByText('Read file-10.ts');
+    // The window rolls: the call in flight is the one new row.
+    view.rerender(list(13, true));
+    expect(arrived()).toHaveLength(1);
+    expect(arrived()[0]).toHaveTextContent('Reading file-12.ts');
+    // It comes back: its step takes the same place, and nothing arrives.
+    view.rerender(list(13));
+    expect(screen.getByText('Read file-10.ts')).toBe(retained);
+    expect(arrived()).toHaveLength(0);
+  });
+
+  it('a 388-step turn rests on a dozen rows under one line, runs folded, nothing by the hundred', () => {
+    // What the Mac keeps of it: the newest 60, most of them a browser run.
+    const words = [
+      'Opened a page in your Chrome · localhost',
+      'Took a screenshot in your Chrome · localhost',
+      'Took a screenshot in your Chrome · localhost',
+      'Took a screenshot in your Chrome · localhost',
+      'Clicked in your Chrome · localhost',
+      'Read script.js',
+    ];
+    const steps = Array.from({ length: 60 }, (_, i) => ({
+      at: T0 + i * 1_000,
+      kind: 'web' as const,
+      label: words[i % words.length],
+    }));
+    const { container } = render(
+      <StepList work={work({ stepCount: 388, steps, endedAt: T0 + 420_000 })} agent={acme} />
+    );
+    const rows = () => container.querySelectorAll('.agent-work__step');
+    // 60 steps are 40 rows once each run of three is one; 12 of them show.
+    expect(rows()).toHaveLength(FOLD_TO + 1);
+    const head = rows()[0];
+    // 328 not kept and the 42 steps behind the fold, said once.
+    expect(head.textContent).toBe('370 earlier steps · Show the last 42');
+    expect(container.querySelectorAll('.agent-work__run')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the last 42 earlier steps' }));
+    expect(rows()).toHaveLength(41);
+    expect(rows()[0].textContent).toBe('328 earlier steps');
+  });
+
   it('folds a long finished turn to its last rows, the rest one click away', () => {
     const steps = Array.from({ length: FOLD_FROM + 60 }, (_, i) => ({
       at: T0 + i * 1_000,

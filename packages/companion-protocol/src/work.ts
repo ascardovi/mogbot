@@ -142,6 +142,29 @@ export function stepLine(step: WorkStep): string {
   return [step.label, ...stepDetails(step)].join(' · ');
 }
 
+/** A step that came back this recently is still what the line says. */
+export const JUST_DID_MS = 6_000;
+
+/**
+ * Between two calls the Mac's line is a bare "Thinking". While steps keep
+ * arriving that word hid what it was doing (a turn driving the browser read
+ * "Thinking" throughout), so for a few seconds after a step comes back the
+ * line is that step's own words. "Thinking" is for before the first step,
+ * and for when the newest one has been over a while with nothing started.
+ */
+export function justDid(
+  activity: string | null | undefined,
+  work: TurnWork | undefined,
+  now: number
+): string | null {
+  if (!work || work.current) return null;
+  const said = activity?.trim() ?? '';
+  if (said && said !== 'Thinking') return null;
+  const last = work.steps[work.steps.length - 1];
+  if (!last || last.outcome) return null;
+  return now - (last.endedAt ?? last.at) < JUST_DID_MS ? last.label : null;
+}
+
 /**
  * A working row in a list: the live step in plain words and how long it has
  * been at it ("Running the Cypress tests · 5m"), or the turn's time when no
@@ -162,7 +185,7 @@ export function workingRowLine(
       ? CHROME_LOCKED_ROW
       : CHROME_ALLOW_ROW
     : null;
-  const text = chrome ?? call?.label ?? activity?.trim() ?? '';
+  const text = chrome ?? call?.label ?? justDid(activity, work, now) ?? activity?.trim() ?? '';
   const from = call?.startedAt ?? since ?? null;
   return {
     text: text || 'Thinking',

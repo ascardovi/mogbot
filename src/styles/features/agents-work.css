@@ -270,6 +270,52 @@
   margin: 0;
 }
 
+/* Two lines in the list; "Show all" opens the rest in place. */
+.agent-work__said-words[data-clamped] p:first-of-type {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.agent-work__said-words[data-clamped] p:first-of-type ~ * {
+  display: none;
+}
+
+.text-button.button.agent-work__said-more {
+  color: var(--text-muted);
+}
+
+/* A run of steps that read the same: one row, its words open it to each. */
+.text-button.button.agent-work__run {
+  justify-content: flex-start;
+  gap: var(--spacing-tight);
+  min-width: 0;
+  font-weight: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.text-button.button.agent-work__run:hover .agent-work__run-words {
+  text-decoration: underline;
+  text-decoration-color: var(--border-default);
+  text-underline-offset: 0.2em;
+}
+
+.agent-work__run-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-work__run-count {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
 .agent-work__said-to {
   display: block;
   color: var(--text-muted);

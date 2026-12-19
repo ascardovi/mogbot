@@ -100,6 +100,11 @@ describe('Needs you', () => {
     ]);
   });
 
+  it('lists results newest first: nothing waits on them, so the latest work leads', () => {
+    const made = { qa: [result('old', 'qa', 11), result('new', 'qa', 3)] };
+    expect(needsItems([qa], [], made, NOW).map((i) => i.key)).toEqual(['new', 'old']);
+  });
+
   it('drops what was just answered here before the Mac says so', () => {
     const left = needsItems([sites, lead], jobs, {}, NOW, new Set([items[0].key]));
     expect(left.map((i) => i.agent.id)).toEqual(['lead']);
@@ -152,6 +157,43 @@ describe('Now and Done', () => {
     );
     expect(rows.map((r) => r.message.id)).toEqual(['t2', 't1']);
     expect(rows[0].label).toMatch(/^Worked .* · 3 steps/);
+  });
+
+  it('a turn is known by the result it made, else by what was asked, with how long it took', () => {
+    const asked = line('ask', 'a', 21, {
+      kind: 'user',
+      text: 'Make the joystick fit a phone\nplease',
+    });
+    const shared = result('Beat the local', 'a', 19.5);
+    const rows = agentDone(
+      [
+        // A turn with a result shared while it ran (not on its last line).
+        line('ask0', 'a', 31, { kind: 'user', text: 'Add a local opponent' }),
+        turn('t0', 'a', 30),
+        asked,
+        shared,
+        turn('t1', 'a', 19),
+        // Nothing the user said right before it: a routine's turn has no title.
+        line('routine', 'a', 9.5, { kind: 'note', text: 'Routine · Health check' }),
+        turn('t2', 'a', 8),
+      ],
+      NOW
+    );
+    expect(rows.map((r) => [r.message.id, r.title, r.took])).toEqual([
+      ['t2', null, '1 min'],
+      ['t1', 'Beat the local', '1 min'],
+      ['t0', 'Add a local opponent', '1 min'],
+    ]);
+    expect(rows[1].result?.title).toBe('Beat the local');
+    // Another conversation's message is never this turn's ask.
+    const other = agentDone(
+      [
+        line('ask', 'a', 21, { kind: 'user', text: 'Elsewhere', conversation: 'c2' }),
+        turn('t', 'a', 19),
+      ],
+      NOW
+    );
+    expect(other[0].title).toBeNull();
   });
 
   it('caps a list and counts what is folded', () => {

@@ -410,18 +410,25 @@ export function ActivityPanel({
 
   // Held for the user's OK: nothing runs, and the last row says what it needs.
   const waiting = Boolean(live && stored?.status.state === 'waiting');
+  // A card or a question of its own is open: whatever its last turn did, it
+  // is waiting for you, as its sidebar row says. Never "Finished" above it.
+  const held = !team && needs.some((i) => i.kind === 'card' || i.kind === 'asks');
   const endLine = kept ? (lines ?? messages).find((m) => m.id === kept.messageId) : undefined;
   const ended = endedWord(endLine);
   const shown = kept?.work ?? (live ? undefined : last);
   // The phone's five: Working, Waiting for you, Finished, Stopped, Didn't finish.
   const status = team
     ? teamLine(working.length)
-    : waiting
+    : waiting || held
       ? 'Waiting for you'
       : live
         ? `Working · ${formatDuration(step.now - live.startedAt)}`
         : shown
-          ? `${ended} · ${workSummary(shown).replace(/^Worked /, '')}`
+          ? // Said once: on its own page the header has the turn's size; at
+            // home that turn is the first row of Done, which says it.
+            turns.some((t) => t.work.startedAt === shown.startedAt)
+            ? ended
+            : `${ended} · ${workSummary(shown).replace(/^Worked /, '')}`
           : target.home
             ? 'Nothing running'
             : ended;
@@ -499,6 +506,7 @@ export function ActivityPanel({
         <p className="agent-work__files">No steps yet. They appear here as it works.</p>
       ) : (
         <StepList
+          key={`${agent.id}-${live.startedAt}`}
           work={live}
           agent={agent}
           // Every step so far: no line beside the list is saying the newest.

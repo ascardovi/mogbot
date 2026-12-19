@@ -507,6 +507,87 @@ const AGENT_VIEW: State = {
   },
 };
 
+/* A turn driving the browser (seen in the real app): a run of steps that
+   used to read alike, a remark made on the way, and long turns behind it. */
+const CHROME = 'in your Chrome · localhost';
+const BROWSER_LIVE = {
+  engine: 'Claude Code',
+  model: 'claude-opus-5-5',
+  startedAt: at(1.3, 0),
+  stepCount: 14,
+  fileCount: 0,
+  steps: [
+    step(1.3, 3, 'read', 'Read script.js'),
+    step(1.3, 5, 'read', 'Read script.js'),
+    step(1.3, 9, 'web', `Opened a page ${CHROME}`),
+    step(1.3, 14, 'screenshot', `Took a screenshot ${CHROME}`),
+    step(1.3, 19, 'web', `Clicked ${CHROME}`),
+    step(1.3, 24, 'screenshot', `Took a screenshot ${CHROME}`),
+    step(1.3, 29, 'screenshot', `Took a screenshot ${CHROME}`),
+    step(1.3, 35, 'screenshot', `Took a screenshot ${CHROME}`),
+    step(1.3, 41, 'screenshot', `Took a screenshot ${CHROME}`),
+    step(1.3, 48, 'web', `Typed in a field ${CHROME}`),
+    step(1.3, 53, 'web', `Read the page ${CHROME}`),
+    step(1.3, 58, 'web', `Read the page ${CHROME}`),
+    step(1.3, 66, 'web', `Clicked ${CHROME}`),
+    step(1.3, 72, 'screenshot', `Took a screenshot ${CHROME}`, { endedAt: now - 2 * SEC }),
+  ],
+  lastSignAt: now - 2 * SEC,
+};
+const LONG_TURN = {
+  ...worked(19, 7 * 60, 388),
+  steps: Array.from({ length: 60 }, (_, i) =>
+    step(
+      19,
+      300 + i * 2,
+      i % 6 === 0 ? 'read' : i % 6 === 4 ? 'web' : 'screenshot',
+      i % 6 === 0
+        ? 'Read script.js'
+        : i % 6 === 4
+          ? `Clicked ${CHROME}`
+          : `Took a screenshot ${CHROME}`
+    )
+  ),
+};
+const BROWSER_VIEW: State = {
+  agents: [
+    {
+      ...SITES,
+      status: { ...status('working', 'Thinking'), since: at(1.3, 0), work: BROWSER_LIVE },
+      lastActivityAt: now,
+    },
+    { ...CHIEF },
+    { ...QA, lastActivityAt: now - 50 * MIN },
+  ] as never,
+  lines: {
+    chief: CHIEF_CHAT,
+    sites: [
+      said('sites', 'Make the joystick fit a phone and show me before and after.', 31),
+      msg('agent', 'Both sizes are in the result.', 26.5, {
+        id: 'sites-joystick-result',
+        agentId: 'sites',
+        result: {
+          id: 'res-joystick',
+          version: 1,
+          title: 'Joystick fits a phone',
+          summary: 'The joystick and the two buttons fit a 390px screen.',
+          reviewed: true,
+        },
+      }) as Line,
+      { ...did('sites', 'sites-joystick', 'Done.', 26), work: worked(30, 4 * 60, 37) },
+      said('sites', 'Now beat the local opponent on hard and tell me what it took.', 19.2),
+      { ...did('sites', 'sites-long', 'It took three tries.', 12), work: LONG_TURN },
+      said('sites', 'Check the menu still opens on the play page.', 1.4),
+      msg(
+        'agent',
+        'The menu opens, but the close button sits under the score on a narrow screen, so I am checking each size from 320px up before changing anything.',
+        0.6,
+        { id: 'sites-remark', agentId: 'sites' }
+      ) as Line,
+    ],
+  },
+};
+
 const openChief = { click: '[data-agent-id="chief"]' };
 const openSites = { click: '[data-agent-id="sites"]' };
 const PANEL = '.agent-activity';
@@ -561,6 +642,26 @@ export const agentsPanelScenarios: Scenario[] = [
     openSelector: AGENTS_TAB,
     steps: [openSites],
     commands: team(AGENT_VIEW),
+  },
+  {
+    id: 'agents-panel-browser-turn',
+    title: 'Agents — a turn driving the browser: each step says what it did, runs folded',
+    looksRightWhen:
+      'Client Sites’ chat, working. Now: no column of identical rows. “Read script.js ×2”, “Opened a page in your Chrome · localhost”, a screenshot, “Clicked …”, “Took a screenshot in your Chrome · localhost ×4” as one row with a muted count, “Typed in a field …”, “Read the page … ×2”, “Clicked …”, a screenshot. The remark it made on the way is two lines at most with “Show all”. The row above the message box and its sidebar row say the newest step’s words (“Took a screenshot in your Chrome · localhost”), not “Thinking”. Done: “Now beat the local opponent on hard and tell… · 7 min” and “Joystick fits a phone · 4 min”, each with its time at the right; no “Worked … steps” repeated.',
+    requires: `${PANEL}[data-scope="agent"] .agent-work__run`,
+    openSelector: AGENTS_TAB,
+    steps: [openSites],
+    commands: team(BROWSER_VIEW),
+  },
+  {
+    id: 'agents-panel-long-turn',
+    title: 'Agents — a 388-step turn opened: a dozen rows under one line',
+    looksRightWhen:
+      'The first Done row is open. One muted line, “370 earlier steps · Show the last 42”, then twelve rows at most, runs of screenshots folded with their count. Never a wall of rows, never two “earlier steps” lines.',
+    requires: `${PANEL} .activity-turn[aria-expanded="true"]`,
+    openSelector: AGENTS_TAB,
+    steps: [openSites, { click: `${PANEL} .activity-turn` }],
+    commands: team(BROWSER_VIEW),
   },
   {
     id: 'agents-panel-closed',

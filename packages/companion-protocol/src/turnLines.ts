@@ -122,3 +122,44 @@ export function withSaid<S extends { at: number }, L extends { ts: number }>(
   while (j < said.length) rows.push({ line: said[j++] });
   return rows;
 }
+
+/** A step as [`foldRuns`] reads it. */
+interface RunStep {
+  kind: string;
+  label: string;
+  outcome?: unknown;
+  agentId?: string;
+}
+
+/**
+ * Neighbouring steps that read the same, as one row with a count: "Took a
+ * screenshot ×4". Display only, and the one way a run of steps is folded
+ * (desk and phone): the steps are all still there and a run opens to each
+ * with its own time. Only steps that simply went through fold: one that
+ * failed or was declined, one that asked a teammate, and any `apart` says
+ * (a teammate's steps hang under it) stay rows of their own. Something said
+ * between two steps keeps them apart.
+ */
+export function foldRuns<S extends RunStep, L>(
+  rows: ({ step: S; index: number } | { line: L })[],
+  apart: (index: number) => boolean = () => false
+): ({ step: S; index: number } | { line: L } | { run: { step: S; index: number }[] })[] {
+  const out: ({ step: S; index: number } | { line: L } | { run: { step: S; index: number }[] })[] =
+    [];
+  const plain = (r: { step: S; index: number }) =>
+    !r.step.outcome && !r.step.agentId && !apart(r.index);
+  for (const row of rows) {
+    const last = out[out.length - 1];
+    if ('line' in row || !plain(row) || !last || 'line' in last) {
+      out.push(row);
+      continue;
+    }
+    const before = 'run' in last ? last.run[0] : last;
+    const same =
+      plain(before) && before.step.label === row.step.label && before.step.kind === row.step.kind;
+    if (!same) out.push(row);
+    else if ('run' in last) last.run.push(row);
+    else out[out.length - 1] = { run: [last, row] };
+  }
+  return out;
+}

@@ -280,6 +280,12 @@
   transition: transform var(--motion-change);
 }
 
+/* While a turn runs, a step new to its list arrives the same way (a call
+   that came back keeps its row; opening a run or history moves nothing). */
+.agent-work__steps[data-thread] > .agent-work__step[data-arrived] {
+  animation: agents-motion-jump-in var(--motion-change) backwards;
+}
+
 /* ---------------------------------------------------- menus & modals */
 
 /* Agents' dropdowns (model, switcher, scheduled) open from their top-right
@@ -347,6 +353,7 @@
   .agents-team__group[data-arrived],
   .agents-team__row[data-arrived],
   .activity-card[data-swapped] > *,
+  .agent-work__steps[data-thread] > .agent-work__step[data-arrived],
   .activity-row[data-arrived] {
     animation: none;
   }

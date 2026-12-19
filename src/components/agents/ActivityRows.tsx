@@ -245,8 +245,9 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
       <SectionHead label="Done" />
       {shown.map((row) => {
         const id = row.message.id;
-        // A turn that ended on a result is known by what it made.
-        const result = row.message.result;
+        // A turn is known by what it made, else by what was asked; the
+        // count of its work is the row's last resort, and its tooltip.
+        const result = row.result;
         const isOpen = opened.has(id) || (row.work.startedAt === open && !closed.has(id));
         return (
           <div key={id} className="activity-turn-group">
@@ -261,8 +262,9 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
               <span className="activity-turn__chev" aria-hidden>
                 {row.bad ? <WarningIcon size={14} /> : <ChevronRightIcon size={12} />}
               </span>
-              <span className="activity-turn__label" title={result ? row.label : undefined}>
-                <span className="activity-turn__words">{result?.title ?? row.label}</span>
+              <span className="activity-turn__label" title={row.title ? row.label : undefined}>
+                <span className="activity-turn__words">{row.title ?? row.label}</span>
+                {row.title && <span className="activity-turn__took">{row.took}</span>}
                 <RowThumb agent={agent} card={result} />
               </span>
               <span className="activity-row__time" title={fullDate(row.work.endedAt!)}>

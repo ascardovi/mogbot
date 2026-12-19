@@ -47,7 +47,8 @@ import { MessageAttachments } from './AgentAttachments';
 import { StepOutput } from './AgentLiveStep';
 import { BrowserStill } from './AgentBrowserLive';
 import { formatDuration, stepLine } from '../../../packages/companion-protocol/src/work';
-import { withSaid } from '../../../packages/companion-protocol/src/turnLines';
+import { foldRuns, withSaid } from '../../../packages/companion-protocol/src/turnLines';
+import { ClampedSaid, RunRow, useThreadArrivals } from './AgentWorkRuns';
 import { useNow } from '../../hooks/useNow';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { useTurnSteps } from '../../lib/turnSteps';
@@ -208,17 +209,23 @@ function HelperSteps({ agentId }: { agentId: string }) {
   );
 }
 
-/** Its own words, in full, at their place among the steps. */
+/** Its own words at their place among the steps: two lines, all of them when opened. */
 function SaidRow({ line, startedAt }: { line: AgentMessage; startedAt: number }) {
   return (
-    <li className="agent-work__step agent-work__step--said" data-kind="said">
+    <li
+      className="agent-work__step agent-work__step--said"
+      data-kind="said"
+      data-entry={`said-${line.id}`}
+    >
       <StepIcon kind="note" />
       <div className="agent-work__said">
         {/* A message it sent a teammate mid-turn (`turnPeerLines`): whose it was for. */}
         {line.kind === 'sent_to_agent' && line.peer && (
           <span className="agent-work__said-to">To {line.peer.name}</span>
         )}
-        <Prose text={line.text} />
+        <ClampedSaid>
+          <Prose text={line.text} />
+        </ClampedSaid>
       </div>
       <time className="agent-work__time" dateTime={new Date(line.ts).toISOString()}>
         {stepOffset({ at: line.ts, kind: 'note', label: '' }, startedAt)}
@@ -256,12 +263,15 @@ function useHelperGroups(steps: WorkStep[], live: boolean, current?: string): Se
 
 function StepRow({
   step,
+  entry,
   startedAt,
   agent,
   exact,
   helping,
 }: {
   step: WorkStep;
+  /** Its place in the turn. */
+  entry: number;
   startedAt: number;
   agent: Agent;
   /** A finished turn's step whose exact command is kept: where to read it. */
@@ -276,6 +286,7 @@ function StepRow({
     <li
       className="agent-work__step"
       data-kind={step.kind}
+      data-entry={entry}
       data-outcome={step.outcome}
       data-detail={line !== step.label || undefined}
     >
@@ -353,10 +364,25 @@ export interface CurrentStep {
   details: ReactNode;
 }
 
-function CurrentRow({ current, waiting }: { current: CurrentStep; waiting?: boolean }) {
+function CurrentRow({
+  current,
+  entry,
+  waiting,
+}: {
+  current: CurrentStep;
+  /** The place its step takes once it comes back, so it keeps it. */
+  entry: number;
+  waiting?: boolean;
+}) {
   const { call, elapsed, details } = current;
   return (
-    <li className="agent-work__step" data-kind={call.kind} data-current aria-current="step">
+    <li
+      className="agent-work__step"
+      data-kind={call.kind}
+      data-entry={entry}
+      data-current
+      aria-current="step"
+    >
       {/* Running: the dot. Held for the user's OK: its own icon, and the row under it says so. */}
       <StepIcon kind={call.kind} running={!waiting} />
       {call.agentId ? (
@@ -380,8 +406,8 @@ function withoutCall(steps: WorkStep[], call: LiveCall): WorkStep[] {
 }
 
 /** Past this many rows a finished turn shows its last `FOLD_TO`, the rest folded. */
-export const FOLD_FROM = 60;
-export const FOLD_TO = 40;
+export const FOLD_FROM = 20;
+export const FOLD_TO = 12;
 
 interface StepListProps {
   work: TurnWork;
@@ -414,42 +440,91 @@ export function StepList({ work, agent, live, kept, foot, said = [], after }: St
   const files = work.files ?? [];
   const more = work.fileCount - files.length;
   // A long finished turn opens on its last rows; the rest are one click away.
-  const rows = withSaid(steps, said);
   const helping = useHelperGroups(steps, Boolean(live), live?.current?.call.agentId);
+  // Long runs are compacted one way: neighbours that read the same are one
+  // row with a count, opened to each step by its words.
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  // A step's place in the turn: the same before and after the Mac drops older ones.
+  const at = (index: number) => stepIndex(work, index);
+  const rows = foldRuns(withSaid(steps, said), (i) => helping.has(i)).flatMap((row) =>
+    'run' in row && opened.has(at(row.run[0].index)) ? row.run : [row]
+  );
   const [unfolded, setUnfolded] = useState(false);
   const folded = !live && !unfolded && rows.length > FOLD_FROM ? rows.length - FOLD_TO : 0;
+  // Steps behind the fold (a run counts each of its steps; a remark is not a step).
+  const before = rows
+    .slice(0, folded)
+    .reduce((n, r) => n + ('run' in r ? r.run.length : 'step' in r ? 1 : 0), 0);
+  // While it runs, only a row new to the list arrives (never a call that
+  // came back, a run being opened or another turn).
+  const list = useThreadArrivals(
+    live ? work.startedAt : undefined,
+    [...opened].join(','),
+    `${work.stepCount}/${live?.current?.call.startedAt}/${said.length}`
+  );
   return (
     <>
-      <ol className="agent-work__steps">
-        {earlier > 0 && (
+      <ol ref={list} className="agent-work__steps" data-thread={live ? true : undefined}>
+        {/* One line for everything above: how many came before (kept or
+            not), and the way to the ones still kept. */}
+        {(earlier > 0 || folded > 0) && (
           <li className="agent-work__step agent-work__step--earlier">
-            {earlier === 1 ? '1 earlier step' : `${earlier} earlier steps`}
+            {earlier + before === 1 ? '1 earlier step' : `${earlier + before} earlier steps`}
+            {folded > 0 && (
+              <>
+                {' · '}
+                <TextButton
+                  tabIndex={0}
+                  aria-label={`Show ${earlier > 0 ? 'the last ' : ''}${before} earlier steps`}
+                  onClick={() => setUnfolded(true)}
+                >
+                  {earlier > 0 ? `Show the last ${before}` : 'Show'}
+                </TextButton>
+              </>
+            )}
           </li>
         )}
-        {folded > 0 && (
-          <li className="agent-work__step agent-work__step--earlier">
-            <TextButton tabIndex={0} onClick={() => setUnfolded(true)}>
-              Show {folded} earlier steps
-            </TextButton>
-          </li>
-        )}
-        {rows
-          .slice(folded)
-          .map((row) =>
-            'line' in row ? (
-              <SaidRow key={row.line.id} line={row.line} startedAt={work.startedAt} />
-            ) : (
-              <StepRow
-                key={`${row.step.at}-${row.index}`}
-                step={row.step}
-                startedAt={work.startedAt}
-                agent={agent}
-                exact={kept && !live ? { ...kept, index: stepIndex(work, row.index) } : undefined}
-                helping={helping.has(row.index)}
+        {rows.slice(folded).map((row) => {
+          if ('line' in row) {
+            return <SaidRow key={row.line.id} line={row.line} startedAt={work.startedAt} />;
+          }
+          if ('run' in row) {
+            const first = row.run[0];
+            return (
+              <RunRow
+                key={`run-${at(first.index)}`}
+                entry={at(first.index)}
+                kind={first.step.kind}
+                label={first.step.label}
+                count={row.run.length}
+                icon={<StepIcon kind={first.step.kind} />}
+                time={<StepTime step={first.step} startedAt={work.startedAt} />}
+                onOpen={() => setOpened(new Set([...opened, at(first.index)]))}
               />
-            )
-          )}
-        {live?.current && <CurrentRow current={live.current} waiting={live.waiting} />}
+            );
+          }
+          return (
+            // Keyed by its place in the turn, so a row keeps its element as
+            // the window of kept steps rolls.
+            <StepRow
+              key={`step-${at(row.index)}`}
+              step={row.step}
+              entry={at(row.index)}
+              startedAt={work.startedAt}
+              agent={agent}
+              exact={kept && !live ? { ...kept, index: stepIndex(work, row.index) } : undefined}
+              helping={helping.has(row.index)}
+            />
+          );
+        })}
+        {live?.current && (
+          <CurrentRow
+            key={live.current.call.startedAt}
+            current={live.current}
+            entry={at(steps.length)}
+            waiting={live.waiting}
+          />
+        )}
         {after}
       </ol>
       {!live && (files.length > 0 || foot) && (
