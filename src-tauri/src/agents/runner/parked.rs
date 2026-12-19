@@ -187,6 +187,20 @@ pub(super) fn take_told_up(agent_id: &str) -> Option<String> {
 
 /// A card's ask in a few words: its plain line's first line, else its title.
 pub(super) fn words_of(a: &store::Approval) -> String {
+    // A browser step: what it clicks and where is its title; the summary's
+    // first line alone ("Goes out under your name…") named nothing.
+    let browser = a.tool.as_deref().is_some_and(|t| {
+        t.starts_with(crate::agents::browser_gate::SERVER)
+            || crate::agents::browser_gate::is_own_browser(t)
+    });
+    if browser && !a.title.trim().is_empty() {
+        let line = crate::agents::browser_gate::step_line(&a.title, a.summary.as_deref());
+        let mut out: String = line.chars().take(140).collect();
+        if line.chars().count() > 140 {
+            out.push('…');
+        }
+        return out;
+    }
     let line = a
         .summary
         .as_deref()

@@ -22,6 +22,8 @@ fn page_with(refs: &[(&str, &str)], url: &str) -> Page {
         typed: Vec::new(),
         calls: Default::default(),
         epoch: 0,
+        places: Default::default(),
+        at_point: None,
     }
 }
 

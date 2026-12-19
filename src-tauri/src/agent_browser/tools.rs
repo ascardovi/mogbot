@@ -25,6 +25,7 @@ use tauri::AppHandle;
 
 use super::axtree::{self, RefTarget};
 use super::keys::Key;
+use super::page::PageCdp;
 use super::service::{self, Owner, Service, Tab};
 use crate::agents::browser_gate::{self, Gate, AGENTS_SERVER};
 
@@ -162,7 +163,7 @@ fn take_cleared(agent_id: &str, tool: &str, input: &Value) -> bool {
 type RefMap = HashMap<String, RefTarget>;
 static REFS: Mutex<Option<HashMap<(String, String), RefMap>>> = Mutex::new(None);
 
-fn set_refs(agent: &str, tab: &Tab, refs: RefMap) {
+fn set_refs(agent: &str, tab: &Tab, refs: RefMap, places: HashMap<String, String>) {
     let labels: HashMap<String, String> = refs
         .iter()
         .map(|(k, v)| (k.clone(), v.label.clone()))
@@ -173,6 +174,7 @@ fn set_refs(agent: &str, tab: &Tab, refs: RefMap) {
         .insert((agent.to_string(), tab.target_id.clone()), refs);
     browser_gate::note_agents_page(agent, |p| {
         p.refs = labels;
+        p.places = places;
     });
 }
 
@@ -232,6 +234,27 @@ fn web_url(u: &str) -> Result<String, String> {
 /// The tab a call names (or the one it used last).
 fn tab_of(svc: &Service, agent: &str, args: &Value) -> Result<Tab, String> {
     svc.tab_for(agent, tab_arg(args))
+}
+
+/// For a click by position that is about to ask: what the page shows
+/// there, kept for its card's words only (`Page::at_point`; the gate has
+/// already decided, and never reads it). Only a browser that is already
+/// running is asked.
+fn note_point_text(agent: &str, args: &Value) {
+    let point = match (
+        args.get("x").and_then(Value::as_f64),
+        args.get("y").and_then(Value::as_f64),
+    ) {
+        (Some(x), Some(y)) if x >= 0.0 && y >= 0.0 => (x, y),
+        _ => return,
+    };
+    let found = service::running().and_then(|svc| {
+        let tab = tab_of(&svc, agent, args).ok()?;
+        svc.page(&tab).text_at(point.0, point.1)
+    });
+    browser_gate::note_agents_page(agent, |p| {
+        p.at_point = found.map(|t| (point.0.round() as i64, point.1.round() as i64, t));
+    });
 }
 
 fn tab_arg(args: &Value) -> Option<u32> {
@@ -335,7 +358,7 @@ pub fn run(agent: &str, name: &str, args: &Value) -> Result<Vec<Value>, String> 
             } else {
                 r.text.clone()
             };
-            set_refs(agent, &tab, r.refs);
+            set_refs(agent, &tab, r.refs, r.places);
             note_where(agent, &svc, Some(&svc.refreshed(&tab)));
             Ok(vec![text(out)])
         }
@@ -596,6 +619,13 @@ pub async fn dispatch(
                                 true,
                             ));
                         };
+                        // A click by position: its card says what the page
+                        // shows there, when that can be read.
+                        if name == "click" && args.get("ref").is_none() {
+                            let (a, g) = (agent_id.to_string(), args.clone());
+                            let _ =
+                                tokio::task::spawn_blocking(move || note_point_text(&a, &g)).await;
+                        }
                         if let Err(why) =
                             crate::agents::mcp::decide_agents_browser(app, agent_id, &tool, &args)
                                 .await

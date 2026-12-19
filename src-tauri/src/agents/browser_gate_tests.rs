@@ -1930,3 +1930,244 @@ fn enter_goes_to_the_box_the_last_type_or_click_named() {
         Some("searchbox \"Search\"")
     );
 }
+
+/* ------------------------------------------- what a click's card says */
+
+/// A fictional farm app the agent read: a named button, controls with no
+/// name (one inside a named form), and a page it typed on.
+fn farm() -> Page {
+    let mut p = Page::default();
+    p.url = Some("https://app.fictional-farm.example/fields/12".into());
+    p.refs.insert("ref_1".into(), "button \"Save\"".into());
+    p.refs.insert("ref_2".into(), "button".into());
+    p.refs.insert("ref_3".into(), "combobox".into());
+    p.refs.insert("ref_4".into(), "button \"Submit\"".into());
+    p.places.insert("ref_2".into(), "Contact us".into());
+    p.places.insert("ref_4".into(), "Contact us".into());
+    p
+}
+
+fn click_card(input: serde_json::Value, p: &Page) -> (String, String) {
+    describe_agents(&format!("{USER_CHROME_SERVER}click"), &input, p)
+}
+
+#[test]
+fn a_click_on_a_named_control_says_its_name_and_site() {
+    let (title, why) = click_card(json!({"ref": "ref_1"}), &farm());
+    assert_eq!(title, "Click “Save” on app.fictional-farm.example");
+    assert_eq!(why, "In your signed-in Chrome.");
+    // One that sends says so, and names the form it is in when that was read.
+    let (title, why) = click_card(json!({"ref": "ref_4"}), &farm());
+    assert_eq!(title, "Click “Submit” on app.fictional-farm.example");
+    assert_eq!(
+        why,
+        "This would submit it as you (“Contact us”), in your signed-in Chrome."
+    );
+    // A long name is one clipped line.
+    let mut p = farm();
+    p.refs.insert(
+        "ref_9".into(),
+        format!(
+            "button \"{}\"",
+            "Save every field in this season\n".repeat(4)
+        ),
+    );
+    let (title, _) = click_card(json!({"ref": "ref_9"}), &p);
+    assert!(
+        !title.contains('\n') && title.chars().count() < 90,
+        "{title}"
+    );
+}
+
+#[test]
+fn a_click_on_a_control_with_no_name_says_its_role_and_where_it_sits() {
+    let (title, why) = click_card(json!({"ref": "ref_2"}), &farm());
+    assert_eq!(
+        title,
+        "Click the unnamed button in “Contact us” on app.fictional-farm.example"
+    );
+    assert_eq!(
+        why,
+        "The button has no name, so the app can't tell what it does."
+    );
+    // No named form or dialog around it: only the role is known.
+    let (title, _) = click_card(json!({"ref": "ref_3"}), &farm());
+    assert_eq!(
+        title,
+        "Click an unnamed dropdown on app.fictional-farm.example"
+    );
+    // The role is never shown as if it were the control's name.
+    assert!(!title.contains("“"), "{title}");
+}
+
+#[test]
+fn a_click_by_position_is_named_by_the_control_found_under_it() {
+    // What `user_chrome::tools::gated_args` hands on when a control was
+    // found under the point: a click on that control.
+    let mut p = farm();
+    p.refs
+        .insert("@point".into(), "button \"Record harvest\"".into());
+    let (title, _) = click_card(json!({"ref": "@point"}), &p);
+    assert_eq!(
+        title,
+        "Click “Record harvest” on app.fictional-farm.example"
+    );
+}
+
+#[test]
+fn a_click_by_position_on_no_control_says_the_text_under_it() {
+    let mut p = farm();
+    p.at_point = Some((765, 329, "text \"North field, 120 acres\"".into()));
+    let (title, why) = click_card(json!({"x": 765, "y": 329}), &p);
+    assert_eq!(
+        title,
+        "Click the text “North field, 120 acres” on app.fictional-farm.example"
+    );
+    assert_eq!(why, UNKNOWN_CLICK);
+    p.at_point = Some((765, 329, "cell \"Soybeans\"".into()));
+    let (title, _) = click_card(json!({"x": 765, "y": 329}), &p);
+    assert_eq!(
+        title,
+        "Click the cell “Soybeans” on app.fictional-farm.example"
+    );
+    // Text looked up for another point says nothing about this click.
+    let (title, _) = click_card(json!({"x": 40, "y": 40}), &p);
+    assert_eq!(title, "Click on app.fictional-farm.example");
+    let detail = card_detail(
+        &format!("{USER_CHROME_SERVER}click"),
+        &json!({"x": 765, "y": 329}),
+        &p,
+    )
+    .unwrap();
+    assert!(
+        detail.contains("Under the click: cell \"Soybeans\""),
+        "{detail}"
+    );
+    assert!(detail.contains("At: 765, 329"), "{detail}");
+    assert!(detail.contains("Page: app.fictional-farm.example/fields/12"));
+}
+
+#[test]
+fn a_click_nothing_is_known_about_says_only_the_site() {
+    let (title, why) = click_card(json!({"x": 12, "y": 900}), &farm());
+    assert_eq!(title, "Click on app.fictional-farm.example");
+    assert_eq!(why, UNKNOWN_CLICK);
+    // No page either: nothing is made up.
+    let (title, _) = click_card(json!({"x": 12, "y": 900}), &Page::default());
+    assert_eq!(title, "Click on the page");
+}
+
+/// The text under a point and a control's place are words for a card: no
+/// decision changes with them, at any level, typed on the page or not.
+#[test]
+fn what_a_card_says_never_changes_whether_it_asks() {
+    let agent = agent();
+    for typed in [false, true] {
+        for level in [
+            Level::Often,
+            Level::Judgement,
+            Level::GoHard,
+            Level::FullSend,
+        ] {
+            for input in [json!({"x": 765, "y": 329}), json!({"ref": "ref_2"})] {
+                let mut bare = farm();
+                bare.places.clear();
+                if typed {
+                    bare.typed.push("Rain on Friday".into());
+                }
+                let mut told = bare.clone();
+                told.places.insert("ref_2".into(), "Send message".into());
+                told.at_point = Some((765, 329, "text \"Send\"".into()));
+                assert_eq!(
+                    gate_user_chrome_with(true, level, &agent, "click", &input, false, &bare),
+                    gate_user_chrome_with(true, level, &agent, "click", &input, false, &told),
+                    "{level:?} {input}"
+                );
+                let (n, i) = agents_equivalent("click", &input);
+                assert_eq!(
+                    outward_step_on(&agent, &n, &i, &bare),
+                    outward_step_on(&agent, &n, &i, &told),
+                    "{level:?} {input}"
+                );
+                assert_eq!(
+                    only_unlabelled_click(level, &agent, true, &n, &i, &bare),
+                    only_unlabelled_click(level, &agent, true, &n, &i, &told),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_words_going_out_lead_when_readable_and_are_one_short_note_when_not() {
+    use crate::agents::mcp::with_exact_text;
+    use crate::agents::outward::{card_block_for, texts, NO_WORDS_ON_PAGE};
+    let tool = format!("{USER_CHROME_SERVER}click");
+    let (_, why) = click_card(json!({"ref": "ref_4"}), &farm());
+    // Readable: the exact words lead, as before.
+    let t = texts(
+        &tool,
+        &json!({}),
+        None,
+        &["See you at the co-op.".to_string()],
+    );
+    let summary = with_exact_text(Some(why.clone()), Some(card_block_for(&t, true))).unwrap();
+    assert!(
+        summary.starts_with("Goes out under your name, exactly:\n“See you at the co-op.”"),
+        "{summary}"
+    );
+    // Unreadable: what and why first, then one short note. One line.
+    let t = texts(&tool, &json!({}), None, &[]);
+    let (_, why) = click_card(json!({"x": 1, "y": 2}), &farm());
+    let summary = with_exact_text(Some(why), Some(card_block_for(&t, true))).unwrap();
+    assert_eq!(summary, format!("{UNKNOWN_CLICK} {NO_WORDS_ON_PAGE}"));
+    assert!(
+        summary.chars().count() <= 140,
+        "{}",
+        summary.chars().count()
+    );
+    assert!(!summary.contains('\n'));
+    // Where it runs stays its own paragraph.
+    let both = with_exact_text(
+        Some(format!("{UNKNOWN_CLICK}\n\nIn Chrome profile “Work”.")),
+        Some(NO_WORDS_ON_PAGE.to_string()),
+    )
+    .unwrap();
+    assert_eq!(
+        both,
+        format!("{UNKNOWN_CLICK} {NO_WORDS_ON_PAGE}\n\nIn Chrome profile “Work”.")
+    );
+}
+
+#[test]
+fn a_step_on_a_list_carries_what_is_clicked_and_why() {
+    assert_eq!(
+        step_line(
+            "Click “Submit” on app.fictional-farm.example",
+            Some("Goes out under your name, exactly:\n“See you at the co-op.”\n\nThis would submit it as you, in your signed-in Chrome.")
+        ),
+        "Click “Submit” on app.fictional-farm.example · would submit it as you"
+    );
+    assert_eq!(
+        step_line(
+            "Click the text “North field” on app.fictional-farm.example",
+            Some(&format!(
+                "{UNKNOWN_CLICK} {}",
+                crate::agents::outward::NO_WORDS_ON_PAGE
+            ))
+        ),
+        "Click the text “North field” on app.fictional-farm.example · the app can't tell what this click does"
+    );
+    // No reason beyond where it runs: the title alone.
+    assert_eq!(
+        step_line(
+            "Click “Save” on example.com",
+            Some("In the agents' browser.")
+        ),
+        "Click “Save” on example.com"
+    );
+    assert_eq!(
+        step_line("Click “Save” on example.com", None),
+        "Click “Save” on example.com"
+    );
+}

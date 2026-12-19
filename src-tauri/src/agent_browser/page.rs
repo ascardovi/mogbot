@@ -237,6 +237,12 @@ pub const METHODS: &[&str] = &[
     "Runtime.evaluate",
 ];
 
+/// The most elements measured, and the longest spent, naming what is under
+/// a click by position ([`PageCdp::text_at`]): it runs only when a card is
+/// about to be shown, and a card isn't worth a long wait.
+pub const POINT_TEXT_MAX: usize = 1500;
+pub const POINT_TEXT_BUDGET: Duration = Duration::from_secs(4);
+
 /// The viewport used when the page doesn't say.
 pub const FALLBACK_VIEWPORT: (f64, f64) = (1280.0, 860.0);
 
@@ -324,6 +330,35 @@ pub trait PageCdp {
     fn ax_nodes(&self) -> Result<Vec<Value>, String> {
         let r = self.cdp("Accessibility.getFullAXTree", json!({}))?;
         Ok(r["nodes"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// What the page shows under a point (CSS pixels) that is no control:
+    /// the words of the smallest element there (`text "Field 12"`, `cell
+    /// "Field 12"`), for a card about a click by position. `None` when
+    /// nothing with words is there, or when the page has more such elements
+    /// than can be measured in [`POINT_TEXT_BUDGET`] (a part of the page
+    /// can't name the smallest thing under the point, so nothing is said).
+    /// Only the main frame's tree is read: a point inside another frame
+    /// finds nothing.
+    fn text_at(&self, x: f64, y: f64) -> Option<String> {
+        let worded = super::axtree::worded(&self.ax_nodes().ok()?);
+        if worded.len() > POINT_TEXT_MAX {
+            return None;
+        }
+        let end = Instant::now() + POINT_TEXT_BUDGET;
+        let mut boxes: Vec<(String, Vec<f64>)> = Vec::new();
+        for (id, label) in worded {
+            if Instant::now() > end {
+                return None;
+            }
+            let Ok(bm) = self.cdp("DOM.getBoxModel", json!({ "backendNodeId": id })) else {
+                continue;
+            };
+            if let Some(q) = bm["model"]["border"].as_array() {
+                boxes.push((label, q.iter().filter_map(Value::as_f64).collect()));
+            }
+        }
+        super::axtree::under_point(&boxes, x, y, |_| true)
     }
 
     /// The centre of a node, scrolled into view, in CSS pixels.

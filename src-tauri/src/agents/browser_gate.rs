@@ -329,6 +329,16 @@ pub struct Page {
     /// Counts the agent's typing and its navigations (open, navigate) on
     /// this browser: an allowed send ends when it moves (`AllowedSend`).
     pub epoch: u64,
+    /// Where a control sits (`ref_4` → `Contact us`): the nearest named
+    /// dialog, form or region around it, as the browser's own server read
+    /// it. For a card's words only: no decision
+    /// reads it.
+    pub places: HashMap<String, String>,
+    /// What the page shows under a click by position that lands on no
+    /// control (`x`, `y`, `text "Field 12"`), looked up when its card is
+    /// made. For a card's words only: no decision reads it, and a click it
+    /// describes is still a click on something unknown.
+    pub at_point: Option<(i64, i64, String)>,
 }
 
 const MAX_REFS: usize = 4000;
@@ -481,6 +491,8 @@ fn on_call(page: &mut Page, name: &str, input: &Value) {
                         page.tabs.insert(t, url.trim().to_string());
                     }
                     page.refs.clear();
+                    page.places.clear();
+                    page.at_point = None;
                     page.last_target = None;
                 }
             }
@@ -1883,6 +1895,14 @@ pub fn card_detail(tool: &str, input: &Value, page: &Page) -> Option<String> {
     let mut lines = Vec::new();
     if let Some(label) = target_of(page, &input) {
         lines.push(format!("Control: {}", clip(&label, 160)));
+        if let Some(place) = place_of(page, &input) {
+            lines.push(format!("In: {}", clip(&place, 120)));
+        }
+    } else if let Some(near) = point_text(page, &input) {
+        lines.push(format!("Under the click: {}", clip(&near, 160)));
+    }
+    if let Some((x, y)) = point_of(&input) {
+        lines.push(format!("At: {x}, {y} on the page"));
     }
     if let Some(place) = url_for(page, &input).as_deref().and_then(page_place) {
         lines.push(format!("Page: {}", clip(&place, 200)));
@@ -2186,6 +2206,165 @@ fn clip(text: &str, n: usize) -> String {
     }
 }
 
+/// Why a click on something the app can't name asks.
+pub const UNKNOWN_CLICK: &str = "The app can't tell what this click does, so it's asking.";
+
+/// The point a click by position names (`coordinate`, or `x` and `y`).
+fn point_of(input: &Value) -> Option<(i64, i64)> {
+    let n = |v: Option<&Value>| v.and_then(Value::as_f64).map(|f| f.round() as i64);
+    let pair = input.get("coordinate").and_then(Value::as_array);
+    match pair {
+        Some(c) => Some((n(c.first())?, n(c.get(1))?)),
+        None => Some((n(input.get("x"))?, n(input.get("y"))?)),
+    }
+}
+
+/// What the page shows under a click by position, when its server looked
+/// ([`Page::at_point`]) and the click is that one.
+fn point_text(page: &Page, input: &Value) -> Option<String> {
+    let (x, y, text) = page.at_point.as_ref()?;
+    (point_of(input)? == (*x, *y)).then(|| text.clone())
+}
+
+/// Where the control a call names sits, when it was read ([`Page::places`]).
+fn place_of(page: &Page, input: &Value) -> Option<String> {
+    let r = input.get("ref").and_then(Value::as_str)?;
+    page.places
+        .get(r.trim())
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+}
+
+/// A control's role as a person says it.
+fn role_words(role: &str) -> Option<&'static str> {
+    Some(match role {
+        "button" => "button",
+        "link" => "link",
+        "textbox" | "textarea" => "text box",
+        "searchbox" => "search box",
+        "combobox" | "listbox" => "dropdown",
+        "checkbox" => "checkbox",
+        "radio" => "option button",
+        "switch" => "switch",
+        "tab" => "tab",
+        "menuitem" | "menuitemcheckbox" | "menuitemradio" => "menu item",
+        "option" | "treeitem" => "list item",
+        "slider" => "slider",
+        "spinbutton" => "number box",
+        _ => return None,
+    })
+}
+
+/// A label that is a role and nothing else (`button`, `combobox`): the
+/// control has no name. A label with a quoted name, or in a shape this
+/// doesn't know, is not one.
+fn unnamed_role(label: &str) -> Option<&'static str> {
+    if label.contains('"') {
+        return None;
+    }
+    let mut words = label
+        .split_whitespace()
+        .filter(|w| !w.starts_with('(') && !w.ends_with(')') && !w.contains('='));
+    let role = role_words(words.next()?)?;
+    words.next().is_none().then_some(role)
+}
+
+/// A click's card: what is clicked, by name when there is one, then by
+/// role and where it sits, then by the text under it; and why it asks.
+/// Only what was read: nothing here is guessed.
+fn click_words(page: &Page, input: &Value, site: &str) -> (String, String) {
+    let label = target_of(page, input);
+    let place = place_of(page, input);
+    match label.as_deref() {
+        Some(l) => match unnamed_role(l) {
+            Some(role) => (
+                match place {
+                    Some(p) => format!(
+                        "Click the unnamed {role} in “{}” {}",
+                        clip(&p, 30),
+                        on(site)
+                    ),
+                    None => format!("Click an unnamed {role} {}", on(site)),
+                },
+                format!("The {role} has no name, so the app can't tell what it does."),
+            ),
+            None => {
+                let name = name_in(l);
+                (
+                    format!("Click “{}” {}", clip(&name, 40), on(site)),
+                    match sends(&name) {
+                        Some(what) => match place {
+                            Some(p) => format!(
+                                "This would {what} (“{}”), in your signed-in Chrome.",
+                                clip(&p, 30)
+                            ),
+                            None => format!("This would {what}, in your signed-in Chrome."),
+                        },
+                        None => "In your signed-in Chrome.".to_string(),
+                    },
+                )
+            }
+        },
+        None => match point_text(page, input) {
+            Some(near) => (
+                format!(
+                    "Click the {} “{}” {}",
+                    near_kind(&near),
+                    clip(&name_in(&near), 40),
+                    on(site)
+                ),
+                UNKNOWN_CLICK.to_string(),
+            ),
+            None => (format!("Click {}", on(site)), UNKNOWN_CLICK.to_string()),
+        },
+    }
+}
+
+/// What kind of thing the text under a click is (`text "…"`, `cell "…"`).
+fn near_kind(near: &str) -> &'static str {
+    match near.split_whitespace().next().unwrap_or("") {
+        "cell" | "gridcell" => "cell",
+        "row" => "row",
+        "heading" => "heading",
+        "image" | "img" => "picture",
+        "listitem" => "list item",
+        _ => "text",
+    }
+}
+
+/// A browser card as one line for a list of steps (a hand-off's go-live
+/// card): its title, then the reason in a few words when its summary gives
+/// one ("Click “Save” on example.com · would submit it as you"). Pure.
+pub fn step_line(title: &str, summary: Option<&str>) -> String {
+    let title = title.trim();
+    let reason = summary
+        .unwrap_or("")
+        .lines()
+        .map(str::trim)
+        .find(|l| {
+            !l.is_empty() && !l.starts_with("Goes out under your name") && !l.starts_with('“')
+        })
+        .map(|l| l.split(". ").next().unwrap_or(l).trim_end_matches('.'))
+        .map(|l| {
+            l.trim_end_matches(", in your signed-in Chrome")
+                .trim_end_matches(", in the agents' browser")
+                .trim_end_matches(", so it's asking")
+        })
+        .filter(|l| !matches!(*l, "In your signed-in Chrome" | "In the agents' browser"))
+        .map(|l| {
+            let l = l.strip_prefix("This ").unwrap_or(l);
+            let mut c = l.chars();
+            c.next()
+                .map(|f| f.to_lowercase().chain(c).collect::<String>())
+                .unwrap_or_default()
+        })
+        .filter(|l| !l.is_empty());
+    match reason {
+        Some(r) => format!("{title} · {r}"),
+        None => title.to_string(),
+    }
+}
+
 /// A browser call in plain words: a title, and a sentence saying what it
 /// would do. The raw call stays behind Details.
 pub fn describe(tool: &str, input: &Value, page: &Page) -> (String, String) {
@@ -2275,16 +2454,7 @@ pub fn describe(tool: &str, input: &Value, page: &Page) -> (String, String) {
         "computer" => {
             let action = s("action");
             if CLICKS.contains(&action.as_str()) {
-                match target {
-                    Some(t) => (
-                        format!("Click “{}” {}", clip(&t, 40), on(&site)),
-                        as_you(&t),
-                    ),
-                    None => (
-                        format!("Click {}", on(&site)),
-                        "It can't tell what this button does, so it's asking.".into(),
-                    ),
-                }
+                click_words(page, input, &site)
             } else if action == "type" {
                 (
                     format!("Type {}", on(&site)),

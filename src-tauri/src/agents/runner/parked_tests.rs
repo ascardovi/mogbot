@@ -412,3 +412,46 @@ fn early_and_parked_steps_join_without_repeats() {
         assert_eq!(steps, vec![a, b]);
     });
 }
+
+/// A teammate's browser step on the go-live card says what is clicked and
+/// where, not only that something goes out. Fictional.
+#[test]
+fn a_browser_step_on_the_go_live_card_says_what_it_clicks() {
+    let input = json!({ "ref": "ref_4" });
+    let mut a = mcp::new_card(
+        "c1".into(),
+        "Click “Save” on app.fictional-farm.example".into(),
+        String::new(),
+        Some(("mcp__user_chrome__click", &input)),
+    );
+    a.summary = Some(
+        "The app can't tell what this click does, so it's asking. The app can't see the text being sent; open Details or the page to check."
+            .into(),
+    );
+    assert_eq!(
+        words_of(&a),
+        "Click “Save” on app.fictional-farm.example · the app can't tell what this click does"
+    );
+    let step = Parked {
+        agent: AgentRef {
+            id: "lead".into(),
+            name: "Farm App Lead".into(),
+        },
+        request_id: "c1".into(),
+        words: words_of(&a),
+        tool: a.tool.clone(),
+        input: a.input.clone(),
+        key: "k".into(),
+        plan: None,
+        kind: Kind::Request,
+        target: String::new(),
+    };
+    let plan = go_live_plan("chief", &[step]);
+    assert_eq!(
+        plan.actions[0].summary,
+        "Farm App Lead: Click “Save” on app.fictional-farm.example · the app can't tell what this click does"
+    );
+    // Any other card keeps its plain line.
+    let other = card("c2", "Bash", json!({ "command": "git push" }));
+    assert_eq!(words_of(&other), "Publish the experts (c2)");
+}

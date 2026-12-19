@@ -4048,11 +4048,22 @@ fn exact_text_block(caller: &store::Agent, tool: &str, input: &Value) -> Option<
     let ctx = super::autoallow::Ctx::for_agent(caller);
     let typed = super::browser_gate::typed_for(&caller.id, tool, input);
     let texts = super::outward::texts(tool, input, ctx.as_ref(), &typed);
-    Some(super::outward::card_block(&texts))
+    let on_page =
+        tool.starts_with(super::browser_gate::SERVER) || super::browser_gate::is_own_browser(tool);
+    Some(super::outward::card_block_for(&texts, on_page))
 }
 
-fn with_exact_text(summary: Option<String>, block: Option<String>) -> Option<String> {
+/// A card's plain line with its exact-text block: the words going out lead
+/// when the app has them; when it has none, what is done and why leads and
+/// that is said once after it, on the same line. Pure.
+pub(crate) fn with_exact_text(summary: Option<String>, block: Option<String>) -> Option<String> {
     match (summary, block) {
+        (Some(s), Some(b)) if b.starts_with(super::outward::NO_WORDS_ON_PAGE) => {
+            Some(match s.split_once("\n\n") {
+                Some((first, rest)) => format!("{first} {b}\n\n{rest}"),
+                None => format!("{s} {b}"),
+            })
+        }
         (Some(s), Some(b)) => Some(format!("{b}\n\n{s}")),
         (s, b) => s.or(b),
     }

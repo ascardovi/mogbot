@@ -35,6 +35,13 @@ At Bold and Unleashed, opening something in your browser (a LinkedIn post, a Sla
 issue, a tab) never asks, even when its name has a word like "Post" or "Merge" in it. Only the
 button that does the send asks, and only at Bold.
 
+A card for a click says what is clicked and where: "Click “Send” on mail.google.com". When the
+button has no name it says its kind and the form or dialog it is in ("Click the unnamed button in
+“Contact us” on …"); when the agent clicked a spot that is no button, it says the words shown there
+("Click the text “North field” on …"). Only when the app can read nothing does it say just "Click on
+<site>". If the app can't see the words being sent, it says so once: "The app can't see the text
+being sent; open Details or the page to check."
+
 ## What always asks
 
 At every stop, agents ask before spending money.

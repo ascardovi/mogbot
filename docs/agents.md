@@ -2491,7 +2491,8 @@ the page's host alone and by post/send verbs only. Another site, another
 owner or repo, paying, passwords and deleting (`browser_gate::plan_step`)
 still ask; an action done in the browser should name its site and path as
 its target (the tool's schema says so). A browser card's Details show the
-control and the page (`browser_gate::card_detail`), never a bare `ref_65`. An action may carry `text`, the exact words it
+control, the place it sits in, what is under a click by position and the
+page (`browser_gate::card_detail`), never a bare `ref_65`. An action may carry `text`, the exact words it
 sends, shown on the card; with the exact-text switch on, a send is covered
 only by an action whose `text` is what it sends (see "What each agent can do").
 
@@ -2544,7 +2545,9 @@ goes back up with its answer (taken out of its chat, the answer says
 record settles as "waiting on you", and the chat where the user asked ends on
 ONE go-live card, "Do these under your name?", listing every outward step
 left for the job, each named with the agent that prepared it (its own parked
-steps merged in). Its steps are kept beside the chat (`parked.jsonl`), so an
+steps merged in). A browser step's line is its card's title and its reason
+("Ops: Click “Save” on example.com · would submit it as you",
+`browser_gate::step_line`), never the summary's first line alone. Its steps are kept beside the chat (`parked.jsonl`), so an
 answer days later still knows them; Allow grants each step exactly as it was
 asked (a plan, a call, or a card's ask) and hands it back to that agent as a
 hand-off, whose answer comes back to report (`runner::go_live`). **That
@@ -3244,7 +3247,22 @@ place the independence level changes an approval, and only for the browser:
   reads the page or clicks "See more" runs.
 
 A browser card says what it would do in plain words ("Click “Send” on
-mail.google.com", "This would send it as you"), then what it types or fills and where and as whom (`browser::card_for`: the site last opened and the account found there, `browser_profiles`), with the raw call behind
+mail.google.com", "This would send it as you"). A click's title names what
+is clicked from what was read, never a guess (`browser_gate::click_words`):
+the control's name; for a control with no name, its role and the named
+dialog, form or region around it ("Click the unnamed button in “Contact us”
+on …", `axtree::render`'s `places`); for a click by position that lands on
+no control, the words the page shows there ("Click the text “North field”
+on …": `PageCdp::text_at`, looked up only once the gate has said ask, kept
+in `Page::at_point`, read by no decision); and "Click on <site>" only when
+none of that is known. A click the app can't tell asks with "The app can't
+tell what this click does, so it's asking."; when the exact-text card has
+no words to show, that is said once on the same line ("The app can't see
+the text being sent; open Details or the page to check.",
+`outward::NO_WORDS_ON_PAGE`) rather than leading the card. Known gaps: only
+the page's own frame is read, so a click inside an embedded frame is never
+named; a page with more than 1,500 worded elements, or one that takes over
+four seconds to measure, says nothing rather than part of the answer. Then what it types or fills and where and as whom (`browser::card_for`: the site last opened and the account found there, `browser_profiles`), with the raw call behind
 Details. Allowed steps leave only their line in "What it did". At launch every
 pending browser card expires with the rest (its turn is gone); when the user
 changes the level, an open browser card whose turn is still waiting and that

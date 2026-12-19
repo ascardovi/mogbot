@@ -420,13 +420,21 @@ fn page(conn: &Arc<Conn>, agent: &str, tab: &Owned) -> ExtPage {
     }
 }
 
-fn set_refs(agent: &str, tab: i64, refs: HashMap<String, RefTarget>) {
+fn set_refs(
+    agent: &str,
+    tab: i64,
+    refs: HashMap<String, RefTarget>,
+    places: HashMap<String, String>,
+) {
     let labels: HashMap<String, String> = refs
         .iter()
         .map(|(k, v)| (k.clone(), v.label.clone()))
         .collect();
     with(|s| s.refs.insert((agent.to_string(), tab), refs));
-    browser_gate::note_user_chrome_page(agent, |p| p.refs = labels);
+    browser_gate::note_user_chrome_page(agent, |p| {
+        p.refs = labels;
+        p.places = places;
+    });
 }
 
 fn ref_of(agent: &str, tab: i64, r: &str) -> Result<RefTarget, String> {
@@ -646,29 +654,32 @@ const MAX_POINT_LOOKUPS: usize = 400;
 pub fn smallest_under(boxes: &[(String, Vec<f64>)], x: f64, y: f64) -> Option<String> {
     // Only controls: a dialog or group holding the point says nothing about
     // an unlabelled button inside it, which stays unknown.
-    let control = |label: &str| {
+    axtree::under_point(boxes, x, y, |label| {
         let role = label.split_whitespace().next().unwrap_or("");
         POINT_ROLES.contains(&role)
-    };
-    boxes
-        .iter()
-        .filter(|(label, q)| q.len() == 8 && control(label))
-        .filter_map(|(label, q)| {
-            let xs = [q[0], q[2], q[4], q[6]];
-            let ys = [q[1], q[3], q[5], q[7]];
-            let (x0, x1) = (
-                xs.iter().cloned().fold(f64::MAX, f64::min),
-                xs.iter().cloned().fold(f64::MIN, f64::max),
-            );
-            let (y0, y1) = (
-                ys.iter().cloned().fold(f64::MAX, f64::min),
-                ys.iter().cloned().fold(f64::MIN, f64::max),
-            );
-            (x >= x0 && x <= x1 && y >= y0 && y <= y1 && x1 > x0 && y1 > y0)
-                .then(|| (label, (x1 - x0) * (y1 - y0)))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(label, _)| label.clone())
+    })
+}
+
+/// For a click by position that no control was found under and that is
+/// about to ask: what the page shows there, kept for its card's words only
+/// (`Page::at_point`; the gate has already decided, and never reads it).
+fn note_point_text(agent: &str, args: &Value) {
+    let Some((x, y)) = xy(args) else { return };
+    let found = (|| {
+        let conn = conn_for(agent).ok()?;
+        let tab = tab_for(agent, &conn, tab_arg(args)).ok()?;
+        page(&conn, agent, &tab).text_at(x, y)
+    })();
+    tracing::info!(
+        agent,
+        x,
+        y,
+        found = found.is_some(),
+        "[UserChrome] point text for a card"
+    );
+    browser_gate::note_user_chrome_page(agent, |p| {
+        p.at_point = found.map(|t| (x.round() as i64, y.round() as i64, t));
+    });
 }
 
 /// What the gate judges for `args`: a click by position whose control was
@@ -923,7 +934,7 @@ pub fn run(agent: &str, label: &str, name: &str, args: &Value) -> Result<Vec<Val
             } else {
                 r.text.clone()
             };
-            set_refs(agent, tab.tab_id, r.refs);
+            set_refs(agent, tab.tab_id, r.refs, r.places);
             let tab = refreshed(&conn, agent, &tab);
             note_where(agent, Some(&tab));
             Ok(vec![text(out)])
@@ -1884,6 +1895,12 @@ pub async fn dispatch_as(
                 Asker::Session => browser_gate::gate_session(agent, &tool, &judged),
                 Asker::Turn(_) => browser_gate::gate(agent, &tool, &judged, outside),
             };
+            // Decided. A click by position on no control that asks: its
+            // card says what the page shows there, when that can be read.
+            if gate == Gate::Ask && name == "click" && at.is_none() && args.get("ref").is_none() {
+                let (a, g) = (agent_id.to_string(), args.clone());
+                let _ = tokio::task::spawn_blocking(move || note_point_text(&a, &g)).await;
+            }
             match gate {
                 Gate::Allow | Gate::NotBrowser => {}
                 Gate::Refuse(why) => return ok(result(vec![text(why)], true)),

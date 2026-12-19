@@ -20,7 +20,8 @@ You can watch the teammate work in its own chat meanwhile.
 
 If the teammate needs your OK for something (a push, a send), you are asked once, in the chat where
 you asked: a "Do these under your name?" card listing every step left, each with the agent that
-prepared it. Nothing waits for you in the teammate's own chat. Allow, and each agent does its step
+prepared it. A step in a browser says what is clicked and where ("Click “Save” on example.com").
+Nothing waits for you in the teammate's own chat. Allow, and each agent does its step
 and reports back.
 
 Some asks are refused straight away, and the agent tells you why:
