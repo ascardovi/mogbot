@@ -4132,7 +4132,12 @@ send now**, and the working indicator sits above the run of queued messages
 at the end (what it's doing now, then what's waiting); ⌘↵ in the composer sends and interrupts at once. A message is
 queued when it was sent after the turn in progress began (`isQueued`: its `ts`
 is after `status.since`). `agents_interrupt` cancels the turn without dropping
-the queue (Stop drops it); the cut-off reply is kept as `stopped`, a note
+the queue (Stop drops it). The desk's **Send now** names its message
+(`message_id`): that chat's own waiting messages up to it go to the front of
+the queue in order, so the turn that follows answers it even when another
+chat's message was ahead, and a target that no longer waits (already read,
+gone, a routine's or outside text) stops nothing and the click says so. The
+phone sends no id and interrupts for the queue as it stands. In both cases the cut-off reply is kept as `stopped`, a note
 "Interrupted to read your new message" is recorded, and the next turn's prompt
 opens with `prompts::interrupted`: what it was working on, its last step, and
 that the work already done stands. A card the interrupted turn was waiting on

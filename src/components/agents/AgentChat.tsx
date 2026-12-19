@@ -1661,9 +1661,17 @@ export const AgentChat = memo(function AgentChat({
 
   const staged = attachments.items;
 
-  const interrupt = async () => {
+  const interrupt = async (messageId: string, clicked = false) => {
     try {
-      await interruptAgent(agent.id);
+      const accepted = await interruptAgent(agent.id, messageId);
+      if (clicked) {
+        showToast(
+          accepted
+            ? 'Stopping to read this now'
+            : 'Nothing to stop. It may already be reading this.',
+          'info'
+        );
+      }
     } catch (error) {
       showToast(formatCommandError(asCommandError(error)), 'error');
     }
@@ -1685,7 +1693,7 @@ export const AgentChat = memo(function AgentChat({
       );
       setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, id: message.id } : p)));
       upsertMessage(message);
-      if (now) await interrupt();
+      if (now) await interrupt(message.id);
     } catch (error) {
       setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, failed: true } : p)));
       showToast(formatCommandError(asCommandError(error)), 'error');
@@ -1728,7 +1736,7 @@ export const AgentChat = memo(function AgentChat({
         list.map((p) => (p.key === entry.key ? { ...p, id: message.id, files: undefined } : p))
       );
       upsertMessage(message);
-      if (now) await interrupt();
+      if (now) await interrupt(message.id);
     } catch (error) {
       setPending((list) => list.filter((p) => p.key !== entry.key));
       setDraft(typed);
@@ -1919,7 +1927,7 @@ export const AgentChat = memo(function AgentChat({
     setPending((list) => list.map((p) => (p.key === key ? { ...p, failed: false } : p)));
     void deliver(entry);
   });
-  const interruptNow = useStableEvent(() => void interrupt());
+  const interruptNow = useStableEvent((id: string) => void interrupt(id, true));
   const cancelEditing = useCallback(() => {
     setEditing(null);
     setReplying(null);
@@ -2052,7 +2060,7 @@ export const AgentChat = memo(function AgentChat({
                 sending={sending.get(m.id)}
                 tidying={m.id === HELD_ID}
                 onRetry={retry}
-                queued={m.id === queuedId}
+                queued={m.id === queuedId && !localIds.has(m.id) && m.id !== HELD_ID}
                 handed={m.id === queuedId && isHanded(m, turn)}
                 heard={isHeard(m, turn)}
                 onInterrupt={interruptNow}

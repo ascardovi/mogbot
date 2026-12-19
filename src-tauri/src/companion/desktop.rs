@@ -460,7 +460,7 @@ impl Backend for DesktopBackend {
     }
 
     async fn interrupt(&self, agent_id: &str) -> Result<bool, CommandError> {
-        cmd::agents_interrupt(agent_id.to_string()).await
+        cmd::agents_interrupt(agent_id.to_string(), None).await
     }
 
     async fn stop_step(&self, agent_id: &str) -> Result<String, CommandError> {

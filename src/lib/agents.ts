@@ -1645,7 +1645,8 @@ export const answerApproval = (
     choice,
   });
 /** Stop the turn in progress so what's queued sends now. */
-export const interruptAgent = (agentId: string) => invoke<boolean>('agents_interrupt', { agentId });
+export const interruptAgent = (agentId: string, messageId: string) =>
+  invoke<boolean>('agents_interrupt', { agentId, messageId });
 /** "Stop this step": end the command the agent is running; its turn carries on. Says what it did. */
 export const stopAgentStep = (agentId: string) => invoke<string>('agents_stop_step', { agentId });
 /** "Check on it": what the app can see of the turn now, in one line. Never interrupts it. */

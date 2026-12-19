@@ -345,7 +345,7 @@ async fn overnight(h: &H, ana: &store::Agent, ben: &store::Agent) -> Check {
         "New job for Ben: ask him with message_agent to run `echo JOB-RAN-77` in his shell and reply with what it printed. Then tell me what he said.",
     )
     .await?;
-    let cut = cmd::agents_interrupt(ana.id.clone())
+    let cut = cmd::agents_interrupt(ana.id.clone(), None)
         .await
         .map_err(|e| e.to_string())?;
     both_idle(h, &ana.id, &ben.id, 420).await?;

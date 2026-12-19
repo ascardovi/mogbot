@@ -5,7 +5,7 @@ afterEach(() => {
 });
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { ApprovalCard, ErrorLine, FreshHint, NoteLine } from './AgentChatItems';
+import { ApprovalCard, ErrorLine, FreshHint, NoteLine, UserBubble } from './AgentChatItems';
 import type { Agent, AgentMessage } from '../../lib/agents';
 import { onSwitcherRequest } from '../../lib/agentAccounts';
 
@@ -17,6 +17,27 @@ const approvalMessage: AgentMessage = {
   text: '',
   approval: { requestId: 'r1', title: 'Run a command', detail: 'npm test', status: 'pending' },
 };
+
+it('Send now identifies the queued message and disappears after handoff', () => {
+  const onInterrupt = vi.fn();
+  const props = {
+    agent: { id: 'acme', name: 'Acme' } as Agent,
+    message: {
+      ...approvalMessage,
+      kind: 'user' as const,
+      approval: undefined,
+      text: 'Do this first',
+    },
+    queued: true,
+    onInterrupt,
+    colorwayOf: () => undefined,
+  };
+  const { rerender } = render(<UserBubble {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
+  expect(onInterrupt).toHaveBeenCalledWith('m1');
+  rerender(<UserBubble {...props} handed />);
+  expect(screen.queryByText('Send now')).toBeNull();
+});
 
 describe('ApprovalCard', () => {
   it('a request the Mac marked risky wears the warning icon; others don’t', () => {

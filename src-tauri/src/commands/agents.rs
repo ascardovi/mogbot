@@ -1735,8 +1735,11 @@ pub async fn agents_check_on(agent_id: String) -> Result<String, CommandError> {
 /// next turn is told what it was doing when it was cut off.
 #[tauri::command]
 #[tracing::instrument]
-pub async fn agents_interrupt(agent_id: String) -> Result<bool, CommandError> {
-    Ok(runner::interrupt(&agent_id))
+pub async fn agents_interrupt(
+    agent_id: String,
+    message_id: Option<String>,
+) -> Result<bool, CommandError> {
+    Ok(runner::interrupt(&agent_id, message_id.as_deref()))
 }
 
 /// `always`: allow, and keep allowing what the card offered to (its stored

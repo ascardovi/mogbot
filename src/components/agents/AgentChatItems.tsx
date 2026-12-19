@@ -424,7 +424,7 @@ interface UserBubbleProps extends Arrival {
   handed?: boolean;
   /** Read by the turn in progress, mid-turn. */
   heard?: boolean;
-  onInterrupt?: () => void;
+  onInterrupt?: (id: string) => void;
   /** You're driving the agent's session: it waits for the hand-back, and nothing interrupts. */
   driven?: boolean;
   /** Still copying its files in: the files as staged, shown while it sends. */
@@ -597,7 +597,7 @@ export const UserBubble = memo(function UserBubble({
           <span aria-hidden>·</span>
           <TextButton
             tabIndex={0}
-            onClick={onInterrupt}
+            onClick={() => onInterrupt?.(message.id)}
             title="Stop what it’s doing and send this now (⌘↵ when sending)"
           >
             Send now

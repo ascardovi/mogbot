@@ -1024,7 +1024,9 @@ async fn stop(h: &H) -> Check {
     h.send(&a.id, "Forget the story. Reply with just: switched")
         .await?;
     ensure(
-        cmd::agents_interrupt(a.id.clone()).await.unwrap_or(false),
+        cmd::agents_interrupt(a.id.clone(), None)
+            .await
+            .unwrap_or(false),
         "interrupt refused",
     )?;
     h.turn(&a.id).await?;

@@ -414,7 +414,13 @@ pub(super) fn owes_reply(runtimes: &HashMap<String, Runtime>, agent_id: &str) ->
 /// one answered. That turn
 /// is told what it was doing when it was cut off, if it was doing it in the
 /// same chat. Nothing queued there, nothing to interrupt for: false.
-pub fn interrupt(agent_id: &str) -> bool {
+///
+/// `message_id` (the desk's Send now on one message) names the message it
+/// is for: that chat's waiting messages go first, and a message that no
+/// longer waits (read already, gone, never the user's own) stops nothing.
+/// `None` (the phone, ⌘↵ from older callers) interrupts for the queue as
+/// it stands.
+pub fn interrupt(agent_id: &str, message_id: Option<&str>) -> bool {
     let mut runtimes = RUNTIMES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(runtime) = runtimes.get_mut(agent_id) else {
         return false;
@@ -425,10 +431,83 @@ pub fn interrupt(agent_id: &str) -> bool {
     let Some(cancel) = runtime.cancel.clone() else {
         return false;
     };
+    if let Some(id) = message_id {
+        if !prioritize_message(runtime, id) {
+            return false;
+        }
+        // Asked for already (a second click): the message is first now, and
+        // the turn is told to stop once, not twice.
+        if runtime.interrupt {
+            save_inbox(agent_id, &runtime.queue);
+            return true;
+        }
+    }
     save_inbox(agent_id, &runtime.queue);
     runtime.interrupt = true;
     cancel.notify_one();
     true
+}
+
+/// A stale button must never stop another job. The chosen message and the
+/// user's own waiting messages before it in the same chat go to the front,
+/// in order; everything else keeps its order behind them.
+fn prioritize_message(runtime: &mut Runtime, id: &str) -> bool {
+    let direct = |m: &Inbound| {
+        matches!(m.from, From::User)
+            && m.room.is_none()
+            && !m.routine
+            && !m.outside
+            && m.resume == 0
+    };
+    let heard = super::steer::heard_ids(runtime);
+    let waiting = |m: &Inbound| direct(m) && !heard.contains(&m.id);
+    let Some(index) = runtime
+        .queue
+        .iter()
+        .position(|m| !id.is_empty() && m.id == id && waiting(m))
+    else {
+        return false;
+    };
+    let place = place_of(runtime.queue[index].conversation.as_deref());
+    let (first, rest): (Vec<_>, Vec<_>) = runtime
+        .queue
+        .drain(..=index)
+        .partition(|m| waiting(m) && place_of(m.conversation.as_deref()) == place);
+    for message in first.into_iter().chain(rest).rev() {
+        runtime.queue.push_front(message);
+    }
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn send_now_targets_only_waiting_user_messages_in_order() {
+    let mut runtime = Runtime::default();
+    for (id, chat) in [
+        ("other", "b"),
+        ("first", "a"),
+        ("routine", "a"),
+        ("chosen", "a"),
+        ("later", "b"),
+    ] {
+        let mut m = user_inbound(id, id.into(), Some(id.into()));
+        m.conversation = Some(chat.into());
+        m.routine = id == "routine";
+        runtime.queue.push_back(m);
+    }
+    assert!(!prioritize_message(&mut runtime, "gone"));
+    assert!(!prioritize_message(&mut runtime, "routine"));
+    assert_eq!(runtime.queue[0].id, "other");
+    assert!(prioritize_message(&mut runtime, "chosen"));
+    assert_eq!(same_place_prefix(&runtime.queue), 2);
+    assert_eq!(
+        runtime
+            .queue
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "chosen", "other", "routine", "later"]
+    );
 }
 
 /// The app's own quiet turn (a memory tidy, a compaction) gives way: it is
