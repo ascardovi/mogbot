@@ -76,10 +76,7 @@ import {
   answeredWords,
   cantAlwaysAllow,
 } from '../../../packages/companion-protocol/src/answeredFrom';
-import {
-  checkInHead,
-  STEP_IN_RETIRED_LINE,
-} from '../../../packages/companion-protocol/src/cardWords';
+import { STEP_IN_RETIRED_LINE } from '../../../packages/companion-protocol/src/cardWords';
 import { viaLabel } from '../../../packages/companion-protocol/src/model';
 import { AgentSettingsChange } from './AgentSettingsChange';
 import { AgentSkillCardBody } from './AgentSkills';
@@ -797,32 +794,8 @@ function ErrorText({ message }: { message: AgentMessage }) {
   );
 }
 
-/**
- * "Scheduled" (one-time) or "Routine" (repeating), centred like the agent-to-agent lines, with the note
- * the agent left itself. A late one says so: the app was closed when it was due.
- * One you ran from the schedule popover says that instead.
- */
-export const CheckInLine = memo(function CheckInLine({
-  message,
-  arrived,
-}: { message: AgentMessage } & Arrival) {
-  // Worded once for the desk and the phone (`checkInHead`).
-  const [label, ...rest] = checkInHead(message.checkIn).split(' · ');
-  return (
-    <div
-      className="agent-checkin"
-      data-arrived={arrived || undefined}
-      data-message-ids={message.id}
-    >
-      <span className="agent-peer__line">
-        <RoutineIcon size={12} />
-        {label}
-        {rest.length > 0 && <span className="agent-checkin__late">· {rest.join(' · ')}</span>}
-      </span>
-      <span className="agent-checkin__note">{message.text}</span>
-    </div>
-  );
-});
+/** A routine's run: its name as the line, the instruction behind Show (`AgentRoutineLine`). */
+export { CheckInLine } from './AgentRoutineLine';
 
 /**
  * Something Ship Studio did for the agent, said quietly so it never happens

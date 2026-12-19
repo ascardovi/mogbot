@@ -457,6 +457,25 @@
   margin-top: auto;
 }
 
+/* The live row is the top of the composer's stack, not the tail of the last
+   turn: when it ends the conversation, the column's end padding is the dock's
+   small gap (the bars' own gap to the composer), and the row keeps the clear
+   gap above it (`--agents-working-gap`). The padding eases with the row's own
+   open and close, so the last line doesn't step when a turn starts or ends. */
+.agent-chat__messages {
+  transition: padding-bottom var(--transition-interaction);
+}
+
+.agent-chat__messages:has(> .agent-chat__row--working:last-child) {
+  padding-bottom: var(--agents-dock-gap);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-chat__messages {
+    transition: none;
+  }
+}
+
 /* Rhythm: a run from one speaker sits tight; a change of speaker breathes.
    A card is its own object, so it breathes even after its agent's bubble. */
 /* (Same for the markdown's own `+` rules below: `:not(:first-child)` says the
@@ -729,7 +748,10 @@
   > .agent-message__actions {
   position: absolute;
   bottom: 0;
-  left: calc(var(--spacing-2xs) * -1);
+  /* On the reply's text edge (the bubble's inset, less the time's own 2px),
+     the column the "Worked" line's chevron sits in: flush with the bubble's
+     outer edge it read as a stray line belonging to nothing. */
+  left: calc(var(--spacing-md) - var(--spacing-2xs));
 }
 
 /* Every line of the history skips paint while off screen
@@ -767,8 +789,12 @@
   transition: opacity var(--transition-interaction-fast);
 }
 
+/* On hover, or keyboard focus on the message or something in it. Not plain
+   focus-within: a click on the reply or its "Worked" line leaves focus
+   there, and its time then stayed up after the pointer had gone. */
 .agent-chat__row:hover .agent-message__actions,
-.agent-chat__row:focus-within .agent-message__actions {
+.agent-chat__row:focus-visible .agent-message__actions,
+.agent-chat__row:has(:focus-visible) .agent-message__actions {
   opacity: 1;
 }
 

@@ -838,7 +838,9 @@ body[data-agent-dragging] * {
   user-select: none;
 }
 
-/* A working row's 6px grey dot before its step; the clock is in the time column. */
+/* A working row's 6px dot before its step, in the running colour the panel's
+   Now rows use (one dot colour per state, wherever it shows); the clock is in
+   the time column. */
 .agents-list__working-dot {
   flex: 0 0 auto;
   align-self: center;
@@ -846,7 +848,7 @@ body[data-agent-dragging] * {
   height: 6px; /* css-ok: the spec's 6px mark */
   margin-right: var(--spacing-xs);
   border-radius: var(--radius-pill);
-  background: var(--text-muted);
+  background: var(--status-running);
 }
 
 /* ------------------------------------------------- narrow (under 240px) */

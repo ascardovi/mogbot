@@ -1,6 +1,6 @@
 /**
  * To-dos from before this update (`agents/old_todos.rs`): the old app-kept
- * task list, frozen. Shown once per agent as one collapsed card; Keep in
+ * task list, frozen. Shown once per agent as one bar above the composer; Keep in
  * memory or Clear, and nothing restarts on its own.
  *
  * @module lib/oldTodos
@@ -28,7 +28,8 @@ export function oldTodosTitle(count: number): string {
 }
 
 export const OLD_TODOS_WORDS = {
-  body: 'Agents keep their own to-do lists now. These were on the old list; none of them will start again on its own.',
+  /** The bar's second line. */
+  detail: 'Agents keep their own to-do lists now. None of these will start again on its own.',
   keep: 'Keep in memory',
   clear: 'Clear',
   show: 'Show them',

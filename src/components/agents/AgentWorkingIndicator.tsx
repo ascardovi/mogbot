@@ -1,7 +1,7 @@
 /**
- * The live row at the end of the chat while an agent works, just above the
- * composer. One row, never a stack: the agent's key (`AgentKey`), pressed
- * while it works, what it's doing now in body text with a soft shimmer, then
+ * The live row at the end of the chat while an agent works, the top of the
+ * composer's stack (8px above it, a clear gap under the last line). One row:
+ * the agent's key (`AgentKey`) at rest, what it's doing now in body text with a soft shimmer, then
  * muted how many steps so far and how long the turn has run, and "View":
  *
  *   [key] Running the Cypress tests  5 steps · 6:02      View ›   Stop this step
@@ -167,7 +167,8 @@ export function WorkingIndicator({
           id={agent.id}
           name={agent.name}
           color={agent.color}
-          state={!step.quiet && !leaving ? 'working' : 'idle'}
+          // At rest: the words' shimmer says it is working, the key says who.
+          state="idle"
           size="sm"
         />
       ) : (

@@ -27,6 +27,12 @@ than every 30 minutes.
 Each routine can be paused, edited, cancelled, or run now with **Run now** (which doesn't move its
 next time). **Past runs** shows what came of the last 10.
 
+In the chat, each run starts with one quiet line naming the routine ("Routine · Services health
+check"); **Show** opens the full instruction you gave it. When a routine runs several times in a row
+and gives the same short answer each time, the chat shows one line for all of them ("ran 3 times,
+same answer") with the answer once; **Show** lists every run. Anything different, a question, a
+result or a request is always shown on its own.
+
 To see every agent's routines in one list, open the **gear** at the foot of the sidebar and choose **Routines**. **Pause all
 routines…** and **Resume all routines…** are there too.
 

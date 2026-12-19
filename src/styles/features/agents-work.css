@@ -340,7 +340,8 @@
   content-visibility: visible;
 }
 
-/* 10px under the last bubble or card, never a paragraph apart (more specific than
+/* The dock's clear gap under the last bubble or card: it belongs to the composer
+   below it, not to the turn above (more specific than
    the rule that gives a reply following a reply its 16px). */
 .agent-chat__messages > .agent-chat__row.agent-chat__row--agent.agent-chat__row--working {
   margin-top: var(--agents-working-gap);
@@ -403,23 +404,26 @@
   align-items: center;
   gap: var(--spacing-sm);
   min-width: 0;
-  min-height: var(--control-height-large);
+  /* The line's whole height, so the gaps above and below it are the row's. */
+  min-height: var(--agents-working-height);
   margin: 0;
-  padding: 0 var(--spacing-sm) 0 var(--spacing-md);
+  padding: 0 var(--spacing-md);
   font: inherit;
   color: inherit;
   text-align: left;
   cursor: pointer;
   background: var(--surface-panel);
+  /* The composer's own edge and corners: the two read as one stack. */
   border: var(--border-width-default) solid var(--border-default);
-  border-radius: var(--radius-card);
+  border-radius: var(--agents-composer-radius);
   transition:
-    background var(--transition-interaction),
-    border-color var(--transition-interaction);
+    background var(--motion-hover),
+    border-color var(--motion-hover);
 }
 
-.agent-working__toggle:hover,
-.agent-working__toggle[aria-expanded='true'] {
+/* Hover only: with the panel open the row is the same row, its word says
+   Hide. A filled "on" state made the stack's top heavier than the composer. */
+.agent-working__toggle:hover {
   background: var(--button-surface-hover);
   border-color: var(--border-strong);
 }
@@ -438,19 +442,17 @@
   flex: 0 0 auto;
   align-items: center;
   gap: var(--spacing-2xs);
-  font-size: var(--font-size-body-md);
-  font-weight: var(--font-weight-label);
-  color: var(--text-secondary);
+  /* Quiet: the row is the control, this only says which way it goes. */
+  font-size: var(--font-size-body-sm);
+  color: var(--text-muted);
 }
 
-.agent-working__toggle:hover .agent-working__view,
-.agent-working__toggle[aria-expanded='true'] .agent-working__view {
+.agent-working__toggle:hover .agent-working__view {
   color: var(--text-primary);
 }
 
 /* On the raised surface the muted ink is under 4.5:1: the count steps up. */
-.agent-working__toggle:hover .agent-working__meta,
-.agent-working__toggle[aria-expanded='true'] .agent-working__meta {
+.agent-working__toggle:hover .agent-working__meta {
   color: var(--text-secondary);
 }
 

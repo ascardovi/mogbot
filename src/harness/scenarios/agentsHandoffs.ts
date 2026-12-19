@@ -44,7 +44,7 @@ export const agentsHandoffsScenarios: Scenario[] = [
     id: 'agents-old-todos',
     title: 'Agents — to-dos from before the update',
     looksRightWhen:
-      'One card in Lead Gen’s chat: “3 to-dos from before this update”, one line of body with “Show them”, then Clear and Keep in memory (neutral). The list stays folded until Show them.',
+      'One bar above Lead Gen’s composer (not a card in the chat): “3 to-dos from before this update”, “None of them will start again on its own.” under it, then quiet Show them and Clear and a neutral Keep in memory. The list stays folded until Show them.',
     openSelector: AGENTS_TAB,
     requires: '[data-testid="old-todos"]',
     viewport: { width: 1280, height: 860 },
@@ -58,7 +58,8 @@ export const agentsHandoffsScenarios: Scenario[] = [
   {
     id: 'agents-old-todos-open',
     title: 'Agents — to-dos from before the update, shown',
-    looksRightWhen: 'The same card with its three titles listed under the body line.',
+    looksRightWhen:
+      'The same bar, opened: one sentence saying agents keep their own lists now, then its three titles, under the bar’s row.',
     openSelector: AGENTS_TAB,
     requires: '[data-testid="old-todos"]',
     viewport: { width: 1280, height: 860 },
@@ -70,7 +71,7 @@ export const agentsHandoffsScenarios: Scenario[] = [
     steps: [
       { click: '[data-agent-id="leadgen"]' },
       { wait: 400 },
-      { click: '[data-testid="old-todos"] .agent-old-todos__line button' },
+      { click: '[data-testid="old-todos"] .agent-bar__actions button', text: 'Show them' },
       { wait: 200 },
     ],
   },

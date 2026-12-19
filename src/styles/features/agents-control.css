@@ -9,7 +9,7 @@
    wraps: the cut-off half of a note is usually the reassuring part. */
 .agent-note {
   align-self: center;
-  max-width: min(480px, 100%);
+  max-width: min(var(--agents-quiet-measure), 100%);
   font-size: var(--font-size-body-sm);
   line-height: var(--line-height-help);
   color: var(--text-muted);

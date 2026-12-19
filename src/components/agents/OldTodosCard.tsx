@@ -1,8 +1,8 @@
 /**
- * One collapsed card in an agent's chat: its open lines from the old task
- * list (`lib/oldTodos`). Keep in memory puts one line naming them in its
- * memory; Clear just puts the card away. Either way the old file is kept,
- * renamed, and nothing restarts on its own.
+ * One bar above an agent's composer: its open lines from the old task list
+ * (`lib/oldTodos`). Keep in memory puts one line naming them in its memory;
+ * Clear just puts the bar away. Either way the old file is kept, renamed,
+ * and nothing restarts on its own.
  *
  * @module components/agents/OldTodosCard
  */
@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { ListIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { TextButton } from '../primitives/TextButton';
-import { AgentCard } from './AgentCard';
+import { ConversationBar } from './AgentCard';
 import { useAsyncState } from '../../hooks/useAsyncState';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { asCommandError, formatCommandError } from '../../lib/errors';
@@ -45,29 +45,29 @@ export function OldTodosCard({ agentId }: { agentId: string }) {
       .finally(() => setBusy(false));
   };
 
+  // A one-time notice, so a Bar above the composer (the conversation's state
+  // until it's answered), not a card in the history: one line and its two
+  // answers, with the lines themselves behind Show them.
   return (
-    <AgentCard
-      className="agent-old-todos"
+    <ConversationBar
       data-testid="old-todos"
-      icon={<ListIcon size={14} />}
+      icon={<ListIcon size={12} />}
       title={oldTodosTitle(data.count)}
+      detail={OLD_TODOS_WORDS.detail}
       actions={
         <>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => answer(false)}>
+          <TextButton onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            {open ? OLD_TODOS_WORDS.hide : OLD_TODOS_WORDS.show}
+          </TextButton>
+          <TextButton disabled={busy} onClick={() => answer(false)}>
             {OLD_TODOS_WORDS.clear}
-          </Button>
-          <Button variant="strong" size="compact" disabled={busy} onClick={() => answer(true)}>
+          </TextButton>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => answer(true)}>
             {OLD_TODOS_WORDS.keep}
           </Button>
         </>
       }
     >
-      <p className="agent-old-todos__line">
-        {OLD_TODOS_WORDS.body}{' '}
-        <TextButton onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          {open ? OLD_TODOS_WORDS.hide : OLD_TODOS_WORDS.show}
-        </TextButton>
-      </p>
       {open && (
         <ul className="agent-old-todos__list">
           {data.titles.map((t, i) => (
@@ -75,6 +75,6 @@ export function OldTodosCard({ agentId }: { agentId: string }) {
           ))}
         </ul>
       )}
-    </AgentCard>
+    </ConversationBar>
   );
 }

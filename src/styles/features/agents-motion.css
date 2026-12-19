@@ -120,13 +120,14 @@
 
 /* The transcript fades out under the header and above the composer instead
    of hard-cutting. The band sits inside the messages' own padding, so at
-   rest nothing is faded. */
+   rest nothing is faded: at the bottom it is the dock's small gap, which is
+   all that is ever under the live row pinned there. */
 .agent-chat__scroll {
   mask-image: linear-gradient(
     to bottom,
     transparent,
     black var(--agents-motion-edge-fade),
-    black calc(100% - var(--agents-motion-edge-fade)),
+    black calc(100% - var(--agents-dock-gap)),
     transparent
   ); /* css-ok: mask alpha, not a colour */
 }
@@ -267,6 +268,21 @@
   animation: agents-motion-fade-in var(--transition-interaction) backwards;
 }
 
+/* ------------------------------------------------- the panel beside */
+
+/* The panel beside the chat (AgentActivity) arrives as a whole; inside it,
+   what is new arrives the same quiet way. The open card is keyed by its
+   request, so the next one comes up with a short rise when one is answered;
+   a row that joins Now, or moves to Done, fades in where it lands. Opacity
+   and a 2px rise only: nothing is resized, nothing takes focus. */
+.activity-card {
+  animation: agents-motion-swap-in var(--motion-arrive) backwards;
+}
+
+:is(.activity-row, .activity-turn, .activity-more, .activity-quiet) {
+  animation: agents-motion-fade-in var(--motion-arrive) backwards;
+}
+
 /* ---------------------------------------------------- menus & modals */
 
 /* Agents' dropdowns (model, switcher, scheduled) open from their top-right
@@ -332,7 +348,9 @@
   .agent-composer__notice,
   .agents-list__status > *,
   .agents-team__group[data-arrived],
-  .agents-team__row[data-arrived] {
+  .agents-team__row[data-arrived],
+  .activity-card,
+  :is(.activity-row, .activity-turn, .activity-more, .activity-quiet) {
     animation: none;
   }
 

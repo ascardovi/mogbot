@@ -53,8 +53,8 @@ people who make the app: " in the Chief's message box for you to finish and send
 shows you the exact report on a card before it goes). To see it again, press ⌘K and choose **What
 changed with agents**.
 
-If an agent had to-dos on the list the app used to keep, its chat shows them once, folded, as
-"N to-dos from before this update": **Keep in memory** puts one line about them in its memory,
+If an agent had to-dos on the list the app used to keep, its chat shows them once, in a bar above
+the message box, as "N to-dos from before this update": **Keep in memory** puts one line about them in its memory,
 **Clear** puts them away. A paused agent that has messages from teammates waiting is named once in
 the Chief's chat; they run when you resume it.
 

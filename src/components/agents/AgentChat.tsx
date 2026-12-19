@@ -229,6 +229,8 @@ import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGui
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
 import { announcementShows, ChiefAnnouncement } from './ChiefAnnouncement';
 import { OldTodosCard } from './OldTodosCard';
+import { foldQuietRuns } from './AgentRoutineLine';
+import { quietRunGroups } from '../../lib/routineLines';
 import {
   ANNOUNCEMENT,
   announcementAnsweredThisLaunch,
@@ -2229,9 +2231,18 @@ export const AgentChat = memo(function AgentChat({
       localIds,
     ]
   );
+  // A routine's runs that each gave the same short answer read as one line.
+  const quietRuns = useMemo(() => quietRunGroups(items), [items]);
   const folded = useMemo(
-    () => foldRows(history, items.slice(startIndex), rewound, chatItemIds, openFolds, toggleFold),
-    [history, items, startIndex, rewound, openFolds, toggleFold]
+    () =>
+      foldQuietRuns(
+        foldRows(history, items.slice(startIndex), rewound, chatItemIds, openFolds, toggleFold),
+        quietRuns,
+        startIndex,
+        openFolds,
+        toggleFold
+      ),
+    [history, items, startIndex, rewound, openFolds, toggleFold, quietRuns]
   );
   // The working line goes in after: what it's doing changes every step, and
   // must not rebuild the history around it.
@@ -2484,10 +2495,6 @@ export const AgentChat = memo(function AgentChat({
                           {/* Our one-time note after an update; ahead of the phone offer, which
               then waits for the next launch. */}
                           {announcing && <ChiefAnnouncement chiefId={agent.id} />}
-                          {/* Its open lines from the old task list, once (`old_todos`). */}
-                          {engineReady && !busy && (
-                            <OldTodosCard key={agent.id} agentId={agent.id} />
-                          )}
                           {/* The phone, offered once the first thing asked for is back. */}
                           {agent.isMain &&
                             engineReady &&
@@ -2593,6 +2600,13 @@ export const AgentChat = memo(function AgentChat({
                               id: 'secret',
                               node: engineReady && (
                                 <LiveSecretHint agentId={agent.id} agentName={agent.name} />
+                              ),
+                            },
+                            {
+                              // Its open lines from the old task list, once (`old_todos`).
+                              id: 'oldTodos',
+                              node: engineReady && !busy && (
+                                <OldTodosCard key={agent.id} agentId={agent.id} />
                               ),
                             },
                             {

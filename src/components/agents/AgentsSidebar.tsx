@@ -740,7 +740,10 @@ const AgentRow = memo(function AgentRow({
             id={agent.id}
             name={agent.name}
             color={agent.color}
-            state={agentKeyState(agent)}
+            // At rest in the list (as in the panel beside the chat): the dot
+            // and the words on the row's line say working or needs you. Only
+            // an agent out of usage keeps its dimmed key.
+            state={agentKeyState(agent) === 'paused' ? 'paused' : 'idle'}
             size="md"
           />
           <span className="agents-list__text">

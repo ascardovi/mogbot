@@ -53,6 +53,8 @@
   --agents-reply-line-height: 32px;
   --agents-reply-cancel: 26px;
   --agents-user-bubble-max: 560px;
+  /* The measure of every quiet centred line in a chat (notes, routine lines). */
+  --agents-quiet-measure: 480px;
   --size-new-agent-width: 560px;
   --size-new-agent-field: 40px;
   --size-new-agent-dot: 28px;
@@ -65,6 +67,8 @@
   --size-usage-line-bar: 48px;
   /* The band at the bottom of the sidebar list that fades into the footer. */
   --size-sidebar-footer-fade: calc(var(--space-32) + var(--space-16));
+  /* The list's top edge once it has scrolled under what is pinned above it. */
+  --size-sidebar-top-fade: var(--space-24);
   --size-sidebar-section-row: 22px;
   --size-sidebar-shortcut: 21px;
 
@@ -426,12 +430,19 @@
   /* The working line's height (agents-work.css, .agent-working__line): one
      reading line. A reply's first streamed line holds this height so the line
      hands off in place. */
-  /* The working row (AgentWorkingIndicator): 40px tall, 10px under the last bubble or card, and
-     a phrase that swaps in over 150ms. */
+  /* What docks above the composer (the live row, the bars) is one stack with
+     the composer: one small gap between its parts, and one clear gap between
+     the last line of the conversation and the stack. Never a third distance. */
+  --agents-dock-gap: var(--spacing-sm);
+  --agents-dock-clear: var(--spacing-xl);
+  /* The working row (AgentWorkingIndicator): 40px tall, the dock's clear gap
+     under the last bubble or card, and a phrase that swaps in over 150ms. */
   --agents-working-height: 40px;
-  --agents-working-gap: 10px;
+  --agents-working-gap: var(--agents-dock-clear);
   --agents-working-swap: 150ms;
-  --agents-motion-working-height: calc(var(--font-size-subhead) * 1.4);
+  /* What the row opens to and closes from: its real height, so neither ends
+     in a jump. */
+  --agents-motion-working-height: var(--agents-working-height);
   /* The working line's lead column (and the steps' icon column): the agent's
      key (AgentKey, size sm) sits in it, pressed while it works. */
   --agents-key-size: calc(var(--spacing-lg) + var(--spacing-sm)); /* 24px */

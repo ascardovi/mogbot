@@ -278,6 +278,8 @@ export const BAR_ORDER = [
   'engine',
   'secret',
   'dictation',
+  // A one-time notice, least urgent: it folds first.
+  'oldTodos',
 ] as const;
 export type BarId = (typeof BAR_ORDER)[number];
 

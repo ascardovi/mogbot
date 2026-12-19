@@ -1816,7 +1816,19 @@ at once still reads as one product:
 - **Line** — one quiet centred sentence, no surface, that wraps (never cut
   with an ellipsis: the cut half is usually the reassuring part). Something
   that happened: notes, the fresh nudge, "Started fresh · memory kept", a
-  usage limit. At most one text action.
+  usage limit. At most one text action. A routine's run is one too
+  (`AgentRoutineLine.tsx`): "Routine · Services health check", the routine's
+  name read from its instruction (`routineLabel` in `lib/routineLines.ts`:
+  the first line up to a sentence end, an aside, a colon, anything quoted or
+  a path; never a path or a command), with the whole instruction behind
+  **Show**. Runs of one routine in a row that each gave the same short
+  answer are one line, "Routine · Services health check · ran 3 times, same
+  answer", with the answer once under it and **Show** for every run
+  (`quietRunGroups`: the routine's own on-time runs, the same instruction,
+  each followed by one plain reply of at most 280 characters, word for word
+  the same, with nothing but a time divider between; a card, a result,
+  blocks, a question, files or a different answer is never folded). Display
+  only: nothing stored changes.
 - **Card** (`AgentCard`) — something that wants a decision or holds a
   result: approvals, a session's question, secret requests, import consent
   and review, the change card, the result card (`share_result`; a project
@@ -1832,7 +1844,11 @@ at once still reads as one product:
 - **Bar** (`ConversationBar`, stacked by `ConversationBars`) — the state of
   this conversation until it ends, in the reading column directly above the
   composer, in a fixed order: import, other agents' requests, what the engine can't do, a
-  key in the draft, dictation blocked. At most two show; the rest fold into
+  key in the draft, dictation blocked, to-dos from before an update. The bars,
+  the live row while the agent works and the composer are one stack: the same
+  width, corner and hairline, `--agents-dock-gap` (8px) between its parts and
+  `--agents-dock-clear` (24px) between the last line of the conversation and
+  the stack, never a third distance. At most two show; the rest fold into
   "N more". A key in the draft never folds: it guards something the user is
   about to do and can't take back, so it always shows and the others fold
   around it. A bar says the state, never repeats the card's question, and
@@ -7059,7 +7075,11 @@ cards.
   under the name is one line, cut with an ellipsis; a working row's step is
   steadied (`useSteadyLine`, the phone's rule shared in the protocol package:
   1.8s per step, "Thinking" only after 2.5s) and its time sits in a fixed
-  column of tabular figures. Other lists
+  column of tabular figures. Keys in the list are at rest (only an agent out
+  of usage dims); a working row's dot is the running blue the panel's Now
+  rows use, a waiting row's pill the amber. Scrolled, rows fade out under the
+  pinned Needs you row over 24px (`data-more-above`, `useMoreBelow`), as they
+  do into the footer. Other lists
   (switcher, Quick Entry) still use `sortAgents` (pinned, then recency).
 - **Folders** (`agents/folders.rs`, `lib/agentGroups.ts`, `AgentGroupParts.tsx`),
   optional: nothing shows until the first folder is made ("Website", "SEO",
@@ -8044,8 +8064,8 @@ a board in the Chief's briefing: each engine keeps its own to-do list, and
 what one agent asked another is `<home>/handoffs.jsonl` (`runner::handoffs`,
 "Asking a teammate"), which now feeds the sidebar's subline and the phone's
 tasks. An old `tasks.jsonl` is read-only: its
-open lines show once in the agent's chat as "N to-dos from before this
-update", collapsed, with **Keep in memory** (one line in its memory) or
+open lines show once as one bar above the agent's composer, "N to-dos from
+before this update" (the lines behind **Show them**), with **Keep in memory** (one line in its memory) or
 **Clear** (the file is renamed `tasks.before-update.jsonl`, never deleted;
 `agents/old_todos.rs`). The task edit commands (`agents_task_add` / `move` /
 `drop`, phone `agents.taskAdd` / `taskMove` / `taskDrop`) answer "Agents keep
@@ -8321,7 +8341,7 @@ The draft card's title and account line are read, never guessed (`draftTitle`, `
 
 ## The working indicator
 
-One row at the end of the chat (`AgentWorkingIndicator`; the phone's `LiveStep`): the agent's key and one phrase from the step the Mac observed, never a new model call (`indicatorWords` in `packages/companion-protocol/src/workIndicator.ts`, shared). "Working on it" only before any step; the step's own words otherwise; "3 of 8" only when the step reports `progress` (a newer Mac field, not computed here); the timer from 8s (`formatDuration`); no new step or sign of life for a minute reads "Still working" without the shimmer; a chat with a waiting card says "Needs your OK on N" with a real Review that opens Needs you (`needsOkLine`, `okWhat`). 40px tall (`--agents-working-height`), 10px under the last bubble or card (`--agents-working-gap`), phrases swap in over 150ms (`--agents-working-swap`). Harness scenarios `agents-working-*` (and `-390`). Bubbles: yours `--surface-inverse`/`--text-on-inverse`, the agent's `color-mix(text-primary 7%)`, `--radius-bubble` 18 with a 6px tail (`--radius-bubble-tail`); the phone's `surfaceBubbleUser`, `textOnBubbleUser`, `surfaceBubbleAgent`, `composer.tail`.
+One row at the end of the chat (`AgentWorkingIndicator`; the phone's `LiveStep`): the agent's key and one phrase from the step the Mac observed, never a new model call (`indicatorWords` in `packages/companion-protocol/src/workIndicator.ts`, shared). "Working on it" only before any step; the step's own words otherwise; "3 of 8" only when the step reports `progress` (a newer Mac field, not computed here); the timer from 8s (`formatDuration`); no new step or sign of life for a minute reads "Still working" without the shimmer; a chat with a waiting card says "Needs your OK on N" with a real Review that opens Needs you (`needsOkLine`, `okWhat`). 40px tall (`--agents-working-height`), the top of the composer's stack: 24px under the last bubble or card (`--agents-working-gap`, the dock's clear gap) and 8px above the composer (`--agents-dock-gap`), with the composer's corner and hairline; its key is at rest, the words' shimmer says working, and "View ›" / "Hide ›" is quiet text; phrases swap in over 150ms (`--agents-working-swap`). Harness scenarios `agents-working-*` (and `-390`). Bubbles: yours `--surface-inverse`/`--text-on-inverse`, the agent's `color-mix(text-primary 7%)`, `--radius-bubble` 18 with a 6px tail (`--radius-bubble-tail`); the phone's `surfaceBubbleUser`, `textOnBubbleUser`, `surfaceBubbleAgent`, `composer.tail`.
 
 ### Reply to a message (`agents/reply.rs`)
 

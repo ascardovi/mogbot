@@ -47,9 +47,9 @@ its teammates.
 
 ## To-dos from before this update
 
-Agents that had lines on the old app-kept list show them once, as one folded card in their chat
-("3 to-dos from before this update"). **Show them** lists the lines. **Keep in memory** puts one line
-in the agent's memory naming them, so it knows; **Clear** puts the card away. Either way nothing on
+Agents that had lines on the old app-kept list show them once, as one bar above the message box in
+their chat ("3 to-dos from before this update"). **Show them** lists the lines. **Keep in memory**
+puts one line in the agent's memory naming them, so it knows; **Clear** puts the bar away. Either way nothing on
 that list starts again on its own, and the old list is kept on your computer.
 
 ## Agents ask instead of guessing
