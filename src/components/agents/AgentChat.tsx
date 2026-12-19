@@ -111,7 +111,7 @@ import { useQuoteSelection } from './useQuoteSelection';
 import { ReplyContext, type ReplyApi } from './ReplyContext';
 import { AgentMenu } from './AgentMenu';
 import { AgentTasksPanel } from './AgentTasksPanel';
-import { ActivityPanel, ActivityProvider, useActivityPanel } from './AgentActivity';
+import { ActivityDock, ActivityProvider, useActivityPanel, useFitsBeside } from './AgentActivity';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
@@ -136,9 +136,9 @@ import {
 } from './AgentChatItems';
 import { DecideCards } from './AgentAdmin';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
-import { lastStepAt, turnChatter } from '../../../packages/companion-protocol/src/chatter';
+import { lastStepAt } from '../../../packages/companion-protocol/src/chatter';
+import { turnSideLines } from '../../../packages/companion-protocol/src/turnLines';
 import { TurnChatterContext } from './AgentWork';
-import { turnPeerLines } from '../../lib/agentWork';
 import { ChangeCard, useAgentProjects } from './AgentProject';
 import { ResultCardView, ResultChatProvider } from './AgentResult';
 import { AgentGalleryProvider } from './AgentGallery';
@@ -734,9 +734,20 @@ export const AgentChat = memo(function AgentChat({
   const openReach = useOpenReach();
   const [tasksOpen, setTasksOpen] = useState(false);
   // What a turn is doing, beside the chat: one panel, for this conversation.
-  const activityPanel = useActivityPanel(chatKey);
-  const showActivity = activityPanel.api.toggle;
+  // It opens by itself on the running turn's first step, where it fits.
+  const [dockRef, panelFits] = useFitsBeside();
   const liveTurn = agent.status.state === 'idle' ? undefined : agent.status.work?.startedAt;
+  const liveSteps = agent.status.work?.stepCount ?? 0;
+  const autoActivity = useMemo(
+    () => ({
+      turn:
+        liveTurn !== undefined && liveSteps > 0 ? { agentId: agent.id, startedAt: liveTurn } : null,
+      fits: panelFits,
+    }),
+    [agent.id, liveTurn, liveSteps, panelFits]
+  );
+  const activityPanel = useActivityPanel(chatKey, autoActivity);
+  const showActivity = activityPanel.api.toggle;
   useCommands(
     () => [
       {
@@ -1013,9 +1024,11 @@ export const AgentChat = memo(function AgentChat({
   const runningWork = agent.status.state === 'idle' ? null : agent.status.work;
   const runStart = runningWork?.startedAt ?? null;
   const runLast = runningWork ? lastStepAt(runningWork) : null;
-  const chatter = useMemo(
+  // Remarks on the way and what it sent teammates mid-turn, by the rule the
+  // phone uses too (`turnSideLines`).
+  const side = useMemo(
     () =>
-      turnChatter(
+      turnSideLines(
         owned,
         runStart === null
           ? null
@@ -1030,27 +1043,16 @@ export const AgentChat = memo(function AgentChat({
       ),
     [owned, runStart, runLast, jumpTo]
   );
-  // What it sent teammates mid-turn goes there too (`turnPeerLines`): only
-  // once the running turn has a step, so the row above the composer opens it.
-  const peers = useMemo(
-    () => turnPeerLines(owned, runLast === null ? null : runStart, jumpTo),
-    [owned, runStart, runLast, jumpTo]
-  );
-  const hiddenKey = [...chatter.hidden, ...peers.hidden].join(' ');
+  const hiddenKey = [...side.hidden].join(' ');
   const listed = useMemo(() => {
     if (!hiddenKey) return owned;
     const hidden = new Set(hiddenKey.split(' '));
     return owned.filter((m) => !hidden.has(m.id));
   }, [owned, hiddenKey]);
-  const chatterLines = useMemo(() => {
-    const byTime = (a: AgentMessage, b: AgentMessage) => a.ts - b.ts;
-    const byAnchor = new Map(chatter.byAnchor);
-    for (const [id, sent] of peers.byAnchor) {
-      byAnchor.set(id, [...(byAnchor.get(id) ?? []), ...sent].sort(byTime));
-    }
-    const live = [...chatter.live, ...peers.live].sort(byTime);
-    return { byAnchor, live, openAgent: onOpenAgent };
-  }, [chatter, peers, onOpenAgent]);
+  const chatterLines = useMemo(
+    () => ({ byAnchor: side.byAnchor, live: side.live, openAgent: onOpenAgent }),
+    [side, onOpenAgent]
+  );
   // The agent's open copy of its project: only its newest card offers Keep /
   // Discard, and that card reads the live status (it waits while working).
   const copyId = agent.copy?.id;
@@ -2241,7 +2243,7 @@ export const AgentChat = memo(function AgentChat({
         <AgentGalleryProvider messages={shown} agentOf={galleryAgentOf}>
           <ResultChatProvider value={resultChat}>
             <BlockReplyContext.Provider value={blockReply}>
-              <div className="agent-chat-dock">
+              <div className="agent-chat-dock" ref={dockRef}>
                 <ActivityProvider value={activityPanel.api}>
                   <section
                     ref={sectionRef}
@@ -2672,16 +2674,15 @@ export const AgentChat = memo(function AgentChat({
                       </div>
                     </div>
                   </section>
-                  {activityPanel.target && (
-                    <TurnChatterContext.Provider value={chatterLines}>
-                      <ActivityPanel
-                        target={activityPanel.target}
-                        messages={owned}
-                        onStop={activityPanel.target.agentId === agent.id ? stopNow : undefined}
-                        onClose={activityPanel.close}
-                      />
-                    </TurnChatterContext.Provider>
-                  )}
+                  <TurnChatterContext.Provider value={chatterLines}>
+                    <ActivityDock
+                      target={activityPanel.target}
+                      messages={owned}
+                      onStop={activityPanel.target?.agentId === agent.id ? stopNow : undefined}
+                      needsOk={needsOk}
+                      onClose={activityPanel.close}
+                    />
+                  </TurnChatterContext.Provider>
                 </ActivityProvider>
                 {tasksOpen && (
                   <AgentTasksPanel

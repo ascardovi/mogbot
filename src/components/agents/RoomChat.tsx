@@ -62,7 +62,13 @@ import {
 import { useInlineImages } from './useInlineImages';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
 import { useArrivals, useFollowBottom, usePresence } from './useAgentMotion';
-import { ActivityPanel, ActivityProvider, useActivityPanel } from './AgentActivity';
+import {
+  ActivityDock,
+  ActivityProvider,
+  autoTurn,
+  useActivityPanel,
+  useFitsBeside,
+} from './AgentActivity';
 import {
   AgentBubble,
   ApprovalCard,
@@ -297,7 +303,22 @@ export function RoomChat({
     [onOpenAgent]
   );
   const indicator = usePresence(working.length > 0 || waiting.length > 0);
-  const activityPanel = useActivityPanel(room.id);
+  // The panel opens by itself on a member's running turn, as in an agent's chat.
+  const [dockRef, panelFits] = useFitsBeside();
+  const offered = autoTurn(working);
+  const offeredAgent = offered?.agentId;
+  const offeredAt = offered?.startedAt;
+  const autoActivity = useMemo(
+    () => ({
+      turn:
+        offeredAgent !== undefined && offeredAt !== undefined
+          ? { agentId: offeredAgent, startedAt: offeredAt }
+          : null,
+      fits: panelFits,
+    }),
+    [offeredAgent, offeredAt, panelFits]
+  );
+  const activityPanel = useActivityPanel(room.id, autoActivity);
   const jump = usePresence(!atBottom);
   const { follow, isGliding } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);
@@ -561,7 +582,7 @@ export function RoomChat({
 
   return (
     <AccentScopeProvider scope={accentScope}>
-      <div className="agent-chat-dock">
+      <div className="agent-chat-dock" ref={dockRef}>
         <ActivityProvider value={activityPanel.api}>
           <section
             ref={sectionRef}
@@ -802,13 +823,11 @@ export function RoomChat({
               </div>
             </div>
           </section>
-          {activityPanel.target && (
-            <ActivityPanel
-              target={activityPanel.target}
-              messages={shown}
-              onClose={activityPanel.close}
-            />
-          )}
+          <ActivityDock
+            target={activityPanel.target}
+            messages={shown}
+            onClose={activityPanel.close}
+          />
         </ActivityProvider>
       </div>
     </AccentScopeProvider>

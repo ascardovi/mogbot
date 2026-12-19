@@ -6,9 +6,8 @@ import {
   liveSummary,
   stepOffset,
   workSummary,
-  turnPeerLines,
 } from './agentWork';
-import type { AgentMessage, TurnWork } from './agents';
+import type { TurnWork } from './agents';
 
 const work = (over: Partial<TurnWork> = {}): TurnWork => ({
   startedAt: 1_000_000,
@@ -78,51 +77,5 @@ describe('the live list', () => {
     expect(liveSteps(w, null)).toHaveLength(2);
     expect(liveSteps(w, 'Waiting for your OK')).toHaveLength(2);
     expect(liveSteps({ ...w, doing: undefined }, 'Running npm test')).toHaveLength(2);
-  });
-});
-
-describe('what it sent teammates mid-turn', () => {
-  const line = (id: string, ts: number, kind: AgentMessage['kind'], over = {}): AgentMessage => ({
-    id,
-    agentId: 'chief',
-    ts,
-    kind,
-    text: id,
-    peer: { id: 'voice', name: 'Voice' },
-    ...over,
-  });
-  const done = { startedAt: 10, endedAt: 50, stepCount: 2, steps: [], fileCount: 0 };
-
-  it('moves a finished turn’s sent lines under its reply, and leaves what came in', () => {
-    const lines = [
-      line('before', 5, 'sent_to_agent'),
-      line('brief', 12, 'from_agent'),
-      line('sent', 20, 'sent_to_agent'),
-      line('reply', 50, 'agent', { peer: undefined, work: done }),
-      line('after', 60, 'sent_to_agent'),
-    ];
-    const out = turnPeerLines(lines, null);
-    expect([...out.hidden]).toEqual(['sent']);
-    expect(out.byAnchor.get('reply')?.map((l) => l.id)).toEqual(['sent']);
-  });
-
-  it('holds the running turn’s for its steps, never a card, an import line or the jumped-to one', () => {
-    const lines = [
-      line('sent', 110, 'sent_to_agent'),
-      line('card', 120, 'sent_to_agent', { approval: {} }),
-      line('import', 130, 'sent_to_agent', { peer: { id: 'connector:x', name: 'Claude' } }),
-      line('found', 140, 'sent_to_agent'),
-    ];
-    expect(turnPeerLines(lines, 100, 'found').live.map((l) => l.id)).toEqual(['sent']);
-    // No turn in flight, no turn with steps: every line stays in the chat.
-    expect(turnPeerLines(lines, null).hidden.size).toBe(0);
-  });
-
-  it('leaves a turn with no steps alone: there is nothing to open', () => {
-    const lines = [
-      line('sent', 20, 'sent_to_agent'),
-      line('reply', 50, 'agent', { work: { ...done, stepCount: 0 } }),
-    ];
-    expect(turnPeerLines(lines, null).hidden.size).toBe(0);
   });
 });

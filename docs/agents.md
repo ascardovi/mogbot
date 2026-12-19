@@ -1034,7 +1034,8 @@ Under the last thing a turn says (its reply, its error, or "Stopped"; never
 a note someone else wrote into the chat, and never a "started fresh"
 divider), one quiet line: "Worked 6 min · 23 steps · edited 2 files". On
 the desk it opens the activity panel beside the chat on that turn (below,
-"The activity panel"); on the phone it unfolds in place. The steps are in
+"The activity panel"); on the phone it opens the activity sheet, as the row
+above the composer does (docs/mobile.md). The steps are in
 order, each with its time into the turn and any screenshot it produced. Every step is something observed: a tool call in the
 engine's own output (Claude Code's `tool_use`, a Codex item; a call reported
 twice is one step), an approval card, a preview screenshot. A turn with no
@@ -1137,14 +1138,69 @@ steps has no line.
   reply (`useTurnSteps`): no new stream, no protocol change. It stays open
   when the turn ends and finds the finished turn by its start among the
   chat's lines; until that line arrives it keeps the last steps it saw.
-  Opening it moves focus into it, Esc there closes it and puts focus back
+  Opening it by hand moves focus into it, Esc there closes it and puts focus back
   on what opened it; the same control again closes it; another conversation
   or agent closes it. The inline unfold on the desk (`useLiveWork`, the
   remembered-open map) was removed: one way in.
+- **It opens by itself** (`useActivityPanel`'s `auto`, `useFitsBeside`,
+  `autoTurn`; the owner: "this should show up automatically when the agent
+  is working"). When the chat shown has a turn running with at least one
+  step, the panel opens on it, marked `auto`: it takes no focus (the
+  message box keeps the cursor), so Esc closes it only once the user is in
+  it; ✕ and the row always do. Rules, each tested
+  (`AgentActivityAuto.test.tsx`):
+  - Only where it fits beside the chat: the dock is measured
+    (`ACTIVITY_DOCK_MIN`, the CSS container query's 860px). Narrower it would
+    cover the chat, so it never opens itself and the row stays the way in; a
+    window narrowed under it closes a panel that opened itself.
+  - It is the user's panel. Closing one that shows a running or just-run
+    turn (✕, Esc, the row) writes `shipstudio.agents.activityAuto = 0`
+    (`useLocalStorageFlag`; one preference, app-wide, this window's
+    localStorage) and nothing opens by itself in any chat. Opening a running
+    turn from the row or ⌘K writes it back on. A finished turn opened from
+    "Worked …" is theirs to read: never replaced by a running one, and
+    closing it changes nothing.
+  - It follows the chat: another conversation or agent moves it to that
+    chat's running turn, or closes it when there is none. A turn that ends
+    keeps showing (as "Finished"); the next turn in that chat takes the
+    panel over at its first step.
+  - A turn with no step yet (thinking, answering) doesn't open it.
+  - Rooms: the same, on the member that has been working longest and has a
+    step (`autoTurn`).
+  - The chat keeps its place: the dock's width doesn't change (the panel is
+    inside it), and the chat's own bottom-following holds the last line.
+  It leaves with `--motion-exit` (`ActivityDock`, `usePresence`; at once
+  under Reduce Motion) and arrives with `--motion-arrive`.
+- **Who is doing what** (`AgentWork.tsx`). The step running now
+  (`data-current`) has a dot in `--status-running` in the icon column, bold
+  primary ink, its timer and "Last activity …" under it; finished steps are
+  calm. The look and the words are the phone sheet's (`mobile/src/lib/activity.ts`). A failed step has the warning icon in
+  `--text-error` as well as quieter words. A step that asked a teammate has
+  that teammate's key in the icon column; under the running ask the
+  teammate's steps are nested behind a hairline under a header of its key,
+  its name in bold and "Working · 3m 3s" / "Waiting for you"; a teammate
+  asked earlier in the turn and still running is grouped the same way under
+  the newest step that asked it (`useHelperGroups`, the phone's
+  `helperGroups`). Held for the user's OK
+  (`status.state == waiting`): the header says "Waiting for you", no step
+  is marked running, and a last row with a dot in `--accent-warning` says
+  "Needs your OK on …" with Review, which opens
+  Needs you on the card (the chat's `needsOk`; a room's panel has the words
+  only). A finished turn over `FOLD_FROM` (60) rows shows its last
+  `FOLD_TO` (40) under "Show N earlier steps"; a live turn is already capped
+  by the Mac ("N earlier steps"). The header's last word is from the line
+  the turn is kept under, the phone's five titles: "Working · …", "Waiting
+  for you", "Finished · …", "Stopped · …" (`stopped`), "Didn't finish · …"
+  (an error line or a failure). Limits: a teammate that has
+  already answered is one row, not its steps (the live turn doesn't carry
+  them; its chat has them); "Stopped" / "Didn't finish" show only when the
+  turn's work is kept under that very line, which was not checked against
+  a real stopped turn.
 - **What it sent a teammate mid-turn is in the steps too**
-  (`lib/agentWork.ts`, `turnPeerLines`; desk only, the stored log is
-  unchanged). A `sent_to_agent` line written inside a turn that has steps
-  (between its start and end, or since the running turn's first step) is
+  (`packages/companion-protocol/src/turnLines.ts`: `turnSideLines`,
+  `turnPeerLines`, `withSaid`; one rule for desk and phone, the stored log
+  is unchanged). A `sent_to_agent` line written inside a turn that has steps
+  (between its start and end, or since the running turn began) is
   drawn in the panel at its moment ("To Voice", then the text) instead of as
   a "Messaged Voice · idle" chat line. Never moved: a message *from* a
   teammate (it is what a turn answers), an import conversation's lines, a

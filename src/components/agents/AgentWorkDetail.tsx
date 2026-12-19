@@ -121,7 +121,9 @@ export function ExactBody({ exact }: { exact: Exact }) {
         </span>
       ) : read.data ? (
         <>
-          <pre className="agent-work__exact-text">{read.data}</pre>
+          <pre className="agent-work__exact-text" tabIndex={0} role="region" aria-label="Command">
+            {read.data}
+          </pre>
           <CopyText text={read.data} label="Copy" />
         </>
       ) : (

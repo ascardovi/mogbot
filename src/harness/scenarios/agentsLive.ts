@@ -368,10 +368,11 @@ export const agentsLiveScenarios: Scenario[] = [
     id: 'agents-live-output',
     title: 'Agents — Show output on the running step',
     looksRightWhen:
-      'As agents-live-step, with the line pressed open: under it, the steps so far, icons under the key cap and words on the line’s edge, times on the right; the last row is “Running the Cypress tests” in full text with its own ticking “5:32”, and under its words “Last activity 3s ago · busy” and “Show output” open (chevron down) on a recessed monospace box with the Cypress lines so far. The hint stays under the list.',
+      'As agents-live-step, with the panel open beside the chat (it opened by itself): the steps so far, icons in one column, times on the right; the last row is “Running the Cypress tests” in bold with a blue dot and its own ticking “5:32”, and under its words “Last activity 3s ago · busy” and “Show output” open (chevron down) on a recessed monospace box with the Cypress lines so far. The hint stays under the list.',
     requires: '.agent-work__step[data-current] .agent-live__output',
     openSelector: AGENTS_TAB,
-    steps: [openAcme, { click: '.agent-working__toggle' }, { click: '.agent-live__toggle' }],
+    // The panel opens by itself on a turn with steps: the row would close it.
+    steps: [openAcme, { click: '.agent-activity .agent-live__toggle' }],
     commands,
   },
   {

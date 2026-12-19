@@ -13,9 +13,17 @@
  * @module components/agents/AgentWork
  */
 
-import { createContext, memo, useContext, type ComponentType, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import {
   AgentsIcon,
+  WarningIcon,
   CameraIcon,
   ChevronRightIcon,
   CommentIcon,
@@ -30,6 +38,7 @@ import {
   TerminalIcon,
 } from '@/components/icons';
 import { TextButton } from '../primitives/TextButton';
+import { AgentKey } from './AgentKey';
 import type { Agent, AgentMessage, LiveCall, TurnWork, WorkStep } from '../../lib/agents';
 import { Prose } from './AgentProse';
 import { earlierSteps, liveSteps, stepOffset, workSummary } from '../../lib/agentWork';
@@ -37,7 +46,9 @@ import { showsTurn, useActivity } from './AgentActivity';
 import { MessageAttachments } from './AgentAttachments';
 import { StepOutput } from './AgentLiveStep';
 import { BrowserStill } from './AgentBrowserLive';
-import { stepLine } from '../../../packages/companion-protocol/src/work';
+import { formatDuration, stepLine } from '../../../packages/companion-protocol/src/work';
+import { withSaid } from '../../../packages/companion-protocol/src/turnLines';
+import { useNow } from '../../hooks/useNow';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { useTurnSteps } from '../../lib/turnSteps';
 import { stepIndex } from '../../lib/agentDesk';
@@ -68,12 +79,35 @@ const STEP_ICON: Record<string, IconComponent> = {
   tool: PuzzleIcon,
 };
 
-/** A kind a newer Mac sent that this build doesn't know reads as a tool. */
-export function StepIcon({ kind }: { kind: string }) {
-  const Icon = STEP_ICON[kind] ?? PuzzleIcon;
+interface StepIconProps {
+  kind: string;
+  /** It failed: a mark as well as a hue. */
+  failed?: boolean;
+  /** Its call is running now: a dot in the running hue. */
+  running?: boolean;
+  /** It is what the turn waits on the user for: a dot in the warning hue. */
+  waiting?: boolean;
+  /** A step that asked a teammate: that teammate's key. */
+  agentId?: string;
+}
+
+/**
+ * The icon column: what kind of step it is; whose it went to when it asked a
+ * teammate; a dot on the one running now; a warning on one that failed.
+ * A kind a newer Mac sent that this build doesn't know reads as a tool.
+ */
+export function StepIcon({ kind, failed, running, waiting, agentId }: StepIconProps) {
+  const helper = useHelper(agentId);
+  const Icon = failed ? WarningIcon : (STEP_ICON[kind] ?? PuzzleIcon);
   return (
-    <span className="agent-work__icon" aria-hidden>
-      <Icon size={12} />
+    <span className="agent-work__icon" data-failed={failed || undefined} aria-hidden>
+      {running || waiting ? (
+        <span className="agent-work__dot" data-waiting={waiting || undefined} />
+      ) : helper && !failed ? (
+        <AgentKey id={helper.id} name={helper.name} color={helper.color} state="idle" size="xs" />
+      ) : (
+        <Icon size={12} />
+      )}
     </span>
   );
 }
@@ -131,19 +165,36 @@ function AskedLabel({ line, agentId }: { line: string; agentId: string }) {
   );
 }
 
-/** Under the call waiting on a teammate: the teammate's own steps so far, live. */
+/** Under the step that asked a teammate: the teammate's own steps so far, live. */
 function HelperSteps({ agentId }: { agentId: string }) {
   const helper = useHelper(agentId);
   const work = helperWork(helper);
+  const now = useNow(Boolean(work));
   if (!helper || !work) return null;
   const call = work.current;
+  const waiting = helper.status.state === 'waiting';
   return (
     <div className="agent-work__nested">
+      {/* Whose steps these are: its key, its name, and that it is on it now. */}
+      <p className="agent-work__who">
+        <AgentKey
+          id={helper.id}
+          name={helper.name}
+          color={helper.color}
+          state={waiting ? 'needsOk' : 'working'}
+          size="xs"
+        />
+        <span className="agent-work__who-name">{helper.name}</span>
+        <span className="agent-work__who-status">
+          {waiting ? 'Waiting for you' : `Working · ${formatDuration(now - work.startedAt)}`}
+        </span>
+      </p>
       <StepList
         work={work}
         agent={helper}
         live={{
           activity: null,
+          waiting,
           current: call
             ? {
                 call,
@@ -176,16 +227,31 @@ function SaidRow({ line, startedAt }: { line: AgentMessage; startedAt: number })
   );
 }
 
-/** Steps and said lines, oldest first; a line said at a step's moment comes before it. */
-function interleave(steps: WorkStep[], said: AgentMessage[]) {
-  const rows: ({ step: WorkStep; i: number } | { line: AgentMessage })[] = [];
-  let j = 0;
-  steps.forEach((step, i) => {
-    while (j < said.length && said[j].ts <= step.at) rows.push({ line: said[j++] });
-    rows.push({ step, i });
-  });
-  while (j < said.length) rows.push({ line: said[j++] });
-  return rows;
+/**
+ * The teammates a turn asked whose own turns are running now, each under the
+ * newest step that asked it (the phone's `helperGroups`): where its steps go.
+ * `current` is the one the call in flight waits on, grouped under that row.
+ */
+function useHelperGroups(steps: WorkStep[], live: boolean, current?: string): Set<number> {
+  const running = useAgentsSelector((s) =>
+    live
+      ? s.agents
+          .filter((a) => helperWork(a))
+          .map((a) => a.id)
+          .join(' ')
+      : ''
+  );
+  const out = new Set<number>();
+  if (!running) return out;
+  const ids = new Set(running.split(' '));
+  const seen = new Set<string>(current ? [current] : []);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const id = steps[i].agentId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (ids.has(id)) out.add(i);
+  }
+  return out;
 }
 
 function StepRow({
@@ -193,12 +259,15 @@ function StepRow({
   startedAt,
   agent,
   exact,
+  helping,
 }: {
   step: WorkStep;
   startedAt: number;
   agent: Agent;
   /** A finished turn's step whose exact command is kept: where to read it. */
   exact?: ExactRef;
+  /** The teammate it asked is still on it: that teammate's steps go under it. */
+  helping?: boolean;
 }) {
   // "Ran the Cypress tests · 6m 12s · 42 passed, 3 failed": its time and
   // counts only where the Mac recorded them.
@@ -210,7 +279,7 @@ function StepRow({
       data-outcome={step.outcome}
       data-detail={line !== step.label || undefined}
     >
-      <StepIcon kind={step.kind} />
+      <StepIcon kind={step.kind} failed={step.outcome === 'failed'} agentId={step.agentId} />
       {step.hasExact && exact ? (
         <ExactStepParts
           at={exact}
@@ -240,6 +309,7 @@ function StepRow({
           <StepOutput step={step} />
         </div>
       )}
+      {helping && step.agentId && <HelperSteps agentId={step.agentId} />}
     </li>
   );
 }
@@ -283,11 +353,12 @@ export interface CurrentStep {
   details: ReactNode;
 }
 
-function CurrentRow({ current }: { current: CurrentStep }) {
+function CurrentRow({ current, waiting }: { current: CurrentStep; waiting?: boolean }) {
   const { call, elapsed, details } = current;
   return (
-    <li className="agent-work__step" data-kind={call.kind} data-current>
-      <StepIcon kind={call.kind} />
+    <li className="agent-work__step" data-kind={call.kind} data-current aria-current="step">
+      {/* Running: the dot. Held for the user's OK: its own icon, and the row under it says so. */}
+      <StepIcon kind={call.kind} running={!waiting} />
       {call.agentId ? (
         <AskedLabel line={call.label} agentId={call.agentId} />
       ) : (
@@ -308,11 +379,22 @@ function withoutCall(steps: WorkStep[], call: LiveCall): WorkStep[] {
   return last && last.at === call.startedAt ? steps.slice(0, -1) : steps;
 }
 
+/** Past this many rows a finished turn shows its last `FOLD_TO`, the rest folded. */
+export const FOLD_FROM = 60;
+export const FOLD_TO = 40;
+
 interface StepListProps {
   work: TurnWork;
   agent: Agent;
   /** While it works: what the working line says (`liveSteps`), and the step it's on. */
-  live?: { activity: string | null | undefined; current?: CurrentStep | null };
+  live?: {
+    activity: string | null | undefined;
+    current?: CurrentStep | null;
+    /** It is held for the user's OK: nothing is running. */
+    waiting?: boolean;
+  };
+  /** A last row after the steps (what it is waiting on). */
+  after?: ReactNode;
   /** A finished turn: the line it's kept under, for each step's exact command. */
   kept?: { agentId: string; messageId: string };
   /** A finished turn's footer, after the files: "What it was told". */
@@ -322,7 +404,7 @@ interface StepListProps {
 }
 
 /** The steps, oldest first, and the files the turn edited. */
-export function StepList({ work, agent, live, kept, foot, said = [] }: StepListProps) {
+export function StepList({ work, agent, live, kept, foot, said = [], after }: StepListProps) {
   const steps = live
     ? live.current
       ? withoutCall(work.steps, live.current.call)
@@ -331,6 +413,11 @@ export function StepList({ work, agent, live, kept, foot, said = [] }: StepListP
   const earlier = earlierSteps(work);
   const files = work.files ?? [];
   const more = work.fileCount - files.length;
+  // A long finished turn opens on its last rows; the rest are one click away.
+  const rows = withSaid(steps, said);
+  const helping = useHelperGroups(steps, Boolean(live), live?.current?.call.agentId);
+  const [unfolded, setUnfolded] = useState(false);
+  const folded = !live && !unfolded && rows.length > FOLD_FROM ? rows.length - FOLD_TO : 0;
   return (
     <>
       <ol className="agent-work__steps">
@@ -339,20 +426,31 @@ export function StepList({ work, agent, live, kept, foot, said = [] }: StepListP
             {earlier === 1 ? '1 earlier step' : `${earlier} earlier steps`}
           </li>
         )}
-        {interleave(steps, said).map((row) =>
-          'line' in row ? (
-            <SaidRow key={row.line.id} line={row.line} startedAt={work.startedAt} />
-          ) : (
-            <StepRow
-              key={`${row.step.at}-${row.i}`}
-              step={row.step}
-              startedAt={work.startedAt}
-              agent={agent}
-              exact={kept && !live ? { ...kept, index: stepIndex(work, row.i) } : undefined}
-            />
-          )
+        {folded > 0 && (
+          <li className="agent-work__step agent-work__step--earlier">
+            <TextButton tabIndex={0} onClick={() => setUnfolded(true)}>
+              Show {folded} earlier steps
+            </TextButton>
+          </li>
         )}
-        {live?.current && <CurrentRow current={live.current} />}
+        {rows
+          .slice(folded)
+          .map((row) =>
+            'line' in row ? (
+              <SaidRow key={row.line.id} line={row.line} startedAt={work.startedAt} />
+            ) : (
+              <StepRow
+                key={`${row.step.at}-${row.index}`}
+                step={row.step}
+                startedAt={work.startedAt}
+                agent={agent}
+                exact={kept && !live ? { ...kept, index: stepIndex(work, row.index) } : undefined}
+                helping={helping.has(row.index)}
+              />
+            )
+          )}
+        {live?.current && <CurrentRow current={live.current} waiting={live.waiting} />}
+        {after}
       </ol>
       {!live && (files.length > 0 || foot) && (
         // Under a hairline, in the footer's ink: about the turn, not more steps.
