@@ -272,6 +272,8 @@ export interface MockOptions {
    * step that took 6m 12s (42 passed, 3 failed).
    */
   liveWork?: boolean;
+  /** Finance two seconds into a turn: no steps yet. */
+  justStarted?: boolean;
   /** The states the other phases miss (dev/mock-probe.ts) and its `/dev/probe` driver. */
   probe?: boolean;
   /** With `probe`: the same Mac after a restart that cut Builder's turn off. */
@@ -793,7 +795,11 @@ export function createMockServer(opts: MockOptions = {}) {
   if (opts.heavy) addHeavyAccount(agents, messages, agentBase(now), now);
   if (opts.load) addLoadAccount(agents, messages, agentBase(now), now);
   if (opts.torture) addTortureAccount(agents, messages, agentBase(now), now);
-  if (opts.liveWork) addLiveWork(agents, messages, now);
+  if (opts.liveWork) {
+    addLiveWork(agents, messages, now);
+    addLiveTeam(agents, messages, now);
+  }
+  if (opts.justStarted) addJustStarted(agents, messages, now);
   if (opts.probe) addProbeAccount(agents, messages, agentBase(now), now, !!opts.restarted);
   // "Setting up your team": what the Mac's team_setup.rs answers after an import.
   let teamSetup: TeamSetupView | null = null;
@@ -5755,7 +5761,7 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
       since: started,
       work: {
         startedAt: started,
-        stepCount: 6,
+        stepCount: 7,
         fileCount: 1,
         steps: [
           {
@@ -5788,6 +5794,14 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
             label: 'Looked up PR #248 on GitHub',
             endedAt: started + 92_000,
           },
+          {
+            at: started + 96_000,
+            kind: 'command',
+            label: 'Tried to run the linter',
+            outcome: 'failed',
+            endedAt: started + 101_000,
+            summary: '2 errors',
+          },
           { at: call, kind: 'command', label: 'Ran the Cypress tests' },
         ],
         doing: 'Running the Cypress tests',
@@ -5817,6 +5831,25 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
     };
     const list = messages.get('qa') ?? [];
     const last = [...list].reverse().find((m) => m.kind === 'agent');
+    // The running turn, as the chat log has it: what was asked, then what it
+    // said on the way and sent a teammate. The phone shows the ask; the rest
+    // belongs to the turn's steps (`turnSideLines`).
+    const line = (n: number, ts: number, kind: AgentMessage['kind'], text: string) =>
+      ({ id: `qa_live_${n}`, agentId: 'qa', ts, kind, text }) as AgentMessage;
+    list.push(
+      line(1, started, 'user', 'Run the full regression before tonight’s release.'),
+      line(2, started + 2_000, 'agent', 'Starting with the latest changes.'),
+      {
+        ...line(
+          3,
+          started + 85_000,
+          'sent_to_agent',
+          'Is the yearly price on the pricing page final?'
+        ),
+        peer: { id: 'design', name: 'Designer', shape: 2, color: 'purple' },
+      } as AgentMessage,
+      line(4, started + 88_000, 'agent', 'Pricing table is patched; running the whole suite now.')
+    );
     if (last) {
       const t = last.ts - 8 * 60_000;
       last.work = {
@@ -5887,6 +5920,205 @@ function addLiveWork(agents: Agent[], messages: Map<string, AgentMessage[]>, now
       },
     };
   }
+}
+
+/**
+ * `liveWork`, the rest: the Chief waiting on two teammates it asked (Designer
+ * and Ops, each on its own turn), and Acme Site stopped at a card.
+ */
+function addLiveTeam(agents: Agent[], messages: Map<string, AgentMessage[]>, now: number) {
+  const of = (id: string) => agents.find((a) => a.id === id);
+  const design = of('design');
+  if (design) {
+    const started = now - 100_000;
+    design.status = {
+      state: 'working',
+      activity: 'Checking the button tokens',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 3,
+        fileCount: 0,
+        steps: [
+          { at: started + 3_000, kind: 'read', label: 'Read tokens.css', endedAt: started + 3_400 },
+          {
+            at: started + 14_000,
+            kind: 'search',
+            label: 'Searched for “--button-”',
+            endedAt: started + 15_000,
+          },
+          { at: started + 40_000, kind: 'read', label: 'Checked the button tokens' },
+        ],
+        doing: 'Checking the button tokens',
+        current: {
+          kind: 'read',
+          label: 'Checking the button tokens',
+          startedAt: started + 40_000,
+          streams: false,
+          canStop: false,
+        },
+        lastSignAt: now - 3_000,
+      },
+    };
+  }
+  const ops = of('ops');
+  if (ops) {
+    const started = now - 62_000;
+    ops.pendingApprovals = 0;
+    ops.status = {
+      state: 'working',
+      activity: 'Deploying to staging',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 2,
+        fileCount: 0,
+        steps: [
+          {
+            at: started + 4_000,
+            kind: 'command',
+            label: 'Built the release',
+            endedAt: started + 31_000,
+          },
+          { at: started + 33_000, kind: 'command', label: 'Deployed to staging' },
+        ],
+        doing: 'Deploying to staging',
+        current: {
+          kind: 'command',
+          label: 'Deploying to staging',
+          startedAt: started + 33_000,
+          slow: 'deploy',
+          streams: true,
+          busy: true,
+          canStop: true,
+        },
+        lastSignAt: now - 2_000,
+      },
+    };
+  }
+  const chief = of('chief');
+  if (chief) {
+    const started = now - 2 * 60_000;
+    chief.pendingApprovals = 0;
+    chief.status = {
+      state: 'working',
+      activity: 'Waiting on Ops',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 4,
+        fileCount: 0,
+        steps: [
+          { at: started + 2_000, kind: 'plan', label: 'Planned the release check' },
+          {
+            at: started + 6_000,
+            kind: 'read',
+            label: 'Read the release checklist',
+            endedAt: started + 6_500,
+          },
+          {
+            at: started + 20_000,
+            kind: 'delegate',
+            label: 'Asked Designer to check the button tokens',
+            agentId: 'design',
+            endedAt: started + 20_400,
+          },
+          {
+            at: started + 58_000,
+            kind: 'delegate',
+            label: 'Asked Ops to deploy to staging',
+            agentId: 'ops',
+          },
+        ],
+        doing: 'Waiting on Ops',
+        current: {
+          kind: 'delegate',
+          label: 'Waiting on Ops',
+          startedAt: started + 58_000,
+          streams: false,
+          canStop: false,
+          agentId: 'ops',
+        },
+        lastSignAt: now - 2_000,
+      },
+    };
+    const list = messages.get('chief') ?? [];
+    for (const m of list) {
+      if (m.approval?.status === 'pending') m.approval.status = 'allowed';
+      if (m.decide) m.decide = [];
+    }
+    list.push(
+      {
+        id: 'chief_live_1',
+        agentId: 'chief',
+        ts: started,
+        kind: 'user',
+        text: 'Is tonight’s release ready? Check the design tokens and get it on staging.',
+      } as AgentMessage,
+      {
+        id: 'chief_live_2',
+        agentId: 'chief',
+        ts: started + 1_000,
+        kind: 'agent',
+        text: 'Two things to check; asking Designer and Ops.',
+      } as AgentMessage
+    );
+    messages.set('chief', list);
+  }
+  const site = of('site');
+  if (site) {
+    const started = now - 4 * 60_000;
+    site.status = {
+      state: 'waiting',
+      activity: 'Waiting for your OK',
+      since: started,
+      work: {
+        startedAt: started,
+        stepCount: 3,
+        fileCount: 1,
+        steps: [
+          { at: started + 3_000, kind: 'read', label: 'Read Hero.tsx', endedAt: started + 3_300 },
+          {
+            at: started + 30_000,
+            kind: 'edit',
+            label: 'Edited Hero.tsx',
+            endedAt: started + 31_000,
+          },
+          {
+            at: started + 70_000,
+            kind: 'command',
+            label: 'Ran the tests',
+            endedAt: started + 110_000,
+            summary: '18 passed',
+          },
+        ],
+        lastSignAt: now - 120_000,
+      },
+    };
+  }
+}
+
+/** `justStarted`: Finance two seconds into a turn, nothing observed yet. */
+function addJustStarted(agents: Agent[], messages: Map<string, AgentMessage[]>, now: number) {
+  const fin = agents.find((a) => a.id === 'fin');
+  if (!fin) return;
+  fin.failure = undefined;
+  fin.pendingApprovals = 0;
+  fin.status = {
+    state: 'working',
+    activity: null,
+    since: now - 2_000,
+    work: { startedAt: now - 2_000, stepCount: 0, fileCount: 0, steps: [] },
+  };
+  const list = messages.get('fin') ?? [];
+  list.push({
+    id: 'fin_start_1',
+    agentId: 'fin',
+    ts: now - 2_000,
+    kind: 'user',
+    text: 'Which invoices are overdue this week?',
+  } as AgentMessage);
+  messages.set('fin', list);
 }
 
 function seedAgents(now: number): Agent[] {

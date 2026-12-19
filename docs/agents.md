@@ -1041,7 +1041,9 @@ twice is one step), an approval card, a preview screenshot. A turn with no
 steps has no line.
 
 - **What it said on the way is in the steps, not the chat**
-  (`companion-protocol/src/chatter.ts`, `turnChatter`; desk only so far). A
+  (`companion-protocol/src/chatter.ts`, `turnChatter`; desk and phone: the
+  phone applies it through `turnLines.ts`'s `turnSideLines`, which also holds
+  the rule for lines sent to teammates mid-turn, with tests). A
   display grouping over the stored log, which is unchanged. The rule: a
   turn's answer is what the agent wrote after its last step; a plain line
   of its words written at or before a later step ("Let me check the

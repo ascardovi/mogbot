@@ -306,8 +306,8 @@ remembers for 24 h and echoes on the message, so a retried send returns the
 original. A page from `agents.messages` carries `asOf`, and only rows whose
 last-applied `seq` ≤ `asOf.seq` are overwritten, so a fetch can't undo an
 event that beat it. The phone asks for pages with `work: 'summary'`: each
-"What it did" comes as its folded line (`stepsOmitted`) and its steps are read
-with `agents.workSteps` when it opens. An older Mac ignores the field and sends
+"Worked …" line comes without its steps (`stepsOmitted`) and they are read
+with `agents.workSteps` when its sheet opens. An older Mac ignores the field and sends
 steps inline, which the phone shows as they are; an older phone never asks.
 
 **Drafts** are appends, `{id, from, text}`, throttled to 50 ms per socket and
@@ -854,24 +854,56 @@ request, the diff and the photo viewer push over them. At
   ("new agents: engine codex"), and answers with an `agents.registry` event.
   On a Mac without the method the choice shows but isn't tappable. Existing
   agents keep theirs ([agents.md](agents.md), "Defaults for new agents").
-- **What it's doing right now** (`LiveStep` in `components/work.tsx`): the
-  working row is the desk's one line: the agent's key, pressed while it
-  works (`AgentKey`, as the desk's working line; still, no clock),
-  what it's doing in plain words (gently breathing while it's live,
-  `Shimmer`), then muted "· 5 steps · 6:02" (the turn's time). Tapping the
-  line opens the steps so far under it, ending on the call it's on (the
-  call's `status.work.current`) with its own timer, when it last showed life
-  ("Last activity 4s ago · using the CPU") and "Show output" (the last lines
-  the command printed; Codex streams them, under Claude Code it says "Output
-  appears when it finishes"). Under the line, on the words' edge: after a
-  minute on a known slow tool a quiet "Test runs usually take a few
-  minutes". Quiet text actions sit at the right edge on a row of their own:
-  after ten minutes "Stop this step" (`agents.stopStep`, the turn carries
-  on); once the Mac reports no progress (`quietSince`) the line reads "No
-  progress for 5 min · …", stops breathing, and offers "Check on it"
-  (`agents.checkOn`: what the Mac can see, one line, never interrupting)
-  and Stop. Finished steps read "Ran the Cypress tests · 6m 12s
-  · 42 passed, 3 failed", and a long or failed command keeps "Show output".
+- **What it's doing right now** (`LiveStep` in `components/work.tsx`,
+  `lib/activity.ts`): while a turn runs, one row sits above the composer,
+  never a line of the conversation: the agent's key, pressed while it works
+  (`AgentKey`), what it's doing in plain words (gently breathing while it's
+  live, `Shimmer`), muted "· 8 steps · 3m 1s", a chevron. Waiting on a
+  teammate it asked, the row says whose step it is ("Ops: Deploying to
+  staging") under that teammate's key and counts that teammate's steps. The
+  row is one 44pt button that opens the **activity sheet** (`app/activity.tsx`,
+  a route sheet like the agent's own); it never opens by itself. Once the Mac
+  reports no progress (`quietSince`) the row reads "No progress for 5 min ·
+  …", the key rests and the words hold still. "Needs your OK on N" with its
+  Review stays a row of the chat, as do the wordless dots mid-import, and a
+  room keeps its line under the speaker's name (it opens the same sheet).
+- **The activity sheet**: titled with the agent's key and name over
+  "Working · 3m 1s", "Waiting for you", or "Finished · 26s · 4 steps"
+  ("Stopped · …" for a turn you stopped, "Didn’t finish · …" for one that
+  failed), with Stop while the chat's own Stop would show, and ×. The turn's
+  steps, oldest first on one grid (icon, words, time into the turn at the
+  right edge), following the newest unless you scroll up, and staying open
+  when the turn ends (it then shows the finished turn, whose steps are read
+  with `agents.workSteps` when its page left them out). In it:
+  what the agent said on the way and sent teammates, at its moment, led by
+  its own small key (its voice; steps are actions, led by an icon); a failed
+  step by a red warning triangle and a declined one by a ✕, as well as the
+  words; a teammate's own turn grouped behind a rule under that teammate's
+  key, name and "Working · 1m 40s" (`helperGroups`: under the newest step
+  that asked it, or under the call waiting on it); last the step it's on: a
+  breathing blue dot, strong ink, its own timer, when it last showed life
+  ("Last activity 4s ago · busy"), after a minute on a known slow tool "Test
+  runs usually take a few minutes", "Show output" (Codex streams it, under
+  Claude Code it says "Output appears when it finishes"), after ten minutes
+  "Stop this step" (`agents.stopStep`), and once quiet "Check on it"
+  (`agents.checkOn`: what the Mac can see, one line, never interrupting). A
+  turn stopped at a card ends on an amber dot, "Needs your OK on 1 request"
+  and Review, which closes the sheet and scrolls the chat to the card. Before
+  any step: "No steps yet. They appear here as it works." A long turn shows
+  its newest 40 rows behind "Show N earlier steps"; steps the Mac no longer
+  keeps are counted ("42 earlier steps"), never offered. Finished steps read
+  "Ran the Cypress tests · 6m 12s · 42 passed, 3 failed", and a long or
+  failed command keeps "Show output". "Worked 6 min · 14 steps" under a
+  reply (`WorkLine`) opens the same sheet for that turn; nothing unfolds
+  inside the chat.
+- **The chat is what was asked and what came back**
+  (`companion-protocol/src/turnLines.ts`, `turnSideLines`): a short remark an
+  agent made on the way (`turnChatter`) and a line it sent a teammate
+  mid-turn (`turnPeerLines`) are drawn in the sheet among that turn's steps,
+  not as bubbles or lines of the chat. The stored log is unchanged. Anything
+  that needs you stays in the chat exactly as before: a question, a card,
+  "needs your OK", a result, blocks, files, a draft or a list, what a
+  teammate sent back, and a line a search jumped to.
   On the list a working agent's key (see "Agent keys" below) sits pressed
   in place of the spinner (never a ring around it), and
   its line says the step and how long ("Running the Cypress tests · 5m");
@@ -1965,9 +1997,12 @@ counts, and an 8-frame close-up of the typing dots 150 ms apart with each dot's
 opacity per frame in the report), and an account in daily use
 (`--heavy`: 17 agents, ~40 cards waiting with logins and keys among them,
 paused routines, long chats, an import an hour in), live and offline, and
-what agents are doing (`--live-work`: QA 2 five minutes into a Cypress run
-with its output open, Finance gone quiet with "Check on it" answered, a
-finished Cypress step with its time, counts and output), and the states the
+what agents are doing (`--live-work`: QA 2 on a Cypress run with the row
+above the composer, its sheet and output, a failed step and what it said on
+the way; a finished turn's sheet; Finance gone quiet with "Check on it"
+answered; the Chief waiting on Designer and Ops, each grouped under its key;
+Acme Site stopped at a card; then `--just-started`: Finance two seconds in,
+no steps yet), and the states the
 others miss (`--probe`: fifty agents, a very long name, an old step-in card as one muted line, a card answered on the desk while open here, an agent deleted
 on the desk while its card is open, three Claude accounts with one out of
 usage and one signed out, Runs on, quiet hours, and a turn cut off by the Mac

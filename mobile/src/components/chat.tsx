@@ -88,8 +88,6 @@ import { LoginCard } from './LoginCard';
 import { servesLogins } from '../lib/logins';
 import { useTaskName } from './session';
 import { LiveStep, WorkLine } from './work';
-import { liveCallShown } from '../lib/work';
-import { useClock } from '../lib/useClock';
 import { CopyCard } from './copy';
 import { ResultCardView, useCanRevise } from './result';
 import { setComposer } from '../lib/drafts';
@@ -973,13 +971,15 @@ function Prose({ id, text, streaming = false }: { id: string; text: string; stre
 }
 
 /**
- * The working row: one line that opens into the turn's steps so far
- * (`LiveStep`). Mid-import (no words) the bar says it: just the dots.
+ * The working row where it is still a line of the chat: a room's (under the
+ * speaker's name, opening the sheet on that member's turn), "Needs your OK
+ * on N" with a real Review, and mid-import (no words) just the dots, since
+ * the bar says it. An agent's own chat shows its turn in the row above the
+ * composer instead (`LiveStep` in `ChatView`).
  */
 export function WorkingRow({
   label,
   agent,
-  onError,
   bare,
   needsOk,
 }: {
@@ -993,10 +993,6 @@ export function WorkingRow({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const work = agent?.status.work;
-  const live = label ? liveCallShown(work, agent?.status.activity) : undefined;
-  const ticking = !!label && (work != null || live != null);
-  const now = useClock(ticking);
   if (needsOk && agent) {
     return (
       <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
@@ -1018,17 +1014,7 @@ export function WorkingRow({
   return (
     <Animated.View entering={FadeIn.duration(250)} style={styles.working}>
       {agent && label ? (
-        <LiveStep
-          agentId={agent.id}
-          agent={agent}
-          work={work}
-          call={live}
-          label={label}
-          now={now}
-          activity={agent.status.activity}
-          onError={onError}
-          bare={bare}
-        />
+        <LiveStep agent={agent} label={label} bare={bare} />
       ) : (
         <View style={styles.workingRow}>
           {/* No words (mid-import, when the bar says it): the dots speak. */}

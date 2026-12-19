@@ -51,9 +51,16 @@ A short drop is silent: the phone reconnects in the background, keeps showing wh
 with the app open, Tailscale on with the same account (when you use Tailscale), and the phone
 paired.
 
-Agents work on your computer, not on the phone: closing the app never stops them. A turn that
-runs past half a minute says so under its working line ("Keeps running on your Mac, even with
-this app closed"). Tables too wide for the screen read row by row, each column named beside its
+Agents work on your computer, not on the phone: closing the app never stops them.
+
+While an agent works, the chat stays as it was: your message, and then its answer when it's done.
+What it's doing in the meantime is one row above the message box ("Running npm test · 8 steps ·
+3m 1s"). Tap it to see the progress: every step so far, what it said along the way, and which
+teammate is doing what when it has asked others to help, each under its own key and name. The
+step it's on now is at the bottom with its own timer. Stop is at the top, and swiping down
+closes it. It never opens by itself. If the agent is waiting for your OK, the last line says so
+and Review takes you to the card. After it answers, "Worked 6 min · 14 steps" under the reply
+opens the same view for that turn. Tables too wide for the screen read row by row, each column named beside its
 value.
 
 Chrome asks for its own Allow, in a window on your computer, the first time an agent uses a site

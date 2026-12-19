@@ -1,20 +1,31 @@
 /**
  * What an agent is doing, live, on the phone: the list row's words and
- * time, which call the working row is saying, and the working row itself
- * (one line that opens into the steps, the slow-tool hint, "Show output"
- * inside the step it's on, "Stop this step", and the quiet state with
- * "Check on it").
+ * time, which call the working row is saying, the live row above the
+ * composer (one button that opens the sheet, never by itself), and the
+ * sheet's step list: what it said on the way at its moment, a teammate's
+ * steps under its name, a failed step, and last the step it's on with its
+ * output, "Stop this step" and "Check on it".
  */
 
-import type { LiveCall, TurnWork, WelcomeFrame } from '@shipstudio/companion-protocol';
+import type {
+  Agent,
+  AgentMessage,
+  LiveCall,
+  TurnWork,
+  WelcomeFrame,
+} from '@shipstudio/companion-protocol';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { LiveStep } from '../src/components/work';
+import { LiveStep, TurnSteps } from '../src/components/work';
 import { subtitle, workingLine } from '../src/lib/agents';
 import { setApp } from '../src/lib/store';
 import { liveCallShown } from '../src/lib/work';
 import { agent } from './helpers';
 
 const mockCall = jest.fn<Promise<string>, [string, unknown]>();
+const mockPush = jest.fn();
+const mockClock = { now: 0 };
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('../src/lib/useClock', () => ({ useClock: () => mockClock.now }));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const preset: Record<string, unknown> = {};
@@ -32,8 +43,8 @@ jest.mock('../src/components/Shimmer', () => ({
 jest.mock('../src/components/AgentKey', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   return {
-    AgentKey: ({ state }: { state: string }) => (
-      <View testID="key-cap" accessibilityState={{ busy: state === 'working' }} />
+    AgentKey: ({ state, name }: { state: string; name: string }) => (
+      <View testID={`key-${name}`} accessibilityState={{ busy: state === 'working' }} />
     ),
   };
 });
@@ -120,54 +131,212 @@ describe('which call the working row is saying', () => {
   });
 });
 
-describe('the live step', () => {
+const working = (w: TurnWork, over: Partial<Agent> = {}): Agent =>
+  agent({
+    id: 'qa',
+    name: 'QA',
+    status: { state: 'working', activity: w.doing ?? null, since: w.startedAt, work: w },
+    ...over,
+  });
+
+function team(agents: Agent[]) {
+  setApp({ overview: { agents } as never });
+}
+
+describe('the live row', () => {
+  beforeEach(() => {
+    mockPush.mockReset();
+    team([]);
+  });
+
+  it('is one button: what it’s doing, how many steps, how long (from 8s)', async () => {
+    mockClock.now = 5.5 * MIN;
+    await render(<LiveStep agent={working(work())} label="Running the Cypress tests" />);
+    expect(screen.getByText('Running the Cypress tests')).toBeTruthy();
+    expect(screen.getByText('\u00a0· 3 steps · 5m 30s')).toBeTruthy();
+    // Nothing but the row: the hint, the output and the actions are in the sheet.
+    expect(screen.queryByText('Test runs usually take a few minutes')).toBeNull();
+    expect(screen.queryByText('Show output')).toBeNull();
+    expect(screen.queryByTestId('work-step-current')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: /QA: Running the Cypress tests, 3 steps · 5m 30s/ })
+    ).toBeTruthy();
+  });
+
+  it('opens the sheet on this turn when tapped, and never by itself', async () => {
+    mockClock.now = MIN;
+    await render(<LiveStep agent={working(work())} label="Running the Cypress tests" />);
+    expect(mockPush).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('live-step'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/activity',
+      params: { agentId: 'qa', startedAt: '0' },
+    });
+  });
+
+  it('names the teammate whose step it is', async () => {
+    mockClock.now = MIN;
+    const voice = working(
+      work({ startedAt: 30_000, stepCount: 2, doing: 'Drafting the post', current: undefined }),
+      { id: 'voice', name: 'Voice' }
+    );
+    voice.status.activity = 'Drafting the post';
+    const chief = working(
+      work({
+        doing: 'Waiting on Voice',
+        current: cypress({ label: 'Waiting on Voice', agentId: 'voice' }),
+      }),
+      { id: 'chief', name: 'Chief' }
+    );
+    team([chief, voice]);
+    await render(<LiveStep agent={chief} label="Waiting on Voice" />);
+    expect(screen.getByText('Voice: Drafting the post')).toBeTruthy();
+    expect(screen.getByText('\u00a0· 2 steps · 30s')).toBeTruthy();
+    expect(screen.getByTestId('key-Voice')).toBeTruthy();
+  });
+
+  it('goes quiet: the key rests, no count', async () => {
+    mockClock.now = 5 * MIN;
+    await render(<LiveStep agent={working(work({ quietSince: 0 }))} label="x" />);
+    expect(screen.getByText('No progress for 5 min · Running the Cypress tests')).toBeTruthy();
+    expect(screen.getByTestId('key-QA').props.accessibilityState).toEqual({ busy: false });
+    expect(screen.queryByText(/steps/)).toBeNull();
+  });
+});
+
+const steps = (w: TurnWork, more: Partial<Parameters<typeof TurnSteps>[0]> = {}) => (
+  <TurnSteps agent={working(w)} work={w} live onError={jest.fn()} {...more} />
+);
+
+describe('the turn’s steps, live', () => {
   beforeEach(() => {
     mockCall.mockReset();
+    team([]);
     serve(['agents.stopStep', 'agents.checkOn']);
   });
 
-  it('is one line: its words and the turn’s time (from 8s), then a hint', async () => {
-    const w = work();
-    const { rerender } = await render(
-      <LiveStep agentId="qa" work={w} call={w.current} label="" now={30_000} />
-    );
-    expect(screen.getByText('Running the Cypress tests')).toBeTruthy();
-    expect(screen.getByText('· 30s')).toBeTruthy();
-    expect(screen.queryByText('Test runs usually take a few minutes')).toBeNull();
-    // Output lives in its step, not under the line.
-    expect(screen.queryByText('Show output')).toBeNull();
-    await rerender(<LiveStep agentId="qa" work={w} call={w.current} label="" now={5.5 * MIN} />);
-    expect(screen.getByText('· 5m 30s')).toBeTruthy();
-    expect(screen.getByText('Test runs usually take a few minutes')).toBeTruthy();
-    expect(screen.queryByText('Stop this step')).toBeNull();
-  });
-
-  it('opens into the steps, ending on the one it’s on with its output', async () => {
-    const w = work();
-    const { rerender } = await render(
-      <LiveStep agentId="qa" work={w} call={w.current} label="" now={MIN} />
-    );
-    await fireEvent.press(screen.getByTestId('live-step'));
+  it('ends on the step it’s on, with its timer, the hint and its output', async () => {
+    mockClock.now = 5.5 * MIN;
+    const w = work({
+      steps: [
+        { at: 1_000, kind: 'read', label: 'Read pricing.cy.ts' },
+        { at: 0, kind: 'command', label: 'Ran the Cypress tests' },
+      ],
+    });
+    await render(steps(w));
+    expect(screen.getByText('Read pricing.cy.ts')).toBeTruthy();
+    // The call in flight is the current row, not also a finished step.
+    expect(screen.queryByText('Ran the Cypress tests')).toBeNull();
     expect(screen.getByTestId('work-step-current')).toBeTruthy();
+    expect(screen.getByText('5:30')).toBeTruthy();
+    expect(screen.getByText('Last activity 4s ago')).toBeTruthy();
+    expect(screen.getByText('Test runs usually take a few minutes')).toBeTruthy();
     await fireEvent.press(screen.getByText('Show output'));
     expect(screen.getByText('1) links each plan to checkout')).toBeTruthy();
-    const quiet = work({ current: cypress({ streams: false, output: undefined }) });
-    await rerender(<LiveStep agentId="qa" work={quiet} call={quiet.current} label="" now={MIN} />);
+  });
+
+  it('says when output only comes at the end', async () => {
+    mockClock.now = MIN;
+    await render(steps(work({ current: cypress({ streams: false, output: undefined }) })));
+    await fireEvent.press(screen.getByText('Show output'));
     expect(screen.getByText('Output appears when it finishes')).toBeTruthy();
   });
 
-  it('says when it last showed life inside the step, once opened', async () => {
-    const w = work({ current: cypress({ busy: true }) });
-    await render(<LiveStep agentId="qa" work={w} call={w.current} label="" now={5.5 * MIN} />);
-    expect(screen.queryByTestId('life-line')).toBeNull();
-    await fireEvent.press(screen.getByTestId('live-step'));
-    expect(screen.getByText('Last activity 4s ago · busy')).toBeTruthy();
+  it('says so before any step', async () => {
+    mockClock.now = 2_000;
+    await render(steps(work({ stepCount: 0, current: undefined, doing: undefined })));
+    expect(screen.getByText('No steps yet. They appear here as it works.')).toBeTruthy();
+  });
+
+  it('puts what it said on the way at its moment, as its own words', async () => {
+    mockClock.now = MIN;
+    const w = work({
+      current: undefined,
+      steps: [
+        { at: 10_000, kind: 'read', label: 'Read Footer.tsx' },
+        { at: 30_000, kind: 'edit', label: 'Edited Footer.tsx' },
+      ],
+    });
+    const said = [
+      { id: 's1', agentId: 'qa', ts: 20_000, kind: 'agent', text: 'Two links are **stale**.' },
+      {
+        id: 's2',
+        agentId: 'qa',
+        ts: 40_000,
+        kind: 'sent_to_agent',
+        text: 'Is the yearly price final?',
+        peer: { id: 'voice', name: 'Voice' },
+      },
+    ] as AgentMessage[];
+    await render(steps(w, { said }));
+    expect(screen.getByText('Two links are stale.')).toBeTruthy();
+    expect(screen.getByText('To Voice')).toBeTruthy();
+    const order = screen
+      .getAllByText(/Read Footer|Two links|Edited Footer|Is the yearly/)
+      .map((n) => String(n.props.children));
+    expect(order).toEqual([
+      'Read Footer.tsx',
+      'Two links are stale.',
+      'Edited Footer.tsx',
+      'Is the yearly price final?',
+    ]);
+  });
+
+  it('marks a failed step in words for VoiceOver, not by colour alone', async () => {
+    mockClock.now = MIN;
+    const w = work({
+      current: undefined,
+      steps: [{ at: 5_000, kind: 'command', label: 'Tried to run the linter', outcome: 'failed' }],
+    });
+    await render(steps(w));
+    expect(screen.getByLabelText(/^Failed\. Tried to run the linter/)).toBeTruthy();
+  });
+
+  it('groups a teammate’s steps under its name', async () => {
+    mockClock.now = MIN;
+    const voice = working(
+      work({
+        startedAt: 30_000,
+        stepCount: 1,
+        doing: undefined,
+        current: undefined,
+        steps: [{ at: 35_000, kind: 'read', label: 'Read the brief' }],
+      }),
+      { id: 'voice', name: 'Voice' }
+    );
+    team([voice]);
+    const w = work({
+      current: undefined,
+      steps: [
+        { at: 20_000, kind: 'delegate', label: 'Asked Voice to draft the post', agentId: 'voice' },
+      ],
+    });
+    await render(steps(w));
+    expect(screen.getByTestId('work-helper-voice')).toBeTruthy();
+    expect(screen.getByLabelText('Voice, Working · 30s')).toBeTruthy();
+    expect(screen.getByText('Read the brief')).toBeTruthy();
+  });
+
+  it('folds a very long turn to its newest steps', async () => {
+    mockClock.now = MIN;
+    const many = Array.from({ length: 55 }, (_, i) => ({
+      at: 1_000 + i,
+      kind: 'read' as const,
+      label: `Read file ${i}`,
+    }));
+    await render(steps(work({ current: undefined, stepCount: 97, steps: many })));
+    // 42 the Mac no longer keeps, 15 of the 55 kept folded away.
+    expect(screen.getByText('42 earlier steps')).toBeTruthy();
+    expect(screen.queryByText('Read file 0')).toBeNull();
+    expect(screen.getByText('Read file 54')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show 15 earlier steps' }));
+    expect(screen.getByText('Read file 0')).toBeTruthy();
   });
 
   it('offers to stop the step after ten minutes, and says what the Mac did', async () => {
     mockCall.mockResolvedValue('Stopped that step. It carries on from there.');
-    const w = work();
-    await render(<LiveStep agentId="qa" work={w} call={w.current} label="" now={11 * MIN} />);
+    mockClock.now = 11 * MIN;
+    await render(steps(work()));
     await fireEvent.press(screen.getByText('Stop this step'));
     expect(await screen.findByText('Stopped that step. It carries on from there.')).toBeTruthy();
     expect(mockCall).toHaveBeenCalledWith('agents.stopStep', { agentId: 'qa' });
@@ -175,36 +344,18 @@ describe('the live step', () => {
 
   it('never offers what an older Mac can’t do', async () => {
     serve([]);
-    const w = work({ quietSince: 0 });
-    await render(<LiveStep agentId="qa" work={w} call={w.current} label="" now={11 * MIN} />);
+    mockClock.now = 11 * MIN;
+    await render(steps(work({ quietSince: 0 })));
     expect(screen.queryByText('Stop this step')).toBeNull();
     expect(screen.queryByText('Check on it')).toBeNull();
-    // Stop (the whole turn) is always there.
-    expect(screen.getByText('Stop')).toBeTruthy();
   });
 
   it('goes quiet gently, and checks on it without stopping it', async () => {
-    mockCall.mockResolvedValue(
-      'Still going: running the Cypress tests is busy right now.'
-    );
-    const w = work({ quietSince: 0 });
-    await render(
-      <LiveStep
-        agentId="qa"
-        agent={{ name: 'QA', color: 'green' }}
-        work={w}
-        call={w.current}
-        label=""
-        now={5 * MIN}
-      />
-    );
-    expect(screen.getByText('No progress for 5 min · Running the Cypress tests')).toBeTruthy();
-    // No step timer, no output toggle, no dots claiming it's busy: its key cap leads.
-    expect(screen.queryByText('5:00')).toBeNull();
-    expect(screen.queryByText('Show output')).toBeNull();
-    expect(screen.queryByTestId('typing-dots')).toBeNull();
-    // Gone quiet, the key rests rather than staying pressed.
-    expect(screen.getByTestId('key-cap').props.accessibilityState).toEqual({ busy: false });
+    mockCall.mockResolvedValue('Still going: running the Cypress tests is busy right now.');
+    mockClock.now = 5 * MIN;
+    await render(steps(work({ quietSince: 0 })));
+    expect(screen.getByText('No progress for 5 min')).toBeTruthy();
+    expect(screen.queryByText('Test runs usually take a few minutes')).toBeNull();
     await fireEvent.press(screen.getByText('Check on it'));
     expect(
       await screen.findByText('Still going: running the Cypress tests is busy right now.')

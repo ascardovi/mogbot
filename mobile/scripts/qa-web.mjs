@@ -377,6 +377,14 @@ class Page {
     );
   }
 
+  /** The first visible element with this `testID`. */
+  clickTestId(id) {
+    return this.clickWhere(
+      `() => [...document.querySelectorAll('[data-testid=${JSON.stringify(id).slice(1, -1)}]')].find((e) => e.getBoundingClientRect().width)`,
+      id
+    );
+  }
+
   /** The first element whose accessibility label ends with `label`. */
   clickLabel(label) {
     return this.clickWhere(
@@ -3215,21 +3223,32 @@ const LIVE_WORK = [
     ready: 'QA 2',
     settle: 2500,
     check:
-      'Working row, one line, no bubble: QA 2’s small key cap, “Running the Cypress tests” (breathing gently), then muted “· 3 steps · 5:3x”; under it, on the words’ edge, “Test runs usually take a few minutes”. No dots, no “Show output” under the line',
+      'A running turn: the chat ends on what was asked (“Run the full regression…”), with none of what it said on the way and no “Messaged Designer” line. Above the composer one framed row, 44pt: QA 2’s key pressed, “Running the Cypress tests” (breathing), muted “· 7 steps · 15m”, a chevron. Nothing else under the chat',
   },
   {
-    name: 'live-output',
+    name: 'live-sheet',
     route: '/chat/qa',
     ready: 'QA 2',
     settle: 2500,
     act: async (page) => {
-      await page.clickText('Running the Cypress tests');
-      await sleep(600);
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check:
+      'The row opened the sheet: QA 2’s key and name, “Working · 15m …”, Stop and ×. Steps oldest first on one grid (icon, words, time right-aligned); its own words (“Starting with the latest changes.”, “To Designer”, “Pricing table is patched…”) led by its small key at their moment; “Tried to run the linter · 5s · 2 errors” with a red warning triangle; last the step it’s on: a blue dot, “Running the Cypress tests” in strong ink, its timer, “Last activity …”, the slow hint, “Show output”',
+  },
+  {
+    name: 'live-sheet-output',
+    route: '/chat/qa',
+    ready: 'QA 2',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
       await page.clickText('Show output');
       await sleep(600);
     },
-    check:
-      'The line opened: the steps so far under it (icons under the key cap, words on the line’s edge), ending on “Running the Cypress tests” with its own timer, “Last activity … · using the CPU” and the last lines Cypress printed in mono on a quiet panel, all inside that step; the hint after the list',
+    check: 'The same sheet with the running step’s output open: Cypress’s last lines in mono on a quiet panel',
   },
   {
     name: 'live-finished',
@@ -3238,12 +3257,12 @@ const LIVE_WORK = [
     settle: 2500,
     act: async (page) => {
       await page.clickText('Worked 8 min · 3 steps');
-      await sleep(600);
+      await sleep(1200);
       await page.clickText('Show output');
       await sleep(600);
     },
     check:
-      'Finished timeline: “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed”, its last output lines open under it',
+      'A finished turn’s sheet, from “Worked 8 min · 3 steps” under the reply: “Finished · 8 min · 3 steps”, no Stop; “Tried to run the Cypress tests · 6m 12s · 42 passed, 3 failed” with the red triangle and its last output lines open under it',
   },
   {
     name: 'live-stalled',
@@ -3251,18 +3270,72 @@ const LIVE_WORK = [
     ready: 'Finance',
     settle: 2500,
     check:
-      'The working line reads “No progress for 5 min · Building the project” with Finance’s key at rest (its side showing, not pressed) and the words not breathing, “Last activity …” under it on the words’ edge, then quiet text actions “Check on it” and “Stop” at the right edge',
+      'The row reads “No progress for 5 min · Getting the latest changes” with Finance’s key at rest (not pressed), the words not breathing, no count, a chevron. No actions under the chat',
   },
   {
-    name: 'live-check',
+    name: 'live-stalled-sheet',
     route: '/chat/fin',
     ready: 'Finance',
     settle: 2500,
     act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
       await page.clickText('Check on it');
       await sleep(900);
     },
-    check: 'What the Mac saw, one quiet line under the line, on the words’ edge, above the actions',
+    check:
+      'The quiet turn’s sheet: the last step with a grey dot (not blue), “No progress for 5 min”, “Last activity …”, what the Mac saw when asked, and “Check on it” as a quiet text action; Stop in the header',
+  },
+  {
+    name: 'live-delegated',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    check:
+      'The Chief waiting on a teammate: the row leads with Ops’s key (whose step it is) and “Ops: Deploying to staging” (“Ops: Still working” once a minute passes with nothing new), muted “· 2 steps · 1m …”, a chevron. “Two things to check; asking Designer and Ops.” is not a bubble',
+  },
+  {
+    name: 'live-delegated-sheet',
+    route: '/chat/chief',
+    ready: 'Chief of Staff',
+    settle: 2500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check:
+      'Two teammates, each under its own key and name: “Asked Designer to check the button tokens” led by Designer’s key, then behind a rule “Designer · Working · 1m 4xs” and Designer’s three steps ending on its blue-dot current step; “Waiting on Ops” led by Ops’s key with its timer, then “Ops · Working · 1m …” and Ops’s steps. The Chief’s own remark is led by the Chief’s key',
+  },
+  {
+    name: 'live-waiting-sheet',
+    route: '/activity?agentId=site',
+    ready: 'Acme Site',
+    settle: 2500,
+    check:
+      'A turn stopped at a card: “Waiting for you” under the name, no Stop; its three steps, then last an amber dot, “Needs your OK on 1 request” and a Review button (closes the sheet and goes to the card)',
+  },
+];
+
+/** `--just-started`: Finance two seconds into a turn. */
+const JUST_STARTED = [
+  {
+    name: 'live-started',
+    route: '/chat/fin',
+    ready: 'Finance',
+    settle: 1500,
+    check:
+      'Just sent: the row above the composer says “Working on it” with Finance’s key pressed, no count yet (the timer from 8s), a chevron',
+  },
+  {
+    name: 'live-started-sheet',
+    route: '/chat/fin',
+    ready: 'Finance',
+    settle: 1500,
+    act: async (page) => {
+      await page.clickTestId('live-step');
+      await sleep(1200);
+    },
+    check: 'Its sheet before any step: “Working · …s”, Stop, and “No steps yet. They appear here as it works.”',
   },
 ];
 
@@ -4477,6 +4550,13 @@ async function main() {
     await page.goto(`${WEB}/agents`);
     await sleep(4000);
     await each(LIVE_WORK);
+  }
+
+  if (phase('live-work')) {
+    await startMock('--just-started');
+    await page.goto(`${WEB}/agents`);
+    await sleep(4000);
+    await each(JUST_STARTED);
   }
 
   if (phase('importing')) {
