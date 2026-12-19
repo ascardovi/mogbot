@@ -120,6 +120,7 @@ import {
   useFitsBeside,
   useTeamArrivals,
 } from './AgentActivity';
+import { usePanelBesidePreview } from './usePanelBesidePreview';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
@@ -760,7 +761,8 @@ export const AgentChat = memo(function AgentChat({
     }),
     [agent.id, liveTurn, liveSteps, panelFits, teamArrivals]
   );
-  const activityPanel = useActivityPanel(chatKey, autoActivity);
+  // Beside an open preview with no room for it, it is tucked, not laid over the chat.
+  const activityPanel = usePanelBesidePreview(useActivityPanel(chatKey, autoActivity));
   const showActivity = activityPanel.api.toggle;
   // Its requests are open as cards in the panel: the chat says them quietly.
   const needsInPanel = showsNeeds(activityPanel.target, agent);

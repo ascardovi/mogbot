@@ -69,6 +69,7 @@ import {
   useActivityPanel,
   useFitsBeside,
 } from './AgentActivity';
+import { usePanelBesidePreview } from './usePanelBesidePreview';
 import {
   AgentBubble,
   ApprovalCard,
@@ -318,7 +319,8 @@ export function RoomChat({
     }),
     [offeredAgent, offeredAt, panelFits]
   );
-  const activityPanel = useActivityPanel(room.id, autoActivity);
+  // Beside an open preview with no room for it, it is tucked, not laid over the chat.
+  const activityPanel = usePanelBesidePreview(useActivityPanel(room.id, autoActivity));
   const jump = usePresence(!atBottom);
   const { follow, isGliding } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
   useNextLine(messagesRef);

@@ -7959,6 +7959,16 @@ the window to the workspace. **Open in workspace** and **Open in browser**
 are the quiet actions in its header (icons, named on hover), beside Test it.
 Older cards get it too: only `result.project` or `changes` is needed.
 
+Who gets the room right of the sidebar is one pure rule (`lib/agentColumns.ts`,
+tested): the chat keeps at least 420px. When the chat, the panel beside it and
+the pane don't fit, the panel gives way first: it is tucked (still open
+underneath, back when the pane closes; `usePanelBesidePreview`), and the chat
+is told it is closed, so cards stay answerable in the chat. Then the pane
+narrows, to its own 420px. With no room for both minimums the pane covers the
+chat, as in a compact window. Asked for again while tucked (the working line,
+a reply's steps, ⌘K), the panel shows and the pane narrows for it; only where
+all three still can't sit does it lie over the chat's right side.
+
 - **Open in browser** hands the user's default browser the page the pane is
   on (`previewBrowserUrl`: the dev server's own origin from
   `usePreviewConnection`'s `externalUrl`, never the preview proxy's port,

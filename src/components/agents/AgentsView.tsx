@@ -128,7 +128,9 @@ import {
   AgentPreviewProvider,
   useAgentPreview,
   useAgentPreviewRequest,
+  usePreviewRoom,
 } from './AgentPreviewContext';
+import { usePreviewColumns } from './usePreviewColumns';
 import type { AgentPreviewServer } from '../../lib/agentPreview';
 import { useRoomRows, type RoomActions } from './AgentRoomParts';
 import {
@@ -1070,6 +1072,13 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
         />
       );
 
+  // Who gets the room beside the sidebar (`lib/agentColumns`): the chat keeps
+  // a usable width, the preview narrows, and narrower still it covers the chat.
+  const [rowRef, rowStyle, previewCovers] = usePreviewColumns(
+    Boolean(preview) && !isCompact,
+    usePreviewRoom()
+  );
+
   const chatCompact = useMemo(
     () => (isCompact ? { onGoHome, onGoProjects } : undefined),
     [isCompact, onGoHome, onGoProjects]
@@ -1083,7 +1092,12 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
   return (
     <OpenReachContext.Provider value={openReach}>
       <div className="app workspace workspace-home agents-mode">
-        <div className={`projects-with-rail${isCompact ? ' is-compact' : ''}`} key="view-agents">
+        <div
+          className={`projects-with-rail${isCompact ? ' is-compact' : ''}${previewCovers ? ' is-preview-cover' : ''}`}
+          key="view-agents"
+          ref={rowRef}
+          style={rowStyle}
+        >
           {!isCompact && (
             <HomeSidebar
               {...sidebarProps}
