@@ -18,6 +18,7 @@
 import {
   needsOkLine,
   quietLine,
+  ranOnLine,
   turnSideLines,
   type AgentMessage,
   type TurnWork,
@@ -114,6 +115,8 @@ function ActivitySheet() {
   if (!agent) return <SheetPage>{null}</SheetPage>;
 
   const shown = anchor?.work ?? last;
+  // What that turn ran on, only as the Mac recorded it for that turn.
+  const ranOn = ranOnLine(live ?? shown);
   const quiet = !!live && !!quietLine(live, now);
   const waiting = !!live && agent.status.state === 'waiting';
   const status = waiting ? 'Waiting for you' : activityStatus(shown, !!live, now, turnEnd(anchor));
@@ -149,6 +152,16 @@ function ActivitySheet() {
           >
             {status}
           </T>
+          {ranOn && (
+            <T
+              variant="caption"
+              color={colors.textMuted}
+              numberOfLines={1}
+              testID="activity-ran-on"
+            >
+              {ranOn}
+            </T>
+          )}
         </View>
         {live && agent.status.state === 'working' && (
           <Button

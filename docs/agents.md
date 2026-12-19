@@ -1128,7 +1128,10 @@ steps has no line.
   one panel in the chat's dock, right of the chat (not a modal; under 860px
   of dock it lies over the chat's right side). One turn at a time, named by
   agent id and the turn's start. Header: the agent's key and name, "Working
-  · 3m 1s" or "Finished · 26s · 4 steps", the ⋯ with Open project, the
+  · 3m 1s" or "Finished · 26s · 4 steps" followed by what that turn ran on
+  ("· Codex · work@acme.com · gpt-5", `ranOnLine` in the companion
+  protocol: the turn's own record, never the agent's settings, absent
+  when nothing was recorded; never on the team's page), the ⋯ with Open project, the
   chat's own Stop while that turn runs (not in a room), and close. Body: the
   same step list as before (`StepList`: labels, outcomes, its remarks at
   their moment, a teammate's steps nested under the ask, screenshots, a kept
@@ -1347,7 +1350,9 @@ steps has no line.
 
 For people who live in a terminal and want to see what ran:
 
-- **Ran on**: beside the folded line, "Claude Code · sam@acme.com · Opus"
+- **Ran on**: beside the folded line and after the activity panel's
+  status (the phone's activity sheet says it too, under its status),
+  "Claude Code · sam@acme.com · Opus"
   (the model in the Model menu's words, `modelWords`; the id as reported in
   its tooltip). The engine and account are the ones the runner started
   the turn on (`work::on_ran_on`; the last try's, when a limit moved it).

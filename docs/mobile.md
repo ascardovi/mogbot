@@ -870,7 +870,10 @@ request, the diff and the photo viewer push over them. At
 - **The activity sheet**: titled with the agent's key and name over
   "Working · 3m 1s", "Waiting for you", or "Finished · 26s · 4 steps"
   ("Stopped · …" for a turn you stopped, "Didn’t finish · …" for one that
-  failed), with Stop while the chat's own Stop would show, and ×. The turn's
+  failed), then one muted line with what that turn ran on ("Codex ·
+  work@acme.com · gpt-5", `ranOnLine`: only what the Mac recorded for the
+  turn, absent from an older Mac), with Stop while the chat's own Stop
+  would show, and ×. The turn's
   steps, oldest first on one grid (icon, words, time into the turn at the
   right edge), following the newest unless you scroll up, and staying open
   when the turn ends (it then shows the finished turn, whose steps are read

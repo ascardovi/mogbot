@@ -279,6 +279,34 @@ describe('one agent, on its own chat', () => {
     expect(within(panel).getByText(/^Worked 41s · 3 steps/)).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: 'Back to the team' })).toBeNull();
   });
+
+  it('says what the running turn ran on from the turn’s own record, never the settings', async () => {
+    const live = working(3, 'Building the iOS app');
+    const onCodex = agent('native', 'Native App', {
+      // Settings changed since: the next turn's, not this one's.
+      engine: 'claude',
+      model: 'opus',
+      status: { ...live, work: { ...live.work, engine: 'Codex', model: 'custom-v2' } },
+    });
+    await open({ agents: [CHIEF, onCodex], lines: {} }, onCodex, {
+      agentId: 'native',
+      startedAt: 0,
+      home: true,
+    });
+    const ranOn = document.querySelector('.agent-activity__ran-on')!;
+    expect(ranOn.textContent).toBe(' · Codex · custom-v2');
+    expect(ranOn.getAttribute('title')).toBe('Ran on Codex · custom-v2');
+  });
+
+  it('says nothing about the engine when the turn recorded none', async () => {
+    await open({ agents: [CHIEF, NATIVE], lines: {} }, NATIVE, {
+      agentId: 'native',
+      startedAt: 0,
+      home: true,
+    });
+    expect(screen.getByRole('complementary', { name: 'What Native App is doing' })).toBeTruthy();
+    expect(document.querySelector('.agent-activity__ran-on')).toBeNull();
+  });
 });
 
 describe('what the chat stops repeating', () => {

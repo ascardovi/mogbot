@@ -223,3 +223,32 @@ export function atWorkText(
   if (asking(agent)) return 'needs you';
   return workingRowLine(activity, agent.status.work, agent.status.since, now).text;
 }
+
+/**
+ * A model id as the engine reported it, in the Model menu's own words:
+ * "claude-opus-4-6" is "Opus" (the family the menu names beside Smartest).
+ * Anything else (Codex's models) is shown by its own name.
+ */
+export function modelWords(model: string): string {
+  const family = /(?:^|[-_.\s])(opus|sonnet|haiku)(?:$|[-_.\s\d])/i.exec(model)?.[1];
+  return family ? family[0].toUpperCase() + family.slice(1).toLowerCase() : model;
+}
+
+/**
+ * "Claude Code · work@acme.com · Opus": what one turn ran on, only the parts
+ * the Mac recorded for that turn, the model in plain words. A later change of
+ * settings never rewrites it. `exact` keeps the model id as reported, for a
+ * tooltip. Desk and phone say it alike.
+ */
+export function ranOnLine(
+  work: Pick<TurnWork, 'engine' | 'account' | 'model'> | null | undefined,
+  exact = false
+): string | null {
+  if (!work) return null;
+  const model = work.model && !exact ? modelWords(work.model) : work.model;
+  const parts = [work.engine, work.account, model]
+    .filter((p): p is string => typeof p === 'string')
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}

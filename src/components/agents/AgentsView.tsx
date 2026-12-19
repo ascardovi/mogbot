@@ -842,7 +842,16 @@ function AgentsModeView({ isCompact, sidebarProps, previewServer }: AgentsViewPr
               title: `Edit ${selected.name}…`,
               icon: <EditIcon size={14} />,
               category: 'action' as const,
-              keywords: ['agents', 'settings', 'instructions', 'role', 'model', 'rename'],
+              keywords: [
+                'agents',
+                'settings',
+                'instructions',
+                'role',
+                'model',
+                'engine',
+                'effort',
+                'rename',
+              ],
               run: () => actions.onEdit(selected),
             },
             {

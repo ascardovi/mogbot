@@ -49,7 +49,7 @@ import {
 } from '../../lib/agents';
 import { useAgentsSelector } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
-import { formatDuration } from '../../../packages/companion-protocol/src/work';
+import { formatDuration, ranOnLine } from '../../../packages/companion-protocol/src/work';
 import { workSummary } from '../../lib/agentWork';
 import {
   agentDone,
@@ -419,6 +419,10 @@ export function ActivityPanel({
             ? 'Nothing running'
             : ended;
   const name = team ? 'Team' : (agent?.name ?? 'Agent');
+  // What the turn on show ran on, only as recorded for that turn: never the
+  // agent's settings, which may have changed since.
+  const turn = team ? undefined : (live ?? shown);
+  const ranOn = ranOnLine(turn);
   const ask = needsOk && (chat ? own : true) ? needsOk : undefined;
   const stop =
     live && agent
@@ -545,7 +549,15 @@ export function ActivityPanel({
         <div className="agent-activity__title">
           <h3>{name}</h3>
           {/* The clock ticks every second: read when asked, never announced. */}
-          <p aria-live="off">{status}</p>
+          <p aria-live="off">
+            {status}
+            {ranOn && (
+              <span className="agent-activity__ran-on" title={`Ran on ${ranOnLine(turn, true)}`}>
+                {' · '}
+                {ranOn}
+              </span>
+            )}
+          </p>
         </div>
         {live && agent && <WorkMenu agent={agent} />}
         {stop && (

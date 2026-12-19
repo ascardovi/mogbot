@@ -151,6 +151,8 @@ const PRICING_TEARDOWN = (minutesAgo: number) =>
   }) as Line;
 
 const NATIVE_LIVE = {
+  engine: 'Codex',
+  model: 'gpt-5-codex',
   startedAt: at(3.2, 0),
   stepCount: 6,
   fileCount: 1,
@@ -412,6 +414,9 @@ const CALM: State = {
 
 /** Client Sites, three minutes into the footer links, held for a push; QA is helping. */
 const SITES_LIVE = {
+  engine: 'Claude Code',
+  account: 'work@acme.com',
+  model: 'claude-opus-5-5',
   startedAt: at(3, 0),
   stepCount: 9,
   fileCount: 1,
@@ -541,7 +546,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-chief-drill',
     title: 'Agents — a Now row opens that agent’s steps in the panel, with a way back',
     looksRightWhen:
-      'Native App’s row under Now was clicked. The panel now says Native App, “Working · 3m …” with a back arrow at the far left of its header and Stop at the right. “Now” with “6 steps” at its right, its steps with their times and the running one (blue dot, bold) last; “Done” with its two earlier turns today, each “› Worked … · N steps” with the time it ended. The Chief’s chat beside it has its “things need you” bar back, since the panel is no longer listing them.',
+      'Native App’s row under Now was clicked. The panel now says Native App, “Working · 3m … · Codex · gpt-5-codex” with a back arrow at the far left of its header and Stop at the right. “Now” with “6 steps” at its right, its steps with their times and the running one (blue dot, bold) last; “Done” with its two earlier turns today, each “› Worked … · N steps” with the time it ended. The Chief’s chat beside it has its “things need you” bar back, since the panel is no longer listing them.',
     requires: `${PANEL}[data-scope="agent"] .agent-activity__back`,
     openSelector: AGENTS_TAB,
     steps: [openChief, { click: `${PANEL} .activity-row[data-tone="now"]` }],
@@ -551,7 +556,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-agent',
     title: 'Agents — an agent’s own chat: its requests, its steps, its earlier turns',
     looksRightWhen:
-      'Client Sites’ chat. The panel says Client Sites, “Waiting for you”, Stop. “Needs you 2”: the push open as a card (its title, an amber dot and “1m” on the same line, why, “1 of 2”, Deny / Allow) and one line under it, “Pricing page mobile fix, ready to review”, with no key or name (they are all its own). “Now” with “9 steps”: its steps, QA’s steps nested under the one that asked it (QA’s key, name, “Working · …”), and a last row with an amber dot. “Done”: two rows, “› Worked 41s · 3 steps · edited 1 file” and “› Worked 6 min · 14 steps · edited 2 files”, each with its time. In the chat, where the push card would be, one quiet centred line; no bar above the composer.',
+      'Client Sites’ chat. The panel says Client Sites, “Waiting for you · Claude Code · work@acme.com · Opus” (what this turn ran on, cut with an ellipsis if the panel is narrow), Stop. “Needs you 2”: the push open as a card (its title, an amber dot and “1m” on the same line, why, “1 of 2”, Deny / Allow) and one line under it, “Pricing page mobile fix, ready to review”, with no key or name (they are all its own). “Now” with “9 steps”: its steps, QA’s steps nested under the one that asked it (QA’s key, name, “Working · …”), and a last row with an amber dot. “Done”: two rows, “› Worked 41s · 3 steps · edited 1 file” and “› Worked 6 min · 14 steps · edited 2 files”, each with its time. In the chat, where the push card would be, one quiet centred line; no bar above the composer.',
     requires: `${PANEL}[data-scope="agent"] .activity-card`,
     openSelector: AGENTS_TAB,
     steps: [openSites],
