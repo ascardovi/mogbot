@@ -2043,8 +2043,78 @@ fn a_click_by_position_on_no_control_says_the_text_under_it() {
         detail.contains("Under the click: cell \"Soybeans\""),
         "{detail}"
     );
-    assert!(detail.contains("At: 765, 329"), "{detail}");
+    // What is under it stands for the position: no raw coordinates beside it.
+    assert!(!detail.contains("765"), "{detail}");
     assert!(detail.contains("Page: app.fictional-farm.example/fields/12"));
+    // Nothing read there: the position is all there is to show.
+    let detail = card_detail(
+        &format!("{USER_CHROME_SERVER}click"),
+        &json!({"x": 40, "y": 40}),
+        &p,
+    )
+    .unwrap();
+    assert!(detail.contains("At: 40, 40 on the page"), "{detail}");
+}
+
+/// The owner's card, 18 Dec 2026: "Ref ref_2 / Tab 686937655" under
+/// "Click “F Pay 75 RSD” on localhost". The card's rows are the control's
+/// words and the page (host and path); no ref, tab id or position.
+#[test]
+fn a_click_cards_rows_name_the_control_and_the_page_never_a_ref_or_tab() {
+    let mut p = Page::default();
+    p.tabs
+        .insert(686937655, "http://localhost:5173/checkout?step=2".into());
+    p.refs
+        .insert("ref_2".into(), "button \"F Pay 75 RSD\"".into());
+    for server in [USER_CHROME_SERVER, AGENTS_SERVER] {
+        let detail = card_detail(
+            &format!("{server}click"),
+            &json!({"ref": "ref_2", "tab": 686937655u64}),
+            &p,
+        )
+        .unwrap();
+        assert_eq!(
+            detail,
+            "Control: button \"F Pay 75 RSD\"\nPage: localhost/checkout"
+        );
+    }
+    // Claude in Chrome's own shape of the same click.
+    let detail = card_detail(
+        &format!("{SERVER}computer"),
+        &json!({"action": "left_click", "ref": "ref_2", "tabId": 686937655u64, "coordinate": [10, 20]}),
+        &p,
+    )
+    .unwrap();
+    assert_eq!(
+        detail,
+        "Control: button \"F Pay 75 RSD\"\nPage: localhost/checkout"
+    );
+    // A page the app read nothing about: the fallback words carry what the
+    // call says, without the ids, and the call itself is left whole.
+    let call = json!({"ref": "ref_9", "tab": 1u64, "frameId": 4, "text": "hello"});
+    assert!(card_detail(
+        &format!("{USER_CHROME_SERVER}type"),
+        &call,
+        &Page::default()
+    )
+    .is_none());
+    assert_eq!(shown_input(&call), json!({"text": "hello"}));
+    assert_eq!(call["ref"], "ref_9");
+    // The wording never decides: the gate's answer for the click is the
+    // same as before (it reads the real input and the page).
+    let agent = agent();
+    assert_eq!(
+        gate_user_chrome_with(
+            true,
+            Level::GoHard,
+            &agent,
+            "click",
+            &json!({"ref": "ref_2", "tab": 686937655u64}),
+            false,
+            &p
+        ),
+        Gate::Ask
+    );
 }
 
 #[test]

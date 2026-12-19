@@ -2726,9 +2726,17 @@ github.com/organizations/native-io-team/…: the plan matched browser steps by
 the page's host alone and by post/send verbs only. Another site, another
 owner or repo, paying, passwords and deleting (`browser_gate::plan_step`)
 still ask; an action done in the browser should name its site and path as
-its target (the tool's schema says so). A browser card's Details show the
-control, the place it sits in, what is under a click by position and the
-page (`browser_gate::card_detail`), never a bare `ref_65`. An action may carry `text`, the exact words it
+its target (the tool's schema says so). A browser card's rows are the
+control, the place it sits in, what is under a click by position (the bare
+position only when nothing there could be read) and the page by host and
+path (`browser_gate::card_detail`), after its plain line and reason; then
+whatever else the call carries that a person can read (the text typed, an
+address, a file). Never an element ref, a tab or frame id: the desk and the
+phone build the rows with one function (`companion-protocol`'s
+`approvalFields`), and with nothing read about the page the Mac's fallback
+words leave the ids out too (`browser_gate::shown_input`). Disclosure only:
+the approval keeps the whole call (`input`) for the gate, the step's exact
+command and the audit. An action may carry `text`, the exact words it
 sends, shown on the card; with the exact-text switch on, a send is covered
 only by an action whose `text` is what it sends (see "What each agent can do").
 

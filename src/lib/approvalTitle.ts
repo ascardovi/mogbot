@@ -11,3 +11,8 @@ export {
   plainCommandTitle,
   planScope,
 } from '../../packages/companion-protocol/src/approvalTitle';
+
+export {
+  approvalFields,
+  isBrowserTool,
+} from '../../packages/companion-protocol/src/approvalFields';

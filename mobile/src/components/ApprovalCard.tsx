@@ -27,8 +27,7 @@ import {
   SKILL_OFFER_NOTE,
   cantAlwaysAllow,
 } from '@shipstudio/companion-protocol';
-import {
-} from '../lib/agents';
+import {} from '../lib/agents';
 import { highRisk } from '../lib/needsYou';
 import {
   Children,
@@ -51,6 +50,7 @@ import {
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import {
   approvalFields,
+  isBrowserTool,
   capFields,
   cardOutcome,
   describeScope,
@@ -309,12 +309,12 @@ export function ApprovalCard({
   const [denyWord, allowWord] = approval.front
     ? ['Not now', 'Check again']
     : handoff
-        ? ['Ignore', 'Save to memory']
-        : gate
-          ? [GATE_DENY, GATE_ALLOW]
-          : skill
-            ? [SKILL_NOT_NOW, SKILL_SAVE]
-            : ['Deny', 'Allow'];
+      ? ['Ignore', 'Save to memory']
+      : gate
+        ? [GATE_DENY, GATE_ALLOW]
+        : skill
+          ? [SKILL_NOT_NOW, SKILL_SAVE]
+          : ['Deny', 'Allow'];
   // Deny and Allow share the row beside ⋯ while both say their word whole.
   const share = useActionShare(
     crossover ? [CROSSOVER_WAIT, CROSSOVER_ONCE, CROSSOVER_ALWAYS] : [denyWord, allowWord],
@@ -456,15 +456,15 @@ export function ApprovalCard({
           ? 'exclamationmark.triangle'
           : skill
             ? 'graduationcap'
-              : crossover
-                ? 'arrow.left.arrow.right'
-                : consent
-                  ? 'square.and.arrow.down'
-                  : approval.settings
-                    ? 'slider.horizontal.3'
-                    : gate
-                      ? 'arrow.trianglehead.2.clockwise'
-                      : 'checkmark.shield'
+            : crossover
+              ? 'arrow.left.arrow.right'
+              : consent
+                ? 'square.and.arrow.down'
+                : approval.settings
+                  ? 'slider.horizontal.3'
+                  : gate
+                    ? 'arrow.trianglehead.2.clockwise'
+                    : 'checkmark.shield'
       }
       title={heading}
       // Whose and where, as its sibling import card says it.
@@ -483,17 +483,17 @@ export function ApprovalCard({
         !connected
           ? offlineNote()
           : gate
-              ? 'It waits for you, and closes if the routine runs again first.'
-              : skill
-                ? [skillCardNote(skill), SKILL_OFFER_NOTE].filter(Boolean).join(' ')
-                : paused &&
-                    !fit.pinned &&
-                    !consent &&
-                    !approval.settings &&
-                    !approval.slackReply &&
-                    !crossover
-                  ? 'It paused here for you. Allow it and it picks up where it left off.'
-                  : undefined
+            ? 'It waits for you, and closes if the routine runs again first.'
+            : skill
+              ? [skillCardNote(skill), SKILL_OFFER_NOTE].filter(Boolean).join(' ')
+              : paused &&
+                  !fit.pinned &&
+                  !consent &&
+                  !approval.settings &&
+                  !approval.slackReply &&
+                  !crossover
+                ? 'It paused here for you. Allow it and it picks up where it left off.'
+                : undefined
       }
       actions={answers ? actions : undefined}
     >
@@ -1087,7 +1087,18 @@ function Summarized({
   const [open, setOpen] = useState(openAtFirst);
   const summary = approval.summary?.trim();
   if (approval.plan) return <PlanList plan={approval.plan} />;
-  if (!summary || approvalFields(approval.tool, approval.input)) {
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
+  // A browser step: what it would do and why, then its rows (the control,
+  // the page), as the desk shows it.
+  if (summary && fields && isBrowserTool(approval.tool)) {
+    return (
+      <View style={{ gap: space.xs }}>
+        <T color={colors.textBody}>{summary}</T>
+        <Fields fields={fields} lines={lines} />
+      </View>
+    );
+  }
+  if (!summary || fields) {
     return <Detail approval={approval} lines={lines} />;
   }
   return (
@@ -1113,7 +1124,7 @@ function Summarized({
 
 function Detail({ approval, lines }: { approval: Approval; lines: number }) {
   if (approval.settings) return <SettingsChange proposal={approval.settings} />;
-  const fields = approvalFields(approval.tool, approval.input);
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
   if (!fields) return <Command text={approval.detail} lines={lines} />;
   return <Fields fields={fields} lines={lines} />;
 }

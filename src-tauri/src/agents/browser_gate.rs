@@ -1900,14 +1900,33 @@ pub fn card_detail(tool: &str, input: &Value, page: &Page) -> Option<String> {
         }
     } else if let Some(near) = point_text(page, &input) {
         lines.push(format!("Under the click: {}", clip(&near, 160)));
-    }
-    if let Some((x, y)) = point_of(&input) {
+    } else if let Some((x, y)) = point_of(&input) {
+        // A position only when nothing there could be read: beside a
+        // control's name it is a number nobody can judge.
         lines.push(format!("At: {x}, {y} on the page"));
     }
     if let Some(place) = url_for(page, &input).as_deref().and_then(page_place) {
         lines.push(format!("Page: {}", clip(&place, 200)));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What names a thing only to the browser's server: an element ref, a tab
+/// or frame id. A card never shows these; the call itself is kept whole
+/// (the approval's `input`, the step's exact command, the audit).
+pub const INTERNAL_KEYS: [&str; 7] = [
+    "ref", "tab", "tabId", "tab_id", "frame", "frameId", "frame_id",
+];
+
+/// A browser call's arguments without [`INTERNAL_KEYS`], for the words a
+/// card shows when nothing about the page could be read. Wording only:
+/// nothing is decided on this, and the caller keeps the real input.
+pub fn shown_input(input: &Value) -> Value {
+    let mut shown = input.clone();
+    if let Some(fields) = shown.as_object_mut() {
+        fields.retain(|k, _| !INTERNAL_KEYS.contains(&k.as_str()));
+    }
+    shown
 }
 
 /* --------------------------------------------- the agents' browser */

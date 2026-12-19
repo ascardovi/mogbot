@@ -6,7 +6,12 @@
  */
 
 import { AgentDraftCard } from './AgentDraftCard';
-import { planScope, plainApprovalTitle } from '../../lib/approvalTitle';
+import {
+  approvalFields,
+  isBrowserTool,
+  planScope,
+  plainApprovalTitle,
+} from '../../lib/approvalTitle';
 import { draftOf } from '../../lib/draftCard';
 import {
   memo,
@@ -1193,31 +1198,6 @@ interface ApprovalCardProps extends Arrival {
   series?: { index: number; total: number };
 }
 
-/** "subject" → "Subject", "cc_list" → "Cc list". */
-const fieldLabel = (key: string) => {
-  const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-  return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
-};
-
-/**
- * The exact thing being approved, readable. A connector tool's input (an
- * email to send, a record to write) is shown as labelled fields rather than
- * raw JSON; Claude Code's own tools already come with a one-line detail.
- * Every value is shown in full: this is what the user is agreeing to.
- */
-function approvalFields(tool: string | undefined, input: unknown): [string, string][] | null {
-  if (!tool?.startsWith('mcp__') || !input || typeof input !== 'object' || Array.isArray(input)) {
-    return null;
-  }
-  const fields = Object.entries(input as Record<string, unknown>).map(
-    ([key, value]): [string, string] => [
-      fieldLabel(key),
-      typeof value === 'string' ? value : JSON.stringify(value, null, 2),
-    ]
-  );
-  return fields.length ? fields : null;
-}
-
 /** What the card resolved to; Team says what happens next, since the chat isn't in view. */
 function outcomeText(approval: Approval, agentName: string, compact: boolean): ReactNode {
   if (approval.alwaysAllowed && approval.always) {
@@ -1430,7 +1410,10 @@ const ApprovalCardBody = memo(function ApprovalCard({
   // The Mac says this can't be always allowed: its sentence stands where the item was.
   const noAlways = cantAlwaysAllow(approval);
   const pending = approval.status === 'pending';
-  const fields = approvalFields(approval.tool, approval.input);
+  // A connector's input field by field; a browser step as the Mac's own
+  // rows (the control, the page), never its refs or tab ids (`approvalFields`).
+  const fields = approvalFields(approval.tool, approval.input, approval.detail);
+  const browserStep = isBrowserTool(approval.tool);
   // A command the app can name says what happens in the title; its raw text is
   // one click away behind Details.
   const { title: shownTitle, plain: plainCommand } = plainApprovalTitle(approval);
@@ -1648,14 +1631,22 @@ const ApprovalCardBody = memo(function ApprovalCard({
             {details && <pre className="agent-approval__detail">{rawCommand}</pre>}
           </>
         ) : fields ? (
-          <dl className="agent-approval__fields">
-            {fields.map(([label, value]) => (
-              <div key={label} className="agent-approval__field">
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            {/* A browser step says what it would do and why before its rows. */}
+            {browserStep && approval.summary && (
+              <p className="agent-approval__detail agent-approval__detail--prose">
+                {approval.summary}
+              </p>
+            )}
+            <dl className="agent-approval__fields">
+              {fields.map(([label, value]) => (
+                <div key={label} className="agent-approval__field">
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
         ) : approval.summary ? (
           <>
             <p className="agent-approval__detail agent-approval__detail--prose">

@@ -52,6 +52,7 @@ export * from './crossover';
 export * from './answeredFrom';
 export * from './catchUpWords';
 export * from './approvalTitle';
+export * from './approvalFields';
 export * from './softBreaks';
 export * from './cardWords';
 export * from './catchUpWords';

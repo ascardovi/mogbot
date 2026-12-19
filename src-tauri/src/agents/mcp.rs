@@ -4083,8 +4083,9 @@ async fn agents_browser_card(
         .unwrap_or_else(|| super::browser_gate::agents_key(&caller.id));
     let page = super::browser_gate::page_of(&key);
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
+    // Nothing read about the page: the call's own words, never its refs.
     let detail = super::browser_gate::card_detail(tool, input, &page)
-        .unwrap_or_else(|| describe_request(tool, input).1);
+        .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
     let summary = with_exact_text(
         Some(said).filter(|s| !s.trim().is_empty()),
         exact_text_block(caller, tool, input),
@@ -4142,8 +4143,9 @@ pub(crate) async fn decide_for_session(
     }
     let page = super::browser_gate::page_of(&super::browser_gate::user_chrome_key(&session.id));
     let (title, said) = super::browser_gate::describe_agents(tool, input, &page);
+    // Nothing read about the page: the call's own words, never its refs.
     let detail = super::browser_gate::card_detail(tool, input, &page)
-        .unwrap_or_else(|| describe_request(tool, input).1);
+        .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
     let title = session_card_title(&session.name, &title);
     let summary = Some(said).filter(|s| !s.trim().is_empty());
     match ask(app, &chief, title, summary, detail, Some((tool, input))).await {
@@ -4352,12 +4354,13 @@ async fn decide_inner(
     let (title, summary) = if tool.starts_with(super::browser_gate::SERVER) {
         let page = super::browser_gate::page_of(&caller.id);
         let (title, said) = super::browser_gate::describe(tool, input, &page);
-        if let Some(plain) = super::browser_gate::card_detail(tool, input, &page) {
-            detail = match why {
-                Some(why) => format!("{plain}\n\n{why}"),
-                None => plain,
-            };
-        }
+        // Nothing read about the page: the call's own words, never its refs.
+        let plain = super::browser_gate::card_detail(tool, input, &page)
+            .unwrap_or_else(|| describe_request(tool, &super::browser_gate::shown_input(input)).1);
+        detail = match why {
+            Some(why) => format!("{plain}\n\n{why}"),
+            None => plain,
+        };
         let mut summary = said;
         if let Some((_, where_)) = super::browser::card(&caller.id, tool, input) {
             summary = [summary, where_]
