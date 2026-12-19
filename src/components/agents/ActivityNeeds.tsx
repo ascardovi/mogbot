@@ -14,9 +14,9 @@
  * Nothing about answering lives here. A request is the chat's own card
  * (`ApprovalCard`, its guard, its keys, its "Always allow" and note) answered
  * through the same command (`answerApproval`), so the Mac's one-answer gate
- * decides as it does anywhere. A result is marked seen with "Looks good"
- * (`markResultReviewed`); asking for changes is on its card in the chat,
- * which Open goes to.
+ * decides as it does anywhere. A result is its own card (`ActivityResult`):
+ * the work at a glance, its details in place, marked seen with "Looks good"
+ * (`markResultReviewed`). A result's line carries its picture, when it has one.
  *
  * @module components/agents/ActivityNeeds
  */
@@ -29,20 +29,9 @@ import { asCommandError, formatCommandError } from '../../lib/errors';
 import { formatAge } from '../../lib/formatAgo';
 import { needsLayout, type PanelItem } from '../../lib/teamPanel';
 import { ApprovalCard } from './AgentChatItems';
+import { ActivityResult } from './ActivityResult';
+import { RowThumb } from './ActivityResultParts';
 import { MoreRow, Row, RowKey, SectionHead } from './ActivityRows';
-
-/** "2 files · it says it checked 3 things · 2 not verified": only the parts there are. */
-export function resultFacts(item: Extract<PanelItem, { kind: 'result' }>): string {
-  const { items = [], checked = [], notVerified = [] } = item.card;
-  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-  return [
-    items.length > 0 ? n(items.length, 'item', 'items') : '',
-    checked.length > 0 ? `it says it checked ${n(checked.length, 'thing', 'things')}` : '',
-    notVerified.length > 0 ? `${notVerified.length} not verified` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
 
 interface NeedsProps {
   items: PanelItem[];
@@ -131,35 +120,16 @@ export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) 
           </>
         )}
         {open.kind === 'result' && (
-          <>
-            <p className="activity-card__ask">{open.card.title}</p>
-            {open.card.summary && <p className="activity-card__line">{open.card.summary}</p>}
-            {resultFacts(open) && <p className="activity-card__why">{resultFacts(open)}</p>}
-            <div className="activity-card__foot">
-              {place}
-              <span className="activity-card__actions">
-                {onOpen && (
-                  <Button tabIndex={0} variant="secondary" data-open onClick={() => onOpen(open)}>
-                    Open
-                    <kbd className="agent-approval__key" aria-hidden>
-                      O
-                    </kbd>
-                  </Button>
-                )}
-                <Button
-                  tabIndex={0}
-                  variant="strong"
-                  data-looks-good
-                  onClick={() => void looksGood(open)}
-                >
-                  Looks good
-                  <kbd className="agent-approval__key" aria-hidden>
-                    A
-                  </kbd>
-                </Button>
-              </span>
-            </div>
-          </>
+          <ActivityResult
+            agent={open.agent}
+            message={open.message}
+            card={open.card}
+            place={`${position} of ${items.length}`}
+            onOpenChat={onOpen ? () => onOpen(open) : undefined}
+            onLooksGood={() => void looksGood(open)}
+            onAsked={() => onGone(open.key)}
+            onError={fail}
+          />
         )}
         {(open.kind === 'failed' || open.kind === 'asks') && (
           <>
@@ -187,6 +157,9 @@ export function ActivityNeeds({ items, team, now, onGone, onOpen }: NeedsProps) 
           tone="wait"
           bad={item.kind === 'failed'}
           text={item.text}
+          thumb={
+            item.kind === 'result' ? <RowThumb agent={item.agent} card={item.card} /> : undefined
+          }
           time={formatAge(item.ts, now)}
           label={`${team ? `${item.agent.name}: ` : ''}${item.text}. Open it`}
           onClick={() => setOpenKey(item.key)}

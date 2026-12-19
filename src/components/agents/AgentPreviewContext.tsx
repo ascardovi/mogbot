@@ -20,6 +20,8 @@ export interface PreviewRequest {
   test?: boolean;
   /** One of the message's `localLinks` (its index): preview that link's folder. */
   link?: number;
+  /** "Open in browser" on a card: once the site answers, its address opens in the user's browser too. */
+  inBrowser?: boolean;
   /** Bumps on every press, so pressing Preview again re-runs the open. */
   n: number;
   /**
@@ -33,6 +35,7 @@ export interface PreviewRequest {
 export interface PreviewOpenOptions {
   test?: boolean;
   link?: number;
+  inBrowser?: boolean;
 }
 
 interface AgentPreviewActions {
@@ -55,7 +58,14 @@ export function AgentPreviewProvider({ children }: { children: ReactNode }) {
   const openRef = useRef(false);
   const open = useCallback((agentId: string, messageId: string, opts?: PreviewOpenOptions) => {
     openRef.current = true;
-    setCurrent({ agentId, messageId, test: opts?.test, link: opts?.link, n: Date.now() });
+    setCurrent({
+      agentId,
+      messageId,
+      test: opts?.test,
+      link: opts?.link,
+      inBrowser: opts?.inBrowser,
+      n: Date.now(),
+    });
   }, []);
   const openBrowser = useCallback((agentId: string, turnStartedAt: number) => {
     openRef.current = true;

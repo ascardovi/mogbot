@@ -1196,9 +1196,39 @@ steps has no line.
     `agents_answer_approval` and the answer gate, with the card's own guard
     (arm delay, no synthetic keyboard click); nothing about approvals is
     decided in the panel. With focus in the panel, A and D reach that card's
-    own key handler. A result opens with its title, summary and one facts
-    line, **Open** (its card in the chat, where Ask for changes is) and
-    **Looks good**. A question or a failure opens with "Open chat".
+    own key handler. A result opens as its own card (below). A question or
+    a failure opens with "Open chat".
+  - **A result, at a glance** (`ActivityResult.tsx`, `lib/resultGlance.ts`).
+    Only what the result carries: its title; its summary as plain words,
+    clamped to two lines; ONE strip; a trust line. The strip is the first
+    before/after pair side by side, else the first picture as a 16:10
+    thumbnail with "+N" for the rest (the result's own pictures, then
+    shots a Test it kept), else up to three chips for its files and links
+    (a kind icon and a name) and "+N", else nothing: no placeholder. A
+    picture is only ever a file in the agent's home drawn by the chat's
+    `AttachmentImage`; a link is a chip whatever its address ends in, so
+    the panel never loads a remote image. The picture's box is reserved
+    and it fades in. The trust line is "Says it checked 2 · 1 not
+    verified" (attributed, as `CHECKED_HEADING` is; what isn't verified
+    carries an icon), each part a button that says its lines on hover and
+    focus and opens the details. A result in a project also has one line,
+    "Live preview · Open preview · Open in browser" (see "Preview beside
+    the chat"), only where the preview pane exists.
+  - **Its details, in place.** Open, a click anywhere on the glance, or O
+    unfolds the same card (height animated, `Fold`; nothing is repeated)
+    into the chat card's own body (`ResultBody`: the whole summary, the
+    compare and gallery whose pictures open the chat's viewer, files and
+    links with their open actions, the test report, both check lists),
+    with **Back** and **Open in chat** above and **Ask for changes** beside
+    **Looks good**. Back, O again or Esc returns to the glance; Esc closes
+    the panel only from the glance. Ask for changes is the chat card's own
+    field (`AskComposer`), sent with `agents_send` and `revises` to the
+    agent that made the result, in the result's conversation; the result
+    then stops waiting, as it does when asked in the chat.
+  - **Results as rows.** A waiting result's row, a team Done row and an
+    agent's Done turn that ended on a result carry its tiny picture
+    (`RowThumb`: the "after" of a pair, else the first) after the words; an
+    agent's Done turn is then named by the result's title.
   - **Looks good** (`agents/reviewed.rs`, `agents_result_reviewed`). A
     result waits under Needs you while it is the newest version, shared in
     the last day, not marked and not asked to change. Looks good writes the
@@ -7663,7 +7693,7 @@ chat.
   a phone screen shown whole in a device frame when the picture is clearly
   portrait (`isPortrait`, from the picture's own size once loaded), other
   pictures as a small gallery, and a site's "Live preview" row (Test it,
-  Open preview). Then files and links as one hairline-divided list (a kind
+  Open in browser, Open preview). Then files and links as one hairline-divided list (a kind
   tile, the name, type and size or the host, Open, and Copy link for a link;
   the icon from `linkKind`, the address alone, never words), then one Checks
   block with "It says it checked" and "Not verified" split by a hairline
@@ -7862,8 +7892,26 @@ can't trample each other. The UI says "a copy of acme-site", "Keep changes",
 
 **Preview** on a result card with a project, or on a copy card, opens a pane
 beside the chat (`components/agents/AgentPreviewPane.tsx`) instead of moving
-the window to the workspace. **Open in workspace** is the secondary action.
+the window to the workspace. **Open in workspace** and **Open in browser**
+are the quiet actions in its header (icons, named on hover), beside Test it.
 Older cards get it too: only `result.project` or `changes` is needed.
+
+- **Open in browser** hands the user's default browser the page the pane is
+  on (`previewBrowserUrl`: the dev server's own origin from
+  `usePreviewConnection`'s `externalUrl`, never the preview proxy's port,
+  plus the current path) through the opener plugin. It exists only while the
+  frame's server answers and the app has such an address: nothing is built
+  from a project's name or a guessed port. Also ⌘K → **Open preview in
+  browser** while it is offered. On a result card's Live preview row, and on
+  the result's card in the panel (glance and details), **Open in browser**
+  opens the pane with `inBrowser` set: the pane resolves and starts the
+  folder as it always does, and opens the browser once, when the address
+  exists. So a card never opens an address the app doesn't have. Every
+  preview is a server on this Mac's loopback (a project's dev server, a
+  copy's on its own port, a plain-HTML folder's static server), so the
+  address is one a browser on this Mac can reach while that server runs; it
+  is not reachable from another device. A copy card's own action row (Keep,
+  Review, Preview, Discard) has no browser button: the pane's header does.
 
 - **Which folder**: decided from the card as the log has it
   (`agents_preview_target` → `preview_test::resolve`), never from a path the

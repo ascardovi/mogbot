@@ -250,7 +250,7 @@ export const agentsPreviewScenarios: Scenario[] = [
     id: 'agents-preview-open',
     title: 'Agents — Preview on a copy card opens the site beside the chat',
     looksRightWhen:
-      'The chat stays on the left (narrower), and a pane fills the right: a header with a globe, “Pricing cards on mobile” over a muted “A copy of acme-marketing”, then a neutral “Test it” button (play icon, not the agent’s colour), a ghost “Open in workspace” and an ×. Under it a toolbar: a Back arrow (disabled), the address “/” in a mono field, Reload, and a four-way width control (full / laptop / tablet / phone). The frame shows the fictional Acme Marketing home page (“Campaigns that ship on Monday…”). No steps column yet. The chat’s card is unchanged.',
+      'The chat stays on the left (narrower), and a pane fills the right: a header with a globe, “Pricing cards on mobile” over a muted “A copy of acme-marketing”, then a neutral “Test it” button (play icon, not the agent’s colour), two quiet icon buttons (a panel-layout icon for “Open in workspace”, an arrow-out icon for “Open in browser”, each named on hover) and an ×. Under it a toolbar: a Back arrow (disabled), the address “/” in a mono field, Reload, and a four-way width control (full / laptop / tablet / phone). The frame shows the fictional Acme Marketing home page (“Campaigns that ship on Monday…”). No steps column yet. The chat’s card is unchanged.',
     requires: '.agent-preview__iframe[data-loaded]',
     openSelector: AGENTS_TAB,
     steps: [OPEN_ACME, PRESS_PREVIEW, SITE_LOADED],

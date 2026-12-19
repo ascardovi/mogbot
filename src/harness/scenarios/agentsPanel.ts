@@ -577,7 +577,7 @@ export const agentsPanelScenarios: Scenario[] = [
     id: 'agents-panel-result',
     title: 'Agents — a finished result open as the card: Open and Looks good',
     looksRightWhen:
-      'The Research row under Needs you was clicked: its result is the open card now. Research’s key and name, an amber dot and its age; the title “Pricing pages compared”, its summary, one muted facts line (“it says it checked 1 thing · 1 not verified”), then its place (“4 of 5”) at the left and Open and a neutral “Looks good” at the right. No Allow or Deny. The go-live card is a one-line row now.',
+      'The Research row under Needs you was clicked: its result is the open card now. Research’s key and name, an amber dot and its age; the title “Pricing pages compared”, its summary in two lines at most, one quiet trust line (“Says it checked 1” and, with a question-mark icon, “1 not verified”), then its place (“4 of 5”) at the left and Open and a neutral “Looks good” at the right. No Allow or Deny. The go-live card is a one-line row now.',
     requires: `${PANEL} .activity-card[data-kind="result"]`,
     openSelector: AGENTS_TAB,
     steps: [

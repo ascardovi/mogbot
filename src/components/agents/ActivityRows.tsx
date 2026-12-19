@@ -26,6 +26,7 @@ import { formatDuration } from '../../../packages/companion-protocol/src/work';
 import { useNow } from '../../hooks/useNow';
 import { AgentKey } from './AgentKey';
 import { FinishedSteps } from './AgentWork';
+import { RowThumb } from './ActivityResultParts';
 
 /** "Needs you 5", "Now 3", "Done": one quiet header, an optional count, an optional right side. */
 export function SectionHead({
@@ -55,6 +56,8 @@ interface RowProps {
   /** Whose it is; absent in an agent's own panel, where every row is its. */
   agent?: Agent;
   text: ReactNode;
+  /** A result's tiny picture (`RowThumb`), after the words. */
+  thumb?: ReactNode;
   time: ReactNode;
   tone: 'wait' | 'now' | 'done';
   /** It failed or was stopped. */
@@ -64,7 +67,7 @@ interface RowProps {
 }
 
 /** One line: key · name · what · time. A button when it leads somewhere. */
-export function Row({ agent, text, time, tone, bad, label, onClick }: RowProps) {
+export function Row({ agent, text, thumb, time, tone, bad, label, onClick }: RowProps) {
   const body = (
     <>
       {agent && <RowKey agent={agent} />}
@@ -76,6 +79,7 @@ export function Row({ agent, text, time, tone, bad, label, onClick }: RowProps) 
           </span>
         )}
         <span className="activity-row__words">{text}</span>
+        {thumb}
       </span>
       <span className="activity-row__time">
         {tone === 'now' && <i className="activity-dot" data-tone="now" aria-hidden />}
@@ -158,6 +162,7 @@ export function TeamDone({
           tone="done"
           bad={row.bad}
           text={row.text}
+          thumb={<RowThumb agent={row.agent} card={row.message.result} />}
           time={formatAge(row.ts, now)}
           label={`${row.agent.name}: ${row.bad ? 'didn’t finish. ' : ''}${row.text}. Open its chat`}
           onClick={onOpen ? () => onOpen(row) : undefined}
@@ -191,6 +196,8 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
       <SectionHead label="Done" />
       {shown.map((row) => {
         const id = row.message.id;
+        // A turn that ended on a result is known by what it made.
+        const result = row.message.result;
         const isOpen = opened.has(id) || (row.work.startedAt === open && !closed.has(id));
         return (
           <div key={id} className="activity-turn-group">
@@ -205,7 +212,10 @@ export function AgentDone({ rows, agent, open }: { rows: TurnRow[]; agent: Agent
               <span className="activity-turn__chev" aria-hidden>
                 {row.bad ? <WarningIcon size={14} /> : <ChevronRightIcon size={12} />}
               </span>
-              <span className="activity-turn__label">{row.label}</span>
+              <span className="activity-turn__label" title={result ? row.label : undefined}>
+                <span className="activity-turn__words">{result?.title ?? row.label}</span>
+                <RowThumb agent={agent} card={result} />
+              </span>
               <span className="activity-row__time">{formatClock(row.work.endedAt!)}</span>
             </button>
             {isOpen && (
