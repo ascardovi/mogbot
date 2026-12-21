@@ -13,7 +13,8 @@ concurrency:
 jobs:
   soak:
     name: Agent scenarios
-    runs-on: macos-latest
+    # Intel: the arm64 machines were out of capacity (21 Dec 2026).
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

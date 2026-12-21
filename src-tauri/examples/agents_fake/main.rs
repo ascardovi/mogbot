@@ -665,10 +665,8 @@ async fn team_lookup(h: &H) -> Check {
 async fn delegation(h: &H) -> Check {
     let chief = h.chief();
     let scout = h.agent("Scout");
-    let ask_back = fake(json!([
-        {"tool": "message_agent", "args": {"agent": "Chief of Staff", "message": "the answer is 42"}},
-        {"say": "sent"}
-    ]));
+    // `message_agent` waits: the teammate's reply is the call's result.
+    let ask_back = fake(json!([{"say": "the answer is 42"}]));
     h.send(
         &chief.id,
         &fake(json!([
@@ -690,16 +688,17 @@ async fn delegation(h: &H) -> Check {
         "the Chief never messaged Scout",
     )?;
     ensure(
-        of_kind(&chief.id, MessageKind::FromAgent)
+        h.fake_log()
             .iter()
-            .any(|m| m.text.contains("42")),
+            .filter(|e| e["tool"] == "message_agent")
+            .any(|e| e["reply"].to_string().contains("the answer is 42")),
         "Scout's answer never reached the Chief",
     )?;
     no_errors(&chief.id)?;
     no_errors(&scout.id)?;
 
-    // Ping-pong between two agents: each turn messages the other with the
-    // same script. The chain stops at the cap; nothing loops for ever.
+    // Ping-pong between two agents: Ping waits on Pong, so Pong messaging
+    // Ping would wait in a circle. It is refused; nothing loops for ever.
     let ping = h.agent("Ping");
     let pong = h.agent("Pong");
     h.send(
@@ -716,7 +715,7 @@ async fn delegation(h: &H) -> Check {
     let sent = of_kind(&ping.id, MessageKind::SentToAgent).len()
         + of_kind(&pong.id, MessageKind::SentToAgent).len();
     ensure(
-        sent == usize::from(runner::MAX_HOPS),
+        (1..=usize::from(runner::MAX_HOPS)).contains(&sent),
         format!("{sent} hops delivered, cap is {}", runner::MAX_HOPS),
     )?;
     let refused = h
@@ -725,7 +724,7 @@ async fn delegation(h: &H) -> Check {
         .filter(|e| e["tool"] == "message_agent")
         .filter(|e| e["reply"]["result"]["isError"] == true)
         .count();
-    ensure(refused >= 1, "the hop past the cap wasn't refused")
+    ensure(refused >= 1, "messaging back in a circle wasn't refused")
 }
 
 /// Out of usage mid-turn on this Mac's account: the turn carries on, on the
@@ -738,10 +737,22 @@ fn accounts_have_room() {
     }
 }
 
+/// An added Claude account signed in in its own folder, as the app records it
+/// (`accounts::claude_folder_signed_in`): only such an account is switched to.
+fn signed_in_folder(account_id: &str) -> Check {
+    let dir = app_lib::commands::accounts::claude_config_dir(account_id);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(".signed-in-here"), "").map_err(|e| e.to_string())?;
+    ensure(
+        app_lib::commands::accounts::claude_folder_signed_in(account_id),
+        "the added account isn't signed in",
+    )
+}
+
 async fn failover(h: &H) -> Check {
     accounts_have_room();
     let spare = agents::wallet::add(Engine::Claude, "Spare").map_err(|e| e.to_string())?;
-    // (Storing a token for the spare is gone with `store_claude_token`; the scenario runs on the account as added.)
+    signed_in_folder(&spare.id)?;
     let a = h.agent("Thrifty");
     let result = async {
         h.send(
@@ -749,7 +760,7 @@ async fn failover(h: &H) -> Check {
             &fake(json!([
                 {"say": "starting"},
                 {"rate_limit": 0.99},
-                {"usage_limit": true, "unless_env": "CLAUDE_CODE_OAUTH_TOKEN"},
+                {"usage_limit": true, "unless_env": "CLAUDE_CONFIG_DIR"},
                 {"say": "finished on {account}"}
             ])),
         )
@@ -1152,7 +1163,7 @@ async fn brief(h: &H) -> Check {
     let waiting = h.agent("Waiter");
     h.send(
         &waiting.id,
-        &fake(json!([{"bash": "python3 -c 'print(1)'"}])),
+        &fake(json!([{"bash": "python3 -c 'print(1)' > waited.txt"}])),
     )
     .await?;
     let c = card(h, &waiting.id, 0).await?;
@@ -1201,6 +1212,7 @@ async fn brief(h: &H) -> Check {
 async fn failover_after_acting(h: &H) -> Check {
     accounts_have_room();
     let spare = agents::wallet::add(Engine::Claude, "Second").map_err(|e| e.to_string())?;
+    signed_in_folder(&spare.id)?;
     let a = h.agent("Doer");
     let result = async {
         h.send(&a.id, &fake(json!([{"say": "warming up {turn}"}])))
@@ -1210,7 +1222,7 @@ async fn failover_after_acting(h: &H) -> Check {
             &a.id,
             &fake(json!([
                 {"bash": "echo once >> did.txt", "ask": false},
-                {"usage_limit": true, "unless_env": "CLAUDE_CODE_OAUTH_TOKEN"},
+                {"usage_limit": true, "unless_env": "CLAUDE_CONFIG_DIR"},
                 {"say": "carried on at turn {turn} on {account}"}
             ])),
         )
