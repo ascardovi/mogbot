@@ -50,6 +50,7 @@ export * from './steps';
 export * from './accountSwitcher';
 export * from './crossover';
 export * from './answeredFrom';
+export * from './approvalOutcome';
 export * from './catchUpWords';
 export * from './approvalTitle';
 export * from './approvalFields';

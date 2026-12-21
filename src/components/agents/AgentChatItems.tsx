@@ -5,6 +5,10 @@
  * @module components/agents/AgentChatItems
  */
 
+import {
+  approvalOutcome,
+  outcomeLine,
+} from '../../../packages/companion-protocol/src/approvalOutcome';
 import { AgentDraftCard } from './AgentDraftCard';
 import {
   approvalFields,
@@ -77,10 +81,7 @@ import { AgentPeerStatus } from './AgentPeerStatus';
 import { SecretCard } from './AgentSecretCard';
 import { LoginCard } from './AgentLoginCard';
 import { CrossoverCard } from './AgentCrossoverCard';
-import {
-  answeredWords,
-  cantAlwaysAllow,
-} from '../../../packages/companion-protocol/src/answeredFrom';
+import { cantAlwaysAllow } from '../../../packages/companion-protocol/src/answeredFrom';
 import { STEP_IN_RETIRED_LINE } from '../../../packages/companion-protocol/src/cardWords';
 import { viaLabel } from '../../../packages/companion-protocol/src/model';
 import { AgentSettingsChange } from './AgentSettingsChange';
@@ -89,7 +90,6 @@ import {
   SKILL_NOT_NOW,
   SKILL_OFFER_NOTE,
   SKILL_SAVE,
-  skillOutcome,
 } from '../../../packages/companion-protocol/src/skills';
 import { readPlan } from '../../lib/cardShapes';
 import { AgentPlanList } from './AgentPlanList';
@@ -1165,12 +1165,6 @@ export const PeerGroup = memo(function PeerGroup({
 /** A request the app closed for the user (`Approval.setAside`); the why is its note. */
 export const SET_ASIDE_OUTCOME = 'Set aside · nothing ran';
 
-const STATUS_LABEL = {
-  allowed: 'Allowed',
-  denied: 'Declined',
-  expired: 'Not answered in time',
-} as const;
-
 interface ApprovalCardProps extends Arrival {
   message: AgentMessage;
   /** Whose card this is, for what "Always allow" says it covers. */
@@ -1198,59 +1192,23 @@ interface ApprovalCardProps extends Arrival {
   series?: { index: number; total: number };
 }
 
-/** What the card resolved to; Team says what happens next, since the chat isn't in view. */
+/**
+ * What the card resolved to (`approvalOutcome`, the phone's too); Team says
+ * what happens next, since the chat isn't in view.
+ */
 function outcomeText(approval: Approval, agentName: string, compact: boolean): ReactNode {
-  if (approval.alwaysAllowed && approval.always) {
+  const outcome = approvalOutcome(approval, agentName);
+  // The why is the card's note, just under this line.
+  if (outcome.kind === 'set_aside' && !approval.settings) return SET_ASIDE_OUTCOME;
+  if (outcome.code) {
     return (
       <>
-        {approval.always.said ? 'Allowed by your rule' : 'Always allowed'} ·{' '}
-        {approval.always.kind.startsWith('command') ? (
-          <code>{approval.always.label}</code>
-        ) : (
-          approval.always.label
-        )}
+        {outcome.word} · <code>{outcome.detail}</code>
       </>
     );
   }
-  if (approval.front && (approval.status === 'allowed' || approval.status === 'denied')) {
-    return approval.status === 'allowed' ? 'Checked again' : 'Not now';
-  }
-  if (approval.status === 'denied' && approval.note) {
-    return <>Declined · “{approval.note}”</>;
-  }
-  if (approval.status === 'expired' && approval.setAside) {
-    return approval.settings ? `Not changed · ${approval.setAside}` : SET_ASIDE_OUTCOME;
-  }
-  if (approval.settings && approval.status === 'allowed') {
-    return 'Changed · from each agent’s next message';
-  }
-  if (approval.plan && approval.status === 'allowed') {
-    return 'Allowed · each step runs without asking for an hour';
-  }
-  if (approval.handoff && approval.status === 'allowed') {
-    return `Saving to memory · ${agentName} is keeping it and briefing your agents`;
-  }
-  if (approval.handoff && approval.status === 'denied') {
-    return 'Ignored · nothing was saved';
-  }
-  if (approval.skill) {
-    const said = skillOutcome(approval.status);
-    if (said) return said;
-  }
-  if (approval.gate && approval.status === 'allowed') {
-    return `Going ahead · step ${approval.gate.done + 1} of ${approval.gate.total} is running`;
-  }
-  if (approval.gate && approval.status === 'denied') {
-    return `Stopped after step ${approval.gate.done} · the rest didn’t run`;
-  }
-  if (approval.choice && approval.status !== 'expired') {
-    return `${STATUS_LABEL[approval.status as 'allowed' | 'denied']} · ${approval.choice}`;
-  }
-  const from = answeredWords(approval.status, approval.answeredFrom);
-  if (from) return from;
-  const label = STATUS_LABEL[approval.status as keyof typeof STATUS_LABEL];
-  if (compact && approval.status === 'allowed') return `${label} · ${agentName} is carrying on`;
-  return label;
+  const line = outcomeLine(outcome);
+  return compact && line === 'Allowed' ? `${line} · ${agentName} is carrying on` : line;
 }
 
 /**

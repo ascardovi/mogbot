@@ -21,14 +21,12 @@ import {
   keyStateOf,
   needsYouCount,
   secretTitle,
-  skillOutcome,
   skillWhenLine,
   tokenCount,
   workingRowLine,
 } from '@shipstudio/companion-protocol';
 import {
   formatClock as clockOf,
-  crossoverOutcome,
   failureLine as sharedFailureLine,
   failurePill,
   previewText,
@@ -739,52 +737,12 @@ export function nextNeedsYou(
   return { agentId: next.id, ...(card ? { messageId: card.id } : {}) };
 }
 
-const OUTCOME = {
-  allowed: 'Allowed',
-  denied: 'Declined',
-  expired: 'Not answered in time',
-  pending: '',
-} as const;
-
-/** An expired card's receipt, as the desk words it (`expiryLine` in src/lib/agents.ts). */
-const EXPIRY_OUTCOME = {
-  moved_on: 'Expired',
-  no_answer: 'No answer',
-  maybe_later: 'Maybe later',
-} as const;
-
-/** An answered card in a line, as the desk words it (with the option picked on a session's question). */
+/** An answered card in a line, worded once for desk and phone (`approvalOutcome`). */
 import { pairedComputer } from './computer';
-import { answeredWords } from '@shipstudio/companion-protocol';
+import { approvalOutcome, outcomeLine } from '@shipstudio/companion-protocol';
 
-export function cardOutcome(approval: Approval): string {
-  // Nobody answered: what the desk's receipt says.
-  if (approval.status === 'expired' && approval.expiry) return EXPIRY_OUTCOME[approval.expiry];
-  // "Save … as a skill?": Saved or Not now, as the desk says it.
-  if (approval.skill) {
-    const said = skillOutcome(approval.status);
-    if (said) return said;
-  }
-  // "Carry on with Codex?": Wait, Just this time or Always, as the desk says it.
-  if (approval.crossover && approval.status !== 'expired') {
-    return crossoverOutcome(approval.crossover, approval.status, approval.choice) ?? '';
-  }
-  // Closed by the Mac, not answered: why, in its own words ("Nothing ran").
-  if (approval.setAside) {
-    const why = approval.setAside.replace(/^Set aside:\s*/i, '');
-    return `Set aside · ${why.charAt(0).toUpperCase()}${why.slice(1)}`;
-  }
-  if (approval.alwaysAllowed && approval.always) {
-    const how = approval.always.said ? 'Allowed by your rule' : 'Always allowed';
-    return `${how} · ${approval.always.label}`;
-  }
-  if (approval.status === 'denied' && approval.note) return `Declined · “${approval.note}”`;
-  const from = answeredWords(approval.status, approval.answeredFrom);
-  if (from) return from;
-  const label = OUTCOME[approval.status];
-  if (approval.choice && approval.status !== 'expired') return `${label} · ${approval.choice}`;
-  return label;
-}
+export const cardOutcome = (approval: Approval, agentName?: string): string =>
+  outcomeLine(approvalOutcome(approval, agentName));
 
 /** Whether its next message would continue a conversation (one there is to leave). */
 export const canStartFresh = (agent: Pick<Agent, 'sessionId' | 'newEngine'>) =>
