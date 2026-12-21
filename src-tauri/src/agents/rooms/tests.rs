@@ -615,7 +615,7 @@ fn a_hand_off_from_a_member_that_cant_be_named_is_never_the_users() {
 fn the_docs_say_each_member_has_a_session_of_its_own_for_the_room() {
     // A room turn runs in the member's conversation for that room
     // (`conversation_id`), so the docs mustn't promise its own chat's session.
-    let doc = include_str!("../../../../docs/agents.md");
+    let doc = include_str!("../../../../docs/agents/rooms.md");
     assert!(doc.contains("Each member answers in a conversation of its own for that room"));
     assert!(doc.contains("posted for everyone in it"));
     assert!(!doc.contains("an agent remembers its own chat when it\nanswers in a room"));

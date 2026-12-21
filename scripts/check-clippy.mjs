@@ -5,6 +5,8 @@
  * Plain `cargo clippy` passed whatever it found, so warnings piled up unread.
  * clippy-baseline.json holds how many of each lint are left; one more of any
  * fails, and shows them all so the new one is easy to find.
+ * Some code is only compiled on one system, so a count is the higher of macOS
+ * and Linux (CI). Run --update only when both have fewer.
  *
  *   node scripts/check-clippy.mjs            check (CI and scripts/ci-local.sh rust)
  *   node scripts/check-clippy.mjs --update   record lints that got rarer; never raises a count
