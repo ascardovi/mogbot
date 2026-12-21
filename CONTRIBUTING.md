@@ -103,7 +103,9 @@ Notes:
   `check:patterns` also runs `scripts/check-brand-copy.mjs`: the product name
   is never hardcoded in UI copy (use `BRAND.name`, or say "the app").
 - `check:loc` enforces per-file line ceilings; if you hit one, split the file
-  rather than raising the limit.
+  rather than raising the limit. Files already over 1,200 lines are recorded in
+  `scripts/file-size-baseline.json` and may grow by 100 lines at most; after
+  splitting one, run `pnpm check:loc:update` to record the smaller size.
 - Frontend coverage thresholds are enforced in CI — add tests for non-trivial
   logic.
 

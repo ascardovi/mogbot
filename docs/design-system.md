@@ -760,7 +760,8 @@ order changes, stale inventory, or new direct primitive consumers), new `onToast
 explicit allowlist entry. It also prints informational counts for remaining `Result<T, String>`
 Rust signatures and raw
 `navigator.clipboard` calls. `pnpm check:loc`
-([check-loc-limits.sh](../scripts/check-loc-limits.sh)) separately caps file sizes. The full list
+([check-loc-limits.sh](../scripts/check-loc-limits.sh) and
+[check-file-sizes.mjs](../scripts/check-file-sizes.mjs)) separately caps file sizes. The full list
 of in/out patterns is in [CLAUDE.md → Patterns That Are "Out"](../CLAUDE.md#patterns-that-are-out).
 
 Static inline visual declarations are also governed by `scripts/check-inline-styles.mjs`, which
