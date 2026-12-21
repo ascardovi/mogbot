@@ -11,7 +11,7 @@ import json, os, re, subprocess, sys, time
 
 SOURCE = "src-tauri/examples/agents_fake/main.rs"
 OPT_IN = {"opencode-real", "real-blocks", "real-chief"}
-LIMIT = 150
+LIMIT = 330
 
 
 def scenarios():

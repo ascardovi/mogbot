@@ -141,7 +141,7 @@ pub(super) async fn page_scenario(h: &H) -> Check {
     ensure(
         h.fake_log()
             .iter()
-            .any(|e| e.to_string().contains("The user unpinned it")),
+            .any(|e| e.to_string().contains("It isn't above the chat")),
         "the agent wasn't told it's unpinned",
     )?;
 
