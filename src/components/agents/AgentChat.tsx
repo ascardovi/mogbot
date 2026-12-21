@@ -26,7 +26,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { ArrowDownIcon, PaperclipIcon, ListIcon } from '@/components/icons';
+import { ArrowDownIcon, PaperclipIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
 import { TextButton } from '../primitives/TextButton';
@@ -37,43 +37,28 @@ import { templateOf } from '../../lib/agentTemplates';
 import { type ChiefIdea } from '../../lib/chiefIdeas';
 import { RememberModal } from './AgentRemember';
 import { useArrivals, useOpenFade, usePresence } from './useAgentMotion';
-import { useDictation } from './useDictation';
-import { dictationContext, dictationVocabulary } from '../../lib/dictation';
-import { listProjects } from '../../lib/project';
-import {
-  useComposerAttachments,
-  useFileDrop,
-  type DraftAttachment,
-} from './useComposerAttachments';
+
+import { useComposerAttachments, useFileDrop } from './useComposerAttachments';
 import { ConversationPage } from './ConversationPage';
 import { useConversationPage } from '../../lib/agentPage';
 import { cardToOpen, conversationKey, loadedConversation } from '../../lib/agentConversations';
 import { foldRows, openOneFold } from './AgentGoBack';
 import { rewoundIds } from '../../../packages/companion-protocol/src/rewind';
 import { useQuoteSelection } from './useQuoteSelection';
-import { ReplyContext, type ReplyApi } from './ReplyContext';
+import { ReplyContext } from './ReplyContext';
 import { AgentTasksPanel } from './AgentTasksPanel';
-import {
-  ACTIVITY_HOME,
-  ActivityDock,
-  ActivityProvider,
-  showsNeeds,
-  useActivityPanel,
-  useFitsBeside,
-  useTeamArrivals,
-} from './AgentActivity';
-import { usePanelBesidePreview } from './usePanelBesidePreview';
+import { ActivityDock, ActivityProvider } from './AgentActivity';
+
 import {
   bubbleColors,
   colorwayOf as keyColorway,
   keyLookFor,
 } from '../../../packages/companion-protocol/src';
-import { replyTargetOf } from '../../lib/replyTo';
+
 import { useCommands } from '../../commands/useCommands';
 import { FreshHint, WorkingIndicator } from './AgentChatItems';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
-import { lastStepAt } from '../../../packages/companion-protocol/src/chatter';
-import { turnSideLines } from '../../../packages/companion-protocol/src/turnLines';
+
 import { TurnChatterContext } from './AgentWork';
 import { useAgentProjects } from './AgentProject';
 import { ResultChatProvider } from './AgentResult';
@@ -87,17 +72,20 @@ import { ChiefStarters, PlainStarters, TemplateStarters } from './AgentChatStart
 import { AgentChatBars } from './AgentChatBars';
 import { ChatLoading, EmptyChat, EngineMissing } from './AgentChatEmpty';
 import { AgentChatHeader } from './AgentChatHeader';
-import { chatRows, HELD_ID, isFreshAsk } from './AgentChatRows';
+import { chatRows, isFreshAsk } from './AgentChatRows';
 import { useChatScroll, useMountedRows } from './useChatScroll';
 import { useGoBack } from './useGoBack';
+import { useChatActivity } from './useChatActivity';
+import { useChatDictation } from './useChatDictation';
+import { useChatLines, useShownLines } from './useChatLines';
+import { useChatReplies } from './useChatReplies';
+import { useChatTurn } from './useChatTurn';
+import { useTeamLookup } from './useTeamLookup';
 import {
   agentColorway,
   answerApproval,
-  buildChatItems,
   createCheckIn,
-  drivingBriefId,
   newestPeerGroups,
-  isQueued,
   retryExtras,
   retrySourceFor,
   continuesFrom,
@@ -109,13 +97,8 @@ import {
   isImportInterviewActivity,
   plainActivity,
   approvalSeries,
-  newestResults,
-  resultVersions,
-  type ResultCard,
-  foldResultReplies,
   stopAgent,
   type Agent,
-  type AgentTurn,
   type ChatItem,
   type AgentMessage,
   type AgentRef,
@@ -128,9 +111,8 @@ import {
 } from '../../lib/agents';
 import { chatBody } from '../../lib/chatMount';
 import { AgentStarters } from './AgentStarters';
-import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
-import { answerAfter } from '../../../packages/companion-protocol/src/blocks';
-import { newestSaid } from '../../../packages/companion-protocol/src/proseChoices';
+import { BlockReplyContext } from './blocks/blockReply';
+
 import {
   agentIn,
   ensureViewing,
@@ -342,96 +324,18 @@ export const AgentChat = memo(function AgentChat({
     });
     return () => cancelAnimationFrame(frame);
   }, [prefill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
-  const micRef = useRef<HTMLButtonElement>(null);
-  const getVocabulary = useCallback(
-    async () =>
-      dictationVocabulary(
-        getAgentsSnapshot().agents.map((a) => a.name),
-        (await listProjects().catch(() => [])).map((p) => p.name)
-      ),
-    []
-  );
-  // The names pass reads the last few messages here (lib/dictation).
-  const getContext = useStableEvent(() =>
-    dictationContext(
-      (Array.isArray(messages) ? messages : [])
-        .filter((m) => m.kind === 'user' || m.kind === 'agent')
-        .map((m) => ({ who: m.kind === 'user' ? 'Me' : agent.name, text: m.text }))
-    )
-  );
-  const dictation = useDictation({
+  const { dictation, composerDictation, dictating, held, micRef } = useChatDictation({
+    agent,
+    messages,
+    engineReady,
     getDraft,
     setDraft,
-    getVocabulary,
-    getContext,
-    meterRef: micRef,
-    enabled: engineReady,
-    holdOnSend: true,
   });
-  const held = dictation.held;
-  // A held message is already in the chat: the field is an ordinary empty one again.
-  const composerDictation = useMemo(
-    () => (held === null ? dictation : { ...dictation, phase: 'idle' as const }),
-    [dictation, held]
-  );
-  const dictating = dictation.phase !== 'idle';
   const sectionRef = useRef<HTMLElement>(null);
 
   const [tasksOpen, setTasksOpen] = useState(false);
   // What a turn is doing, beside the chat: one panel, for this conversation.
-  // It opens by itself on the running turn's first step, where it fits.
-  const [dockRef, panelFits] = useFitsBeside();
-  const liveTurn = agent.status.state === 'idle' ? undefined : agent.status.work?.startedAt;
-  const liveSteps = agent.status.work?.stepCount ?? 0;
-  // On the Chief's chat it is the team's: it also opens when something new
-  // needs you or anyone starts working.
-  const teamArrivals = useTeamArrivals(agent.isMain);
-  const autoActivity = useMemo(
-    () => ({
-      turn:
-        liveTurn !== undefined && liveSteps > 0 ? { agentId: agent.id, startedAt: liveTurn } : null,
-      fits: panelFits,
-      team: teamArrivals,
-    }),
-    [agent.id, liveTurn, liveSteps, panelFits, teamArrivals]
-  );
-  // Beside an open preview with no room for it, it is tucked, not laid over the chat.
-  const activityPanel = usePanelBesidePreview(useActivityPanel(chatKey, autoActivity));
-  const showActivity = activityPanel.api.toggle;
-  // Its requests are open as cards in the panel: the chat says them quietly.
-  const needsInPanel = showsNeeds(activityPanel.target, agent);
-  const panelOpen = activityPanel.target !== null;
-  useCommands(
-    () => [
-      {
-        id: 'agents.showActivity',
-        title: agent.isMain ? 'Show the team panel' : 'Show what it’s doing',
-        icon: <ListIcon size={14} />,
-        category: 'action',
-        keywords: [
-          'activity',
-          'steps',
-          'live',
-          'feed',
-          'working',
-          'progress',
-          'watch',
-          'team',
-          'needs you',
-          'done',
-          'panel',
-        ],
-        // Open already, it would close it: the panel's own button does that.
-        when: () => !panelOpen || !needsInPanel,
-        run: () => {
-          // Open on another page (an agent's steps, a finished turn): back to its first.
-          if (panelOpen) activityPanel.api.show(ACTIVITY_HOME);
-          else showActivity(ACTIVITY_HOME);
-        },
-      },
-    ],
-    [agent.isMain, panelOpen, needsInPanel, showActivity, activityPanel.api]
-  );
+  const { dockRef, activityPanel, needsInPanel } = useChatActivity(agent, chatKey);
   /** A starter's brief typed in with its blank still empty: not sendable as it is. */
   const [unfilled, setUnfilled] = useState<string | null>(null);
   /** The Chief's starter last typed in, for the line on where routines run. */
@@ -515,43 +419,7 @@ export const AgentChat = memo(function AgentChat({
     if (!dictating) inputRef.current?.focus();
   }, [dictating]);
 
-  // A pending bubble gives way as soon as its message is in the store, which
-  // can be before the send call returns (the backend's event can win). The
-  // persisted message then renders under the pending bubble's key.
-  const { shown, aliases, failed, sending } = useMemo(() => {
-    const list = foldResultReplies(messages ?? []);
-    const aliases = new Map<string, string>();
-    const local: AgentMessage[] = [];
-    const failed = new Set<string>();
-    const sending = new Map<string, DraftAttachment[]>();
-    for (const p of sent) {
-      const match =
-        list.find((m) => m.id === p.id) ??
-        list.find(
-          (m) => m.kind === 'user' && m.text === p.text && m.ts >= p.ts - 5000 && !aliases.has(m.id)
-        );
-      if (match) {
-        aliases.set(match.id, p.key);
-        continue;
-      }
-      local.push({
-        id: p.key,
-        agentId: agent.id,
-        ts: p.ts,
-        kind: 'user',
-        text: p.text,
-        mentions: p.mentions,
-        ...(p.revises ? { revises: p.revises } : {}),
-        ...(p.replyTo ? { replyTo: p.replyTo } : {}),
-      });
-      if (p.failed) failed.add(p.key);
-      else if (p.files) sending.set(p.key, p.files);
-    }
-    // Sent while dictation still tidies it: here at once, dimmed, until it goes.
-    if (held !== null)
-      local.push({ id: HELD_ID, agentId: agent.id, ts: Date.now(), kind: 'user', text: held });
-    return { shown: [...list, ...local], aliases, failed, sending };
-  }, [messages, sent, agent.id, held]);
+  const { shown, aliases, failed, sending } = useShownLines(agent, messages, sent, held);
 
   // What the rows read from the agent. A status or activity change re-renders
   // the header and the indicator, never the history.
@@ -563,136 +431,14 @@ export const AgentChat = memo(function AgentChat({
     (id: string) => (id === rowAgent.id ? rowAgent : agentIn(getAgentsSnapshot().agents, id)),
     [rowAgent]
   );
-  // Tints for @mentions (each agent's key colourway), keyed by the
-  // colourways themselves: a status event elsewhere gives a new agents list
-  // but the same colourways.
-  const colorKey = useAgentsSelector((s) =>
-    s.agents.map((a) => `${a.id}:${agentColorway(a)}`).join(' ')
-  );
-  // Who exists, and who is visible, as strings: the same for every status event.
-  const allIds = useAgentsSelector((s) => s.agents.map((a) => a.id).join(' '));
-  const visibleIds = useAgentsSelector((s) =>
-    s.agents
-      .filter((a) => !a.hidden)
-      .map((a) => a.id)
-      .join(' ')
-  );
-  const existing = useMemo(() => new Set(allIds.split(' ')), [allIds]);
-  const visible = useMemo(() => new Set(visibleIds.split(' ')), [visibleIds]);
-  const colorwayOf = useMemo(() => {
-    const colors = new Map(colorKey.split(' ').map((pair) => pair.split(':') as [string, string]));
-    return (id: string) => colors.get(id);
-  }, [colorKey]);
+  const { existing, visible, colorwayOf } = useTeamLookup();
 
-  // Another agent's request (a question its project session is waiting on)
-  // is offered here one way only: the "Review <name>'s request" chip at the
-  // foot, which opens the same card in place. Not also as a full card inline.
-  // Keyed by the owners themselves: the same owners must not rebuild the history.
-  const foreignKey = useMemo(() => {
-    const owners = new Set<string>();
-    for (const m of shown) {
-      const owner = m.approval?.prompt?.owner.id;
-      if (!owner || owner === agent.id) continue;
-      if (visible.has(owner)) owners.add(owner);
-    }
-    return [...owners].sort().join(' ');
-  }, [shown, agent.id, visible]);
-  const foreignOwners = useMemo(
-    () => new Set(foreignKey ? foreignKey.split(' ') : []),
-    [foreignKey]
-  );
-  const owned = useMemo(
-    () =>
-      foreignOwners.size === 0
-        ? shown
-        : shown.filter((m) => !foreignOwners.has(m.approval?.prompt?.owner.id ?? '')),
-    [shown, foreignOwners]
-  );
-  // What it said on the way through a turn goes in the turn's steps, not the
-  // chat: the chat keeps the answer (`turnChatter`; a display grouping only).
-  // Read from the running turn only its start and its newest step, so a
-  // status tick (every second) doesn't rebuild the history.
-  const runningWork = agent.status.state === 'idle' ? null : agent.status.work;
-  const runStart = runningWork?.startedAt ?? null;
-  const runLast = runningWork ? lastStepAt(runningWork) : null;
-  // Remarks on the way and what it sent teammates mid-turn, by the rule the
-  // phone uses too (`turnSideLines`).
-  const side = useMemo(
-    () =>
-      turnSideLines(
-        owned,
-        runStart === null
-          ? null
-          : {
-              startedAt: runStart,
-              stepCount: 0,
-              steps: [],
-              fileCount: 0,
-              lastStepAt: runLast ?? undefined,
-            },
-        jumpTo
-      ),
-    [owned, runStart, runLast, jumpTo]
-  );
-  const hiddenKey = [...side.hidden].join(' ');
-  const listed = useMemo(() => {
-    if (!hiddenKey) return owned;
-    const hidden = new Set(hiddenKey.split(' '));
-    return owned.filter((m) => !hidden.has(m.id));
-  }, [owned, hiddenKey]);
-  const chatterLines = useMemo(
-    () => ({ byAnchor: side.byAnchor, live: side.live, openAgent: onOpenAgent }),
-    [side, onOpenAgent]
-  );
-  // The agent's open copy of its project: only its newest card offers Keep /
-  // Discard, and that card reads the live status (it waits while working).
-  const copyId = agent.copy?.id;
-  const liveCopyCard = useMemo(() => {
-    if (!copyId) return null;
-    for (let i = shown.length - 1; i >= 0; i--) {
-      const m = shown[i];
-      if (m.kind === 'changes' && m.changes?.copy?.id === copyId) return m.id;
-    }
-    return null;
-  }, [shown, copyId]);
-  // Said in a room, a line folds to "Replied in <room>", except the card for
-  // its open copy (Keep / Discard stays here too) and lines from a room that
-  // is gone, which have nowhere else to be read.
-  const roomsLoaded = useAgentsSelector((s) => s.roomsLoaded);
-  const roomIds = useAgentsSelector((s) => s.rooms.map((r) => r.id).join(' '));
-  const items = useMemo(() => {
-    const rooms = new Set(roomIds ? roomIds.split(' ') : []);
-    return buildChatItems(listed, {
-      unfolded: liveCopyCard,
-      folds: (roomId) => !roomsLoaded || rooms.has(roomId),
-    });
-  }, [listed, liveCopyCard, roomsLoaded, roomIds]);
+  const { owned, listed, items, chatterLines, liveCopyCard, newestResult, versionsByResult } =
+    useChatLines({ agent, shown, visible, jumpTo, onOpenAgent });
   const { startIndex, setMountFrom } = useMountedRows(items, chatKey);
   // What the message area shows: loading, couldn't read, the welcome, or the lines.
   const body = chatBody(messages, items.length, chatUnreadable(chatKey));
   const copyAgent = liveCopyCard ? agent : undefined;
-  // Each result's newest version is drawn in full; older ones fold.
-  const newestResult = useMemo(() => new Set(newestResults(shown).values()), [shown]);
-  // Every version of each result, for a card's version switcher (v1 · v2).
-  // Kept as the same Map while no result changed: `shown` is a new array for
-  // every streamed draft (40 ms), and a new Map here re-rendered every result
-  // card in the history through the context below (100 renders in a 3.5 KB
-  // reply at 2,000 lines).
-  const versionsRef = useRef<Map<string, ResultCard[]> | null>(null);
-  const versionsByResult = useMemo(() => {
-    const next = resultVersions(shown);
-    const prev = versionsRef.current;
-    const same =
-      prev !== null &&
-      prev.size === next.size &&
-      [...next].every(([id, cards]) => {
-        const was = prev.get(id);
-        return was?.length === cards.length && cards.every((c, i) => c === was[i]);
-      });
-    if (same) return prev;
-    versionsRef.current = next;
-    return next;
-  }, [shown]);
   /** Nothing yet but what the Chief said first: the user hasn't spoken. */
   const greetingOnly =
     agent.isMain &&
@@ -749,34 +495,13 @@ export const AgentChat = memo(function AgentChat({
     () => (setupHere ? setupItemIndex(items, setupAnchorTs(setupHere, listed), hasOlder) : -1),
     [setupHere, items, listed, hasOlder]
   );
-  // These read only the turn's state and start, and a take-over's: not the
-  // activity line that changes with every step.
-  const turnState = agent.status.state;
-  const turnSince = agent.status.since;
-  const takeoverSince = agent.takeover?.since;
-  // Your messages the turn took mid-turn: joined, so a new status with the
-  // same ids doesn't rebuild everything that reads the turn.
-  const handedKey = agent.status.work?.handed?.join('\n') ?? '';
-  const heardKey = agent.status.work?.heard?.join('\n') ?? '';
-  const turn = useMemo(
-    () =>
-      ({
-        status: { state: turnState, since: turnSince },
-        takeover: takeoverSince === undefined ? undefined : { since: takeoverSince },
-        handed: handedKey ? handedKey.split('\n') : undefined,
-        heard: heardKey ? heardKey.split('\n') : undefined,
-      }) satisfies AgentTurn,
-    [turnState, turnSince, takeoverSince, handedKey, heardKey]
-  );
-  const drivingId = useMemo(() => drivingBriefId(items, turn), [items, turn]);
+  const { turn, drivingId, queuedId, queuedFrom } = useChatTurn({ agent, items, shown, failed });
   // Retry belongs to the newest failure only, and only if nothing was said
   // since. It sends that message again whole: its words and its files.
   const retrySource = useMemo(() => retrySourceFor(shown), [shown]);
   // Cut off and not picked up by itself: Continue instead.
   const continuing = useMemo(() => continuesFrom(shown), [shown]);
   const retryId = retrySource || continuing ? shown[shown.length - 1].id : null;
-  // Mid-turn, what you send waits for the next turn. The newest waiting
-  // message says so and offers to interrupt instead.
   const busy = agent.status.state !== 'idle';
   // What a rewind passed over in the conversation on screen, folded.
   const conversationList = useAgentsSelector((s) => s.conversations[agent.id]);
@@ -798,10 +523,6 @@ export const AgentChat = memo(function AgentChat({
     typeWords: (text) => typeStarter(text),
     page: livingPage?.title,
   });
-  const queuedId = useMemo(() => {
-    const waiting = shown.filter((m) => !failed.has(m.id) && isQueued(m, turn));
-    return waiting[waiting.length - 1]?.id ?? null;
-  }, [shown, failed, turn]);
   // A card left open after the turn ended is not "working": no dots, no Stop.
   const working = agent.status.state === 'working';
   // What waits on you, said on the working row with a real Review: it opens
@@ -820,20 +541,6 @@ export const AgentChat = memo(function AgentChat({
   // While the panel lists what waits, the chat keeps to its one quiet line.
   const indicator = usePresence(working || (waitingHere && !needsInPanel));
   const jump = usePresence(!atBottom);
-  // What it's doing now goes above what's waiting: the indicator sits before
-  // the run of queued messages at the end, not under them.
-  const queuedFrom = useMemo(() => {
-    let from = items.length;
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i];
-      if (item.type === 'day') continue;
-      if (item.type !== 'message' || !isQueued(item.message, turn)) break;
-      from = i;
-    }
-    // Leave a day divider that opens the run above the indicator, with its day.
-    while (from < items.length && items[from].type === 'day') from++;
-    return from;
-  }, [items, turn]);
 
   // Only lines that arrive while the chat is open animate in.
   const messageIds = useMemo(() => messages?.map((m) => m.id), [messages]);
@@ -904,50 +611,15 @@ export const AgentChat = memo(function AgentChat({
     });
   };
 
-  /**
-   * How a block's answer goes back (`blocks/blockReply.tsx`): sent as your
-   * message, or typed into the composer when the blocks came from a turn
-   * reading outside text. Kept stable, so a new message doesn't redraw
-   * every chart.
-   */
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
-  const replyApi = useMemo<ReplyApi>(
-    () => ({
-      reply: (m) => {
-        compose({ replying: replyTargetOf(m, agent.name) });
-        requestAnimationFrame(() => inputRef.current?.focus());
-      },
-      cancel: () => compose({ replying: null }),
-      has: (id) => shownRef.current.some((m) => m.id === id),
-      jump: (id) => {
-        const row = messagesRef.current?.querySelector<HTMLElement>(
-          `[data-message-ids~="${CSS.escape(id)}"]`
-        );
-        if (!row) return false;
-        row.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-        row.setAttribute('data-flash', '');
-        window.setTimeout(() => row.removeAttribute('data-flash'), 700);
-        return true;
-      },
-    }),
-    // inputRef and messagesRef are stable refs.
-
-    [agent.name, compose, messagesRef]
-  );
-  const replySend = useStableEvent((text: string) => sendStarter(text));
-  const replyStage = useStableEvent((text: string) => typeStarter(text));
-  const blockReply = useMemo<BlockReply>(
-    () => ({
-      send: replySend,
-      stage: replyStage,
-      answerOf: (id) => answerAfter(shownRef.current, id),
-      newest: () => newestSaid(shownRef.current),
-    }),
-    // A message arriving can answer a block: re-read then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [replySend, replyStage, shown.length]
-  );
+  const { replyApi, blockReply } = useChatReplies({
+    agent,
+    shown,
+    compose,
+    inputRef,
+    messagesRef,
+    sendStarter,
+    typeStarter,
+  });
 
   /** An idea for the Chief: its brief typed out for the user to finish, nothing sent. */
   // The brief goes in with its blank at the end and the caret on it; until

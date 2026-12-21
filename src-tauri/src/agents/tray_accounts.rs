@@ -155,7 +155,7 @@ where
         && lines.iter().any(|a| a.engine == Engine::Codex);
     let mut rows: Vec<AccountRow> = lines
         .iter()
-        .filter(|a| matches!(a.engine, Engine::Claude | Engine::Codex))
+        .filter(|a| a.engine.has_plan())
         .map(|a| {
             let label = account_label(a, tz, now);
             AccountRow {
