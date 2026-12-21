@@ -705,11 +705,7 @@ pub async fn check_all() -> bool {
             let answer = if !c.signed_in {
                 Answer::CantRead("Not signed in".into())
             } else {
-                match engine {
-                    Engine::Claude => read_claude(&c.account, CLAUDE_USAGE_URL, now).await,
-                    Engine::Codex => read_codex(&binary, &c.account, now).await,
-                    Engine::OpenCode => Answer::NoPlan,
-                }
+                read(&binary, &c.account, now).await
             };
             if let Answer::Failed(why) | Answer::CantRead(why) = &answer {
                 tracing::debug!(engine = engine.label(), why, "[Agents] usage not read");
@@ -723,6 +719,15 @@ pub async fn check_all() -> bool {
     }
     RUNNING.store(false, Ordering::SeqCst);
     changed
+}
+
+/// Ask an account's engine what is left of its plan.
+async fn read(binary: &Path, account: &Account, now: i64) -> Answer {
+    match account.engine {
+        Engine::Claude => read_claude(account, CLAUDE_USAGE_URL, now).await,
+        Engine::Codex => read_codex(binary, account, now).await,
+        Engine::OpenCode => Answer::NoPlan,
+    }
 }
 
 /// Read one account now (it was just signed in): what its token answers
@@ -744,11 +749,7 @@ pub async fn check_one(engine: Engine, id: &str) -> bool {
         return false;
     }
     let now = super::store::now_ms();
-    let answer = match engine {
-        Engine::Claude => read_claude(&c.account, CLAUDE_USAGE_URL, now).await,
-        Engine::Codex => read_codex(&binary, &c.account, now).await,
-        Engine::OpenCode => Answer::NoPlan,
-    };
+    let answer = read(&binary, &c.account, now).await;
     let account = c.account;
     tokio::task::spawn_blocking(move || record(&account, answer, of_engine, now))
         .await

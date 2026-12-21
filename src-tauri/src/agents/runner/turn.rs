@@ -355,8 +355,8 @@ async fn run_attempt(
             |p| match p.branch {
                 super::rewind::Branch::Fork { session, at }
                     if engine == Engine::Claude
-                        && super::wallet::valid_session(&session)
-                        && super::wallet::valid_session(&at)
+                        && crate::agents::engine_sessions::valid_session(&session)
+                        && crate::agents::engine_sessions::valid_session(&at)
                         && super::transcript::resumable(agent_id, engine, &session) =>
                 {
                     super::rewind::Branch::Fork { session, at }
@@ -364,7 +364,7 @@ async fn run_attempt(
                 super::rewind::Branch::CodexFork { thread, turn }
                     if engine == Engine::Codex
                         && driver == Driver::CodexApp
-                        && super::wallet::valid_session(&thread)
+                        && crate::agents::engine_sessions::valid_session(&thread)
                         && !turn.is_empty()
                         && super::transcript::resumable(agent_id, engine, &thread) =>
                 {

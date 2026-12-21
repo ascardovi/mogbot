@@ -568,7 +568,7 @@ fn carry(app: &AppHandle, session: &str, account_id: &str) {
             // opens on its first-run screens instead of the chat.
             wallet::prepare(&to);
             wallet::carry_session(&to, &session);
-            wallet::session_in(&[wallet::folder(&to)], Engine::Claude, &session)
+            super::engine_sessions::session_in(&[wallet::folder(&to)], Engine::Claude, &session)
         })
         .await
         .unwrap_or(false);

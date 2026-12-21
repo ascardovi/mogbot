@@ -375,7 +375,7 @@ fn a_session_is_found_only_where_the_engine_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let roots = vec![root.clone()];
-    assert!(!super::super::wallet::session_in(
+    assert!(!super::super::engine_sessions::session_in(
         &roots,
         Engine::Claude,
         SESSION
@@ -386,19 +386,19 @@ fn a_session_is_found_only_where_the_engine_keeps_it() {
         "{}",
     )
     .unwrap();
-    assert!(super::super::wallet::session_in(
+    assert!(super::super::engine_sessions::session_in(
         &roots,
         Engine::Claude,
         SESSION
     ));
     // Not something that only looks like a path.
-    assert!(!super::super::wallet::session_in(
+    assert!(!super::super::engine_sessions::session_in(
         &roots,
         Engine::Claude,
         "../x"
     ));
 
-    assert!(!super::super::wallet::session_in(
+    assert!(!super::super::engine_sessions::session_in(
         &roots,
         Engine::Codex,
         SESSION
@@ -411,7 +411,7 @@ fn a_session_is_found_only_where_the_engine_keeps_it() {
         "{}",
     )
     .unwrap();
-    assert!(super::super::wallet::session_in(
+    assert!(super::super::engine_sessions::session_in(
         &roots,
         Engine::Codex,
         SESSION

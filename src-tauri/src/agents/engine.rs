@@ -65,6 +65,21 @@ impl Engine {
         }
     }
 
+    /// The engine a project terminal's tab id names ([`Self::terminal_id`]).
+    pub fn of_terminal(id: &str) -> Option<Engine> {
+        Self::ALL.into_iter().find(|e| e.terminal_id() == id)
+    }
+
+    /// Who runs the model it talks to, for "couldn't reach Anthropic".
+    pub fn provider(self) -> &'static str {
+        match self {
+            Engine::Claude => "Anthropic",
+            Engine::Codex => "OpenAI",
+            // Whichever provider it is set up with.
+            Engine::OpenCode => "its model provider",
+        }
+    }
+
     fn binary_name(self) -> &'static str {
         match self {
             Engine::Claude => "claude",

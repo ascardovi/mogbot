@@ -238,11 +238,7 @@ pub struct Picked {
 
 /// The engine a tab's agent id runs, when it is one with a plan.
 pub fn engine_of(agent_id: &str) -> Option<Engine> {
-    match agent_id {
-        "claude-code" => Some(Engine::Claude),
-        "codex" => Some(Engine::Codex),
-        _ => None,
-    }
+    Engine::of_terminal(agent_id).filter(|e| e.has_plan())
 }
 
 /// Claude Code's session id in a tab's argv, and whether it resumes it.

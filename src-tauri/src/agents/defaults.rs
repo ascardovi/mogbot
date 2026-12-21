@@ -255,12 +255,7 @@ pub async fn set(change: Change) -> Result<View, CommandError> {
 /// lists, and for any other terminal). It becomes an argument, so only a
 /// plain model name gets through.
 pub fn terminal_model(terminal_id: &str) -> Option<String> {
-    let engine = match terminal_id {
-        "claude-code" => Engine::Claude,
-        "codex" => Engine::Codex,
-        "opencode" => Engine::OpenCode,
-        _ => return None,
-    };
+    let engine = Engine::of_terminal(terminal_id)?;
     model_for_terminal(&saved(), engine, &engine::models(engine))
 }
 

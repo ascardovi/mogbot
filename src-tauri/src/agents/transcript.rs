@@ -21,7 +21,8 @@
 use std::path::{Path, PathBuf};
 
 use super::engine::Engine;
-use super::wallet::{self, copy_dir, copy_replacing, modified, valid_session};
+use super::engine_sessions::{self, copy_dir, copy_replacing, modified, valid_session};
+use super::wallet;
 
 /// The folder in an agent's home that holds its copy.
 pub const DIR: &str = ".session";
@@ -144,7 +145,7 @@ pub fn ensure_in(
         Engine::Claude => {
             let Some(folder) = claude_folder(cwd) else {
                 // A folder name not known: the account carry still applies.
-                return wallet::carry_claude(roots, target, session);
+                return engine_sessions::carry_claude(roots, target, session);
             };
             let dest_dir = target.join("projects").join(folder);
             let dest = dest_dir.join(format!("{session}.jsonl"));

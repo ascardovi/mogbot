@@ -197,16 +197,6 @@ fn is_engine_missing(lower: &str) -> bool {
     .any(|w| lower.contains(w))
 }
 
-/// Who runs the model an engine talks to, for "couldn't reach Anthropic".
-fn provider(engine: Engine) -> &'static str {
-    match engine {
-        Engine::Claude => "Anthropic",
-        Engine::Codex => "OpenAI",
-        // Whichever provider it is set up with.
-        Engine::OpenCode => "its model provider",
-    }
-}
-
 /// Anything else, in a sentence a person can act on. The network and the
 /// provider's own trouble are named (and still read as temporary to
 /// `is_temporary`, so a routine tries again); a sentence the app already
@@ -214,7 +204,7 @@ fn provider(engine: Engine) -> &'static str {
 /// logged, never put in the chat.
 fn plain_other(engine: Engine, detail: &str) -> String {
     let who = engine.label();
-    let by = provider(engine);
+    let by = engine.provider();
     let lower = detail.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
     if has(&[
@@ -297,7 +287,7 @@ pub fn engine_error_step(engine: Engine, detail: &str) -> String {
     if detail.to_lowercase().contains(IMAGE_DROPPED) {
         format!("{who} couldn't use an image in the conversation and left it out")
     } else {
-        format!("{who} got an error back from {}", provider(engine))
+        format!("{who} got an error back from {}", engine.provider())
     }
 }
 
