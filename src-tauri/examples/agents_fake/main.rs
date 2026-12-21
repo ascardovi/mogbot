@@ -1164,6 +1164,14 @@ async fn brief(h: &H) -> Check {
     // doesn't ask: this needs a card that waits.
     agents::independence::set_level(agents::independence::Level::Judgement, 0)
         .map_err(|e| e.to_string())?;
+    // An agent that worked, so the brief has one to name when run alone.
+    let worked = h.agent("Worker");
+    h.send(
+        &worked.id,
+        &fake(json!([{"say": "The invoices are filed."}])),
+    )
+    .await?;
+    h.turn(&worked.id).await?;
     let waiting = h.agent("Waiter");
     h.send(
         &waiting.id,
