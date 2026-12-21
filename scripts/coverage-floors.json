@@ -1,0 +1,22 @@
+{
+  "src/lib": {
+    "lines": 82,
+    "branches": 75
+  },
+  "src/components/agents": {
+    "lines": 67,
+    "branches": 60
+  },
+  "src/components/workspace": {
+    "lines": 74,
+    "branches": 69
+  },
+  "src/components/edit": {
+    "lines": 70,
+    "branches": 66
+  },
+  "src/hooks": {
+    "lines": 69,
+    "branches": 55
+  }
+}
