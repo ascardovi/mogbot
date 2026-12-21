@@ -14,94 +14,44 @@
  * @module components/agents/AgentChat
  */
 
-import { takeRoutineAsk } from '../../lib/routineHandoff';
 import { ChatAnnouncer } from './ChatAnnouncer';
 import {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import {
-  ActivityIcon,
-  ArrowDownIcon,
-  RoutineIcon,
-  InfoIcon,
-  PaperclipIcon,
-  PencilIcon,
-  ListIcon,
-} from '@/components/icons';
+import { ArrowDownIcon, PaperclipIcon, ListIcon } from '@/components/icons';
 import { Button } from '../primitives/Button';
 import { IconButton } from '../primitives/IconButton';
-import { CompactModeToggle } from '../workspace/ModeToggle';
 import { TextButton } from '../primitives/TextButton';
-import { AgentComposer, LiveSecretHint } from './AgentComposer';
-import { NeedsYouBar, WaitingLine, useOpenNeedsYou } from './NeedsYouQueue';
-import { AgentKey } from './AgentKey';
-import { GO_BACK_MENU, type AgentActions } from './AgentActions';
-import { ConversationBar, ConversationBars } from './AgentCard';
-import { PhoneSigninBar } from './PhoneSigninBar';
+import { AgentComposer } from './AgentComposer';
+import { useOpenNeedsYou } from './NeedsYouQueue';
+import { type AgentActions } from './AgentActions';
 import { templateOf } from '../../lib/agentTemplates';
 import { type ChiefIdea } from '../../lib/chiefIdeas';
-import { AgentSchedulePopover } from './AgentSchedulePopover';
-import { AgentUsageRing } from './AgentUsageRing';
-import { AgentFilesModal } from './AgentFilesModal';
 import { RememberModal } from './AgentRemember';
-import { useArrivals, useFollowBottom, useOpenFade, usePresence } from './useAgentMotion';
-import { useNextLine } from './useNextLine';
-import { useMessageGaps } from './messageGaps';
-import { useRowAnchoring } from './useRowAnchoring';
+import { useArrivals, useOpenFade, usePresence } from './useAgentMotion';
 import { useDictation } from './useDictation';
-import {
-  blockedCopy,
-  dictationContext,
-  dictationVocabulary,
-  openPrivacySettings,
-} from '../../lib/dictation';
+import { dictationContext, dictationVocabulary } from '../../lib/dictation';
 import { listProjects } from '../../lib/project';
 import {
   useComposerAttachments,
   useFileDrop,
   type DraftAttachment,
 } from './useComposerAttachments';
-import { AgentSwitcher } from './AgentSwitcher';
-import { ConversationSwitcher, RenameConversation } from './ConversationSwitcher';
-import { AgentHeaderPanel } from './AgentHeaderPanel';
-import { useOpenReach } from './openReach';
-import { ConversationPage, ConversationPagePin } from './ConversationPage';
+import { ConversationPage } from './ConversationPage';
 import { useConversationPage } from '../../lib/agentPage';
-import {
-  FIRST_CONVERSATION,
-  cardToOpen,
-  conversationKey,
-  loadedConversation,
-} from '../../lib/agentConversations';
-import {
-  GO_BACK_ICONS,
-  GO_BACK_ORDER,
-  GoBackConfirm,
-  foldRows,
-  GO_BACK_PICK_MAX,
-  GoBackPicker,
-  openOneFold,
-  useUndoCode,
-  type GoBackAction,
-} from './AgentGoBack';
-import {
-  GO_BACK_LABELS,
-  goBackBlocked,
-  rewoundIds,
-} from '../../../packages/companion-protocol/src/rewind';
+import { cardToOpen, conversationKey, loadedConversation } from '../../lib/agentConversations';
+import { foldRows, openOneFold } from './AgentGoBack';
+import { rewoundIds } from '../../../packages/companion-protocol/src/rewind';
 import { useQuoteSelection } from './useQuoteSelection';
 import { ReplyContext, type ReplyApi } from './ReplyContext';
-import { AgentMenu } from './AgentMenu';
 import { AgentTasksPanel } from './AgentTasksPanel';
 import {
   ACTIVITY_HOME,
@@ -116,40 +66,30 @@ import { usePanelBesidePreview } from './usePanelBesidePreview';
 import {
   bubbleColors,
   colorwayOf as keyColorway,
-  isEmptyAgentLine,
   keyLookFor,
-  wordsSayNothing,
 } from '../../../packages/companion-protocol/src';
 import { replyTargetOf } from '../../lib/replyTo';
 import { useCommands } from '../../commands/useCommands';
-import {
-  AgentBubble,
-  ApprovalCard,
-  DayDivider,
-  CheckInLine,
-  ConnectorBubble,
-  ErrorLine,
-  FreshHint,
-  NoteLine,
-  PeerGroup,
-  UserBubble,
-  WorkingIndicator,
-} from './AgentChatItems';
-import { DecideCards } from './AgentAdmin';
+import { FreshHint, WorkingIndicator } from './AgentChatItems';
 import { needsOkLine } from '../../../packages/companion-protocol/src/workIndicator';
 import { lastStepAt } from '../../../packages/companion-protocol/src/chatter';
 import { turnSideLines } from '../../../packages/companion-protocol/src/turnLines';
 import { TurnChatterContext } from './AgentWork';
-import { ChangeCard, useAgentProjects } from './AgentProject';
-import { ResultCardView, ResultChatProvider } from './AgentResult';
+import { useAgentProjects } from './AgentProject';
+import { ResultChatProvider } from './AgentResult';
 import { AgentGalleryProvider } from './AgentGallery';
-import { SessionCard } from './AgentSession';
-import { RoomFoldLine, RoomWorkingPlace } from './AgentRoomParts';
+import { RoomWorkingPlace } from './AgentRoomParts';
 import { takeHandedRevision } from '../../lib/agentRooms';
 import { useConversationState } from './useConversationState';
 import { useSendMessage } from './useSendMessage';
 import { useStableEvent } from '../../hooks/useStableEvent';
-import { AGENT_STARTERS, ChiefStarters, TemplateStarters } from './AgentChatStarters';
+import { ChiefStarters, PlainStarters, TemplateStarters } from './AgentChatStarters';
+import { AgentChatBars } from './AgentChatBars';
+import { ChatLoading, EmptyChat, EngineMissing } from './AgentChatEmpty';
+import { AgentChatHeader } from './AgentChatHeader';
+import { chatRows, HELD_ID, isFreshAsk } from './AgentChatRows';
+import { useChatScroll, useMountedRows } from './useChatScroll';
+import { useGoBack } from './useGoBack';
 import {
   agentColorway,
   answerApproval,
@@ -158,8 +98,6 @@ import {
   drivingBriefId,
   newestPeerGroups,
   isQueued,
-  isHanded,
-  isHeard,
   retryExtras,
   retrySourceFor,
   continuesFrom,
@@ -182,43 +120,31 @@ import {
   type AgentMessage,
   type AgentRef,
   type ResultRef,
-  ENGINE_LABEL,
   engineCantAsk,
   engineIsReady,
-  roleWithoutPath,
   showsStarters,
-  agentKeyState,
   failedTurn,
-  hintDot,
   needsYou,
-  setAgentPaused,
 } from '../../lib/agents';
-import { chatBody, itemIndexOf, itemMessageId, mountStart, newestFrom } from '../../lib/chatMount';
+import { chatBody } from '../../lib/chatMount';
 import { AgentStarters } from './AgentStarters';
-import { StatusPill } from '../primitives/StatusPill';
 import { BlockReplyContext, type BlockReply } from './blocks/blockReply';
 import { answerAfter } from '../../../packages/companion-protocol/src/blocks';
 import { newestSaid } from '../../../packages/companion-protocol/src/proseChoices';
 import {
   agentIn,
   ensureViewing,
-  forkConversation,
   getAgentsSnapshot,
   chatUnreadable,
   loadMessages,
-  loadOlderMessages,
   refreshAgents,
-  rewindConversation,
-  useAgentsList,
   useAgentsSelector,
   useLiveAgent,
 } from '../../lib/agentsStore';
 import { asCommandError, formatCommandError } from '../../lib/errors';
-import { ImportTalkBar } from './ImportTalkBar';
 import { ImportGuideAsk, ImportGuideProvider, useImportGuide } from './ImportGuide';
 import { ChiefPhoneOffer, reachedFirstResult } from './ChiefPhoneOffer';
 import { announcementShows, ChiefAnnouncement } from './ChiefAnnouncement';
-import { OldTodosCard } from './OldTodosCard';
 import { foldQuietRuns } from './AgentRoutineLine';
 import { quietRunGroups } from '../../lib/routineLines';
 import {
@@ -229,63 +155,13 @@ import {
 import { ChromeNotice } from './ChromeNotice';
 import { reachedForChrome } from '../../lib/userChrome';
 import { TeamSetupCard } from './TeamSetupCard';
-import {
-  progressLine,
-  SETUP_BAR_TITLE,
-  setupAnchorTs,
-  setupItemIndex,
-  showTeamSetup,
-  useTeamSetup,
-  useTeamSetupReveal,
-} from '../../lib/teamSetup';
+import { setupAnchorTs, setupItemIndex, useTeamSetup } from '../../lib/teamSetup';
 import { useOptionalToast } from '../../contexts/ToastContext';
 import { composerDraft, setComposerDraft } from '../../lib/composerDraft';
 import { useAccentScope } from '../../lib/accent';
 import { AccentScopeProvider } from '../../contexts/AccentScopeContext';
 import { guardRow, useGuardedRows } from './AgentsErrorBoundary';
-import { AreaBoundary } from '../primitives/AreaBoundary';
 import { scrollMotion } from '../../lib/motion';
-import { markLaunchAfterPaint } from '../../lib/launchMarks';
-import { THIS_COMPUTER } from '../../lib/computer';
-
-/** Within this many px of the bottom counts as "at the bottom". */
-/** The row of a message sent while dictation still tidies it (useDictation `holdOnSend`). */
-const HELD_ID = 'dictation-held';
-const STICK_THRESHOLD = 80;
-
-/** Older lines start loading while this many screens of history are still above. */
-const LOAD_AHEAD_SCREENS = 1.5;
-
-/**
- * A chat opens with this many of its newest lines in the DOM, and mounts more
- * of what's loaded, this many at a time, as you scroll up: the same steps as
- * a page from the backend (`MESSAGE_PAGE`), until the reader is back at the
- * newest line (`LET_GO_AFTER_MS`).
- * Reopening a chat with thousands of lines loaded mounted all of them, a
- * quarter-second task, before you saw any.
- */
-const MOUNT_PAGE = 150;
-
-/**
- * A chat whose lines are still being read: a few quiet rows where they will
- * be, a reply's width on the left and one of yours on the right. Said for a
- * screen reader; never the welcome, never a blank pane.
- */
-function ChatLoading() {
-  return (
-    <div className="agent-chat__loading" role="status" aria-label="Loading messages">
-      {(['theirs', 'mine', 'theirs', 'theirs', 'mine'] as const).map((side, i) => (
-        <span key={i} className="agent-chat__loading-row" data-side={side} />
-      ))}
-    </div>
-  );
-}
-
-/** How long the reader stays at the newest line before rows far above are let go. */
-const LET_GO_AFTER_MS = 2000;
-/** Rows let go per step, and the pause between steps. */
-const LET_GO_STEP = 30;
-const LET_GO_STEP_MS = 40;
 
 /** The message ids a chat item stands for (a divider, none). */
 function chatItemIds(item: ChatItem): string[] {
@@ -336,12 +212,6 @@ const sameMentionable = (a: Agent[], b: Agent[]) => {
   const keys = new Set(a.map(mentionKey));
   return b.every((x) => keys.has(mentionKey(x)));
 };
-
-/** The agent switcher reads the list itself: the chat around it doesn't need it. */
-function LiveAgentSwitcher(props: Omit<ComponentProps<typeof AgentSwitcher>, 'agents'>) {
-  const agents = useAgentsList();
-  return <AgentSwitcher agents={agents} {...props} />;
-}
 
 /**
  * Memoised, and fed only this agent and stable callbacks: a status event for
@@ -439,8 +309,7 @@ export const AgentChat = memo(function AgentChat({
   // On its way, quoted, answered, revised or edited: each conversation's own.
   // "Ask for changes" in a room opens this chat with the request staged.
   const conversationState = useConversationState(viewing, () => takeHandedRevision(agent.id));
-  const { sent, pending, quotes, replying, revising, editing, goBackAsk, compose } =
-    conversationState;
+  const { sent, pending, quotes, replying, revising, editing, compose } = conversationState;
   // ↑ in an empty composer: the last thing you said here, back in the field
   // to change and send again (it goes as a new message; the old one stays).
   const lastSent = useStableEvent((): string | null => {
@@ -506,100 +375,8 @@ export const AgentChat = memo(function AgentChat({
     [dictation, held]
   );
   const dictating = dictation.phase !== 'idle';
-  const blocked = dictation.blocked ? blockedCopy(dictation.blocked) : null;
   const sectionRef = useRef<HTMLElement>(null);
 
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  // Opened from ⌘K's "Start work when something happens…": on the When… composer.
-  const [scheduleWhen, setScheduleWhen] = useState(false);
-  // Opened from the Routines page's Change: on that routine's editor.
-  const [scheduleRoutine, setScheduleRoutine] = useState<string | null>(null);
-  const openSchedule = useCallback((open: boolean) => {
-    setScheduleOpen(open);
-    if (!open) {
-      setScheduleWhen(false);
-      setScheduleRoutine(null);
-    }
-  }, []);
-  useEffect(() => {
-    const routine = takeRoutineAsk(agent.id);
-    if (!routine) return;
-    setScheduleRoutine(routine);
-    setScheduleOpen(true);
-  }, [agent.id]);
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [renamingConversation, setRenamingConversation] = useState(false);
-  // Opened from its button, or from the agent menu's Conversations row.
-  const [conversationsOpen, setConversationsOpen] = useState(false);
-  // Which of its conversations is on screen, beside its name.
-  const conversationSwitcher = viewing ? (
-    <ConversationSwitcher
-      agent={agent}
-      viewing={viewing}
-      renaming={renamingConversation}
-      onRenamingChange={setRenamingConversation}
-      open={conversationsOpen}
-      onOpenChange={setConversationsOpen}
-    />
-  ) : null;
-  const teamIndependence = useAgentsSelector((s) => s.independence);
-  const headerConversations = useAgentsSelector((s) => s.conversations[agent.id]);
-  // The quiet header (Julian's pick, 20 Nov; spec-header-dropdown.md): who
-  // this is as one button, and behind its ⌄ everything about the agent now,
-  // with the only conversation switcher (`AgentHeaderPanel`).
-  const quietTitle = viewing ? (
-    <span className="agent-chat__quiet">
-      <AgentHeaderPanel
-        agent={agent}
-        viewing={viewing}
-        teamIndependence={teamIndependence}
-        open={conversationsOpen}
-        onOpenChange={setConversationsOpen}
-        onEdit={() => actions.onEdit(agent)}
-        onEditMemory={() => (actions.onEditMemory ?? actions.onEdit)(agent)}
-        onAllTasks={() => setTasksOpen(true)}
-        onRetry={failedTurn(agent) ? () => retryLast() : undefined}
-        onReview={() =>
-          scrollRef.current
-            ?.querySelector('.agent-approval[data-status="pending"]')
-            ?.scrollIntoView({ block: 'center', behavior: scrollMotion() })
-        }
-      />
-      {agent.paused && (
-        <StatusPill tone="idle" className="agent-chat__paused">
-          Paused
-        </StatusPill>
-      )}
-      {renamingConversation && (
-        <RenameConversation
-          agentId={agent.id}
-          conversation={
-            headerConversations?.items.find((c) => c.id === viewing) ?? {
-              id: viewing,
-              title: '',
-              named: false,
-            }
-          }
-          onClose={() => setRenamingConversation(false)}
-          onError={(e) => showToast(formatCommandError(asCommandError(e)), 'error')}
-        />
-      )}
-    </span>
-  ) : (
-    <span className="agent-chat__quiet">
-      <span className="agent-chat__name-button" data-static>
-        <AgentKey
-          id={agent.id}
-          name={agent.name}
-          color={agent.color}
-          state={agentKeyState(agent)}
-          size="sm"
-        />
-        <h2 className="agent-chat__name">{agent.name}</h2>
-      </span>
-    </span>
-  );
-  const openReach = useOpenReach();
   const [tasksOpen, setTasksOpen] = useState(false);
   // What a turn is doing, beside the chat: one panel, for this conversation.
   // It opens by itself on the running turn's first step, where it fits.
@@ -655,7 +432,6 @@ export const AgentChat = memo(function AgentChat({
     ],
     [agent.isMain, panelOpen, needsInPanel, showActivity, activityPanel.api]
   );
-  const [usageOpen, setUsageOpen] = useState(false);
   /** A starter's brief typed in with its blank still empty: not sendable as it is. */
   const [unfilled, setUnfilled] = useState<string | null>(null);
   /** The Chief's starter last typed in, for the line on where routines run. */
@@ -673,79 +449,6 @@ export const AgentChat = memo(function AgentChat({
   );
   const mentionsIn = (text: string): AgentRef[] =>
     mentionedAgents(text, mentionSet).map(({ id, name }) => ({ id, name }));
-
-  useCommands(
-    () => [
-      {
-        id: 'agents.scheduleCheckIn',
-        title: `Schedule a routine for ${agent.name}…`,
-        icon: <RoutineIcon size={14} />,
-        category: 'action',
-        keywords: ['routine', 'remind', 'every', 'recurring', 'later', 'scheduled'],
-        when: () => engineReady,
-        run: () => setScheduleOpen(true),
-      },
-      {
-        id: 'agents.whenRoutine',
-        title: `Start work for ${agent.name} when something happens…`,
-        icon: <RoutineIcon size={14} />,
-        category: 'action',
-        keywords: [
-          'when',
-          'trigger',
-          'event',
-          'github',
-          'mention',
-          'linear',
-          'folder',
-          'watch',
-          'routine',
-        ],
-        when: () => engineReady,
-        run: () => {
-          setScheduleWhen(true);
-          setScheduleOpen(true);
-        },
-      },
-      {
-        id: 'agents.showUsage',
-        title: 'Show usage',
-        icon: <ActivityIcon size={14} />,
-        category: 'navigation',
-        keywords: [
-          'usage',
-          'limit',
-          '5-hour',
-          'weekly',
-          'context',
-          'quota',
-          'pace',
-          'accounts',
-          'reset',
-        ],
-        when: () => engineReady,
-        run: () => setUsageOpen(true),
-      },
-      {
-        id: 'agents.renameConversation',
-        title: 'Rename this conversation…',
-        icon: <PencilIcon size={14} />,
-        category: 'action',
-        keywords: ['conversation', 'thread', 'title', 'name', 'chat'],
-        when: () => Boolean(viewing),
-        run: () => setRenamingConversation(true),
-      },
-      {
-        id: 'agents.files',
-        title: `Files shared with ${agent.name}`,
-        icon: <PaperclipIcon size={14} />,
-        category: 'navigation',
-        keywords: ['agents', 'attachments', 'shared', 'downloads', 'report', 'documents'],
-        run: () => setFilesOpen(true),
-      },
-    ],
-    [agent.name, engineReady, viewing]
-  );
 
   const toastError = useCallback((message: string) => showToast(message, 'error'), [showToast]);
   const attachments = useComposerAttachments(toastError);
@@ -964,26 +667,7 @@ export const AgentChat = memo(function AgentChat({
       folds: (roomId) => !roomsLoaded || rooms.has(roomId),
     });
   }, [listed, liveCopyCard, roomsLoaded, roomIds]);
-  // The lines in the DOM: from `mountFrom` on (all of them when null). Until
-  // the chat's lines are in (undefined), the newest page of whatever arrives:
-  // decided on an empty chat, null mounted all 5,000 lines of a big one the
-  // moment they loaded, and the pane stayed blank while they drew.
-  const [mountChoice, setMountFrom] = useState<string | null | undefined>(() =>
-    items.length > 0 ? newestFrom(items, MOUNT_PAGE) : undefined
-  );
-  const mountFrom = mountChoice === undefined ? newestFrom(items, MOUNT_PAGE) : mountChoice;
-  // Settled once the lines are in, so lines that arrive later add to it.
-  useLayoutEffect(() => {
-    if (mountChoice === undefined && items.length > 0) setMountFrom(newestFrom(items, MOUNT_PAGE));
-  }, [mountChoice, items]);
-  // A different conversation's lines: open on its newest page again.
-  const mountedKey = useRef(chatKey);
-  useLayoutEffect(() => {
-    if (mountedKey.current === chatKey) return;
-    mountedKey.current = chatKey;
-    setMountFrom(undefined);
-  }, [chatKey]);
-  const startIndex = useMemo(() => mountStart(items, mountFrom, MOUNT_PAGE), [items, mountFrom]);
+  const { startIndex, setMountFrom } = useMountedRows(items, chatKey);
   // What the message area shows: loading, couldn't read, the welcome, or the lines.
   const body = chatBody(messages, items.length, chatUnreadable(chatKey));
   const copyAgent = liveCopyCard ? agent : undefined;
@@ -1094,43 +778,6 @@ export const AgentChat = memo(function AgentChat({
   // Mid-turn, what you send waits for the next turn. The newest waiting
   // message says so and offers to interrupt instead.
   const busy = agent.status.state !== 'idle';
-  // Edit and resend, Fork from here, Rewind to here (`AgentGoBack`).
-  const goBack = useMemo(
-    () => ({ agentName: agent.name, working: busy, driven }),
-    [agent.name, busy, driven]
-  );
-  const [goingBack, setGoingBack] = useState(false);
-  // "Also undo the code changes since then" (`rewind_code`): asked of the
-  // Mac for the message being rewound to or edited, off until picked.
-  const where = viewing ?? FIRST_CONVERSATION;
-  const rewindCode = useUndoCode(
-    agent.id,
-    where,
-    goBackAsk?.action === 'rewind' ? goBackAsk.messageId : null
-  );
-  const editCode = useUndoCode(agent.id, where, editing?.id ?? null);
-  const onGoBack = useStableEvent((action: GoBackAction, message: AgentMessage) => {
-    if (action === 'edit') {
-      // The reply it answered goes again with the edit (the line shows it).
-      compose({ editing: message, replying: message.replyTo ?? null });
-      typeStarter(message.text);
-      return;
-    }
-    compose({ goBackAsk: { action, messageId: message.id, text: message.text } });
-  });
-  const confirmGoBack = async () => {
-    if (!goBackAsk) return;
-    setGoingBack(true);
-    try {
-      if (goBackAsk.action === 'fork') await forkConversation(agent.id, where, goBackAsk.messageId);
-      else await rewindConversation(agent.id, where, goBackAsk.messageId, rewindCode.undo);
-      compose({ goBackAsk: null });
-    } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
-    } finally {
-      setGoingBack(false);
-    }
-  };
   // What a rewind passed over in the conversation on screen, folded.
   const conversationList = useAgentsSelector((s) => s.conversations[agent.id]);
   const rewinds = conversationList?.items.find((c) => c.id === viewing)?.rewinds;
@@ -1139,64 +786,18 @@ export const AgentChat = memo(function AgentChat({
   const toggleFold = useCallback((id: string) => setOpenFolds((open) => openOneFold(open, id)), []);
   // Lines still on their way have no place in the log to go back to yet.
   const localIds = useMemo(() => new Set(pending.map((p) => p.key)), [pending]);
-  // Your messages that can be gone back to, newest first: ⌘K's picker.
-  const ownRecent = useMemo(() => {
-    const out: AgentMessage[] = [];
-    for (let i = shown.length - 1; i >= 0 && out.length < GO_BACK_PICK_MAX; i--) {
-      const m = shown[i];
-      if (m.kind === 'user' && !localIds.has(m.id) && !rewound.has(m.id)) out.push(m);
-    }
-    return out;
-  }, [shown, localIds, rewound]);
-  const lastOwn = ownRecent[0] ?? null;
-  const [picking, setPicking] = useState(false);
-  useEffect(() => setPicking(false), [viewing]);
-  const pickGoBack = (action: GoBackAction, id: string) => {
-    const m = ownRecent.find((x) => x.id === id);
-    setPicking(false);
-    if (m) onGoBack(action, m);
-  };
-  useCommands(
-    () =>
-      ownRecent.length > 0
-        ? [
-            {
-              id: 'agents.goBack.pick',
-              title: GO_BACK_MENU,
-              subtitle: `Edit, fork or rewind, in your chat with ${agent.name}`,
-              icon: GO_BACK_ICONS.rewind,
-              category: 'action' as const,
-              keywords: [
-                'rewind',
-                'fork',
-                'edit',
-                'resend',
-                'undo',
-                'branch',
-                'go back',
-                'earlier',
-              ],
-              run: () => setPicking(true),
-            },
-          ]
-        : [],
-    [ownRecent.length, agent.name]
-  );
-  useCommands(
-    () =>
-      lastOwn
-        ? GO_BACK_ORDER.map((action) => ({
-            id: `agents.goBack.${action}`,
-            title: `${GO_BACK_LABELS[action]}: your last message to ${agent.name}`,
-            icon: GO_BACK_ICONS[action],
-            category: 'action' as const,
-            keywords: ['rewind', 'fork', 'edit', 'resend', 'undo', 'branch', 'go back', 'retry'],
-            when: () => goBackBlocked(action, goBack) === null,
-            run: () => onGoBack(action, lastOwn),
-          }))
-        : [],
-    [lastOwn, agent.name, goBack, onGoBack]
-  );
+  const { goBack, onGoBack, editCode, dialogs } = useGoBack({
+    agent,
+    viewing,
+    busy,
+    driven,
+    shown,
+    localIds,
+    rewound,
+    composing: conversationState,
+    typeWords: (text) => typeStarter(text),
+    page: livingPage?.title,
+  });
   const queuedId = useMemo(() => {
     const waiting = shown.filter((m) => !failed.has(m.id) && isQueued(m, turn));
     return waiting[waiting.length - 1]?.id ?? null;
@@ -1248,263 +849,25 @@ export const AgentChat = memo(function AgentChat({
   );
   const newestArrived = arrivedAt(items.length - 1);
 
-  const messagesRef = useRef<HTMLDivElement>(null);
-  const { follow, isGliding, readerLeft } = useFollowBottom(scrollRef, messagesRef, atBottomRef);
-  useRowAnchoring(scrollRef, messagesRef, atBottomRef);
-  useNextLine(messagesRef);
-  useMessageGaps(messagesRef);
-
-  // Follow new content only if the reader was already at the bottom: glide
-  // to a new line, land on the bottom (before paint) on first render. A reply
-  // growing is not a new line: it stays pinned without a glide per word.
-  const lastItem = items[items.length - 1];
-  const lastKey = !lastItem
-    ? ''
-    : lastItem.type === 'day'
-      ? `day-${lastItem.ts}`
-      : lastItem.type === 'message'
-        ? lastItem.message.id
-        : lastItem.messages[0].id;
-  const lastKeyRef = useRef(lastKey);
-  // Only a new last line asks: anything that merely grows or shrinks (the
-  // working line, a reply streaming, a card answered) is the ResizeObserver's
-  // in `useFollowBottom`. Asking on every status change read the whole
-  // history's layout inside the commit, which was most of a busy chat's cost.
-  const newestArrivedRef = useRef(newestArrived);
-  newestArrivedRef.current = newestArrived;
-  useLayoutEffect(() => {
-    const isNew = lastKeyRef.current !== lastKey;
-    lastKeyRef.current = lastKey;
-    if (atBottomRef.current) follow(newestArrivedRef.current && isNew);
-  }, [lastKey, follow]);
-
-  // A new card that asks, landing while you're near the newest line but not
-  // on it (reading a little way up): bring its answers into view, once per
-  // card. On the newest line the follow above already does; far up, it never
-  // yanks you away from what you went back to read.
-  const waitingCards = (messages ?? [])
-    .filter((m) => m.approval?.status === 'pending')
-    .map((m) => m.id)
-    .join(' ');
-  const hasRows = messages !== undefined && messages.length > 0;
-  useEffect(() => {
-    if (hasRows) markLaunchAfterPaint('first-chat');
-  }, [hasRows]);
-  const seenCardsRef = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (messages === undefined) return;
-    const ids = waitingCards ? waitingCards.split(' ') : [];
-    const seen = seenCardsRef.current;
-    seenCardsRef.current = new Set([...(seen ?? []), ...ids]);
-    // The cards already waiting when the chat opened aren't new.
-    if (!seen) return;
-    const fresh = ids.filter((id) => !seen.has(id));
-    const id = fresh[fresh.length - 1];
-    const el = scrollRef.current;
-    if (!id || !el || atBottomRef.current) return;
-    const away = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (away > el.clientHeight * 1.5) return;
-    const frame = requestAnimationFrame(() => {
-      const row = messagesRef.current?.querySelector<HTMLElement>(
-        `[data-message-ids~="${CSS.escape(id)}"]`
-      );
-      row?.scrollIntoView({ block: 'end', behavior: scrollMotion() });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [waitingCards, messages]);
-
-  // Older lines load above as you near the top. The line that was first stays
-  // exactly where it was on screen: its offset in the content is taken before
-  // the load and the scroll moved by however far it was pushed down.
-  const anchorRef = useRef<{ firstId: string; el: HTMLElement; offset: number } | null>(null);
-  const loadEarlier = useCallback(() => {
-    const first = messagesRef.current?.querySelector<HTMLElement>('[data-message-ids]');
-    const firstId = messages?.[0]?.id;
-    if (!first || !firstId) return;
-    // Everything loaded is mounted by now, and so will what arrives be.
-    setMountFrom(null);
-    anchorRef.current = { firstId, el: first, offset: first.offsetTop };
-    // WebKit has no scroll anchoring; Chromium's would add its own correction
-    // to ours, so it's off until the page is in.
-    const el = scrollRef.current;
-    if (el) el.style.overflowAnchor = 'none';
-    if (!chatKey) return;
-    void loadOlderMessages(chatKey).then(() =>
-      // Nothing came (a failed read): stand down.
-      requestAnimationFrame(() => {
-        if (anchorRef.current?.firstId !== firstId) return;
-        anchorRef.current = null;
-        if (el) el.style.overflowAnchor = '';
-      })
-    );
-  }, [chatKey, messages]);
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    const el = scrollRef.current;
-    // Only once the older lines are in: a reply landing meanwhile isn't it.
-    if (!anchor || !el || messages?.[0]?.id === anchor.firstId) return;
-    anchorRef.current = null;
-    if (anchor.el.isConnected) el.scrollTop += anchor.el.offsetTop - anchor.offset;
-    el.style.overflowAnchor = '';
-  }, [messages]);
-
-  // Lines already loaded but not yet mounted come in above the same way,
-  // before anything is asked of the backend.
-  const revealRef = useRef<{ el: HTMLElement; offset: number } | null>(null);
-  const revealEarlier = useCallback(() => {
-    if (revealRef.current) return;
-    const first = messagesRef.current?.querySelector<HTMLElement>('[data-message-ids]');
-    const el = scrollRef.current;
-    if (!first || !el) return;
-    revealRef.current = { el: first, offset: first.offsetTop };
-    el.style.overflowAnchor = 'none';
-    setMountFrom(newestFrom(items, items.length - startIndex + MOUNT_PAGE));
-  }, [items, startIndex]);
-  useLayoutEffect(() => {
-    const anchor = revealRef.current;
-    const el = scrollRef.current;
-    if (!anchor || !el) return;
-    revealRef.current = null;
-    if (anchor.el.isConnected) el.scrollTop += anchor.el.offsetTop - anchor.offset;
-    el.style.overflowAnchor = '';
-  }, [startIndex]);
-
-  // Back at the newest line after reading far up: once the reader has stayed
-  // there a moment, the lines mounted on the way up are let go again, as a
-  // reopened chat would be. They are still loaded, and scrolling up mounts
-  // them again. A chat open all day, read back through once, held thousands
-  // of rows (130,000 elements at 5,000 lines) until it was closed. Let go a
-  // few rows at a time, oldest first: all at once was a two-second task
-  // (removing rows is what costs: about 0.4 ms each in Chrome).
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const mountedCount = items.length - startIndex;
-  const lettingGo = useRef(false);
-  useEffect(() => {
-    if (!atBottom) lettingGo.current = false;
-    if (!atBottom || mountedCount <= MOUNT_PAGE * 2) return;
-    const step = window.setTimeout(
-      () => {
-        if (!atBottomRef.current) return;
-        lettingGo.current = true;
-        const keep = Math.max(MOUNT_PAGE, mountedCount - LET_GO_STEP);
-        setMountFrom(newestFrom(itemsRef.current, keep));
-      },
-      lettingGo.current ? LET_GO_STEP_MS : LET_GO_AFTER_MS
-    );
-    return () => window.clearTimeout(step);
-  }, [atBottom, mountedCount]);
-
-  const onScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el || isGliding()) return;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD;
-    // Following, and the reader didn't move it up: the page moved under it
-    // (lines above drawn at their real height, a card's pictures loading).
-    // Stay with the newest line.
-    if (!bottom && atBottomRef.current && !readerLeft()) {
-      follow(false);
-      return;
-    }
-    atBottomRef.current = bottom;
-    setAtBottom(bottom);
-    if (el.scrollTop >= el.clientHeight * LOAD_AHEAD_SCREENS) return;
-    if (startIndex > 0) revealEarlier();
-    else if (hasOlder) loadEarlier();
-  }, [isGliding, readerLeft, follow, hasOlder, loadEarlier, startIndex, revealEarlier]);
-
-  // A search hit: bring its line to the middle and flash it. A line older
-  // than what's loaded loads back to it first (once); one that's gone just stops.
-  const jumpLoad = useRef<{ id: string; done: boolean } | null>(null);
-  useLayoutEffect(() => {
-    if (!jumpTo || !messages) return;
-    const target = messagesRef.current?.querySelector<HTMLElement>(
-      `[data-message-ids~="${CSS.escape(jumpTo)}"]`
-    );
-    if (!target) {
-      // Loaded, but above the lines mounted so far: mount from it.
-      const at = itemIndexOf(items, jumpTo);
-      if (at >= 0 && at < startIndex) {
-        setMountFrom(jumpTo);
-        return;
-      }
-      const load = jumpLoad.current;
-      if (load?.id !== jumpTo && hasOlder) {
-        const entry = { id: jumpTo, done: false };
-        jumpLoad.current = entry;
-        void loadOlderMessages(chatKey ?? agent.id, jumpTo).then(() => {
-          entry.done = true;
-        });
-      } else if (load?.id !== jumpTo || load.done) {
-        onJumped?.();
-      }
-      return;
-    }
-    // The scroll handler settles `atBottom`; until then, don't follow new lines.
-    atBottomRef.current = false;
-    // A tall row (a card) centred puts its answers below the fold: its bottom
-    // edge goes to the bottom of the view instead.
-    const view = scrollRef.current?.clientHeight ?? 0;
-    const tall = view > 0 && target.offsetHeight > view * 0.6;
-    target.scrollIntoView({ block: tall ? 'end' : 'center', behavior: scrollMotion() });
-    // Restart the flash if it's already running (the same hit, clicked twice).
-    target.removeAttribute('data-flash');
-    void target.offsetWidth;
-    target.setAttribute('data-flash', '');
-    const clear = (e: AnimationEvent) => {
-      if (e.animationName !== 'agents-motion-flash') return;
-      target.removeAttribute('data-flash');
-      target.removeEventListener('animationend', clear);
-    };
-    target.addEventListener('animationend', clear);
-    // Typing goes on in this conversation, not into whatever was clicked.
-    inputRef.current?.focus({ preventScroll: true });
-    onJumped?.();
-  }, [jumpTo, messages, hasOlder, agent.id, chatKey, onJumped, items, startIndex]);
-
-  // Continue (the bar, ⌘K, What's in flight): go to the card where it was
-  // posted, mounting or loading back to it first, and flash it.
-  const setupReveal = useTeamSetupReveal(agent.isMain);
-  const setupRevealed = useRef(0);
-  useLayoutEffect(() => {
-    const ask = setupReveal.ask;
-    if (!ask || setupRevealed.current === ask || !setupHere) return;
-    const row = messagesRef.current?.querySelector<HTMLElement>('[data-team-setup]');
-    if (!row) {
-      if (setupAt >= 0 && setupAt < startIndex) {
-        const id = items.slice(setupAt).map(itemMessageId).find(Boolean);
-        if (id) {
-          setMountFrom(id);
-          return;
-        }
-      }
-      if (setupAt < 0 && hasOlder && chatKey) {
-        void loadOlderMessages(chatKey);
-        return;
-      }
-      setupRevealed.current = ask;
-      setupReveal.done();
-      return;
-    }
-    setupRevealed.current = ask;
-    setupReveal.done();
-    atBottomRef.current = false;
-    row.scrollIntoView({ block: 'center', behavior: scrollMotion() });
-    row.removeAttribute('data-flash');
-    void row.offsetWidth;
-    row.setAttribute('data-flash', '');
-    const clear = (e: AnimationEvent) => {
-      if (e.animationName !== 'agents-motion-flash') return;
-      row.removeAttribute('data-flash');
-      row.removeEventListener('animationend', clear);
-    };
-    row.addEventListener('animationend', clear);
-  }, [setupReveal, setupHere, setupAt, startIndex, items, hasOlder, chatKey]);
-
-  const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: scrollMotion() });
-  };
+  const { messagesRef, onScroll, scrollToBottom } = useChatScroll({
+    agent,
+    chatKey,
+    messages,
+    items,
+    startIndex,
+    setMountFrom,
+    hasOlder,
+    scrollRef,
+    atBottomRef,
+    inputRef,
+    atBottom,
+    setAtBottom,
+    newestArrived,
+    jumpTo,
+    onJumped,
+    setupHere,
+    setupAt,
+  });
 
   const staged = attachments.items;
 
@@ -1570,7 +933,7 @@ export const AgentChat = memo(function AgentChat({
     }),
     // inputRef and messagesRef are stable refs.
 
-    [agent.name, compose]
+    [agent.name, compose, messagesRef]
   );
   const replySend = useStableEvent((text: string) => sendStarter(text));
   const replyStage = useStableEvent((text: string) => typeStarter(text));
@@ -1669,30 +1032,6 @@ export const AgentChat = memo(function AgentChat({
     [versionsByResult, sendChanges]
   );
 
-  // A narrow window's header (compact): the agent switcher's button is the
-  // quiet name row too — key, name, hint dot — never the description, and no
-  // conversation button beside it (spec-header-dropdown.md). The role is the
-  // name's tooltip.
-  const role = agent.role ? roleWithoutPath(agent.role) : '';
-  const compactDot = hintDot(agent);
-  const title = (
-    <>
-      <AgentKey
-        id={agent.id}
-        name={agent.name}
-        color={agent.color}
-        state={agentKeyState(agent)}
-        size="sm"
-      />
-      <h2 className="agent-chat__name" title={role || undefined}>
-        {agent.name}
-      </h2>
-      {compactDot && (
-        <span className="agent-chat__hint-dot" data-dot={compactDot} aria-hidden="true" />
-      )}
-    </>
-  );
-
   // The history, memoised: typing, or a status line changing, re-renders none
   // of it, and a growing reply re-renders only its own bubble.
   const rowsPaused = agent.status.state === 'idle';
@@ -1716,173 +1055,48 @@ export const AgentChat = memo(function AgentChat({
   const work = agent.status.work;
   const history = useMemo(
     () =>
-      items.slice(startIndex).map((item, at) => {
-        const index = startIndex + at;
-        if (item.type === 'day')
-          return <DayDivider key={`day-${item.ts}`} ts={item.ts} arrived={arrivedAt(index)} />;
-        const arrived = arrivedAt(index);
-        if (item.type === 'room') {
-          return (
-            <RoomFoldLine
-              key={item.messages[0].id}
-              roomId={item.roomId}
-              messages={item.messages}
-              arrived={arrived}
-              onOpenRoom={onOpenAgent}
-            />
-          );
-        }
-        if (item.type === 'peer-group') {
-          return (
-            <PeerGroup
-              key={item.messages[0].id}
-              peer={item.peer}
-              messages={item.messages}
-              onOpenPeer={onOpenAgent}
-              arrived={arrived}
-              reveal={Boolean(jumpTo && item.messages.some((p) => p.id === jumpTo))}
-              live={livePeerLines.has(item.messages[0].id)}
-              driving={item.messages[0].id === drivingId}
-            />
-          );
-        }
-        const m = item.message;
-        switch (m.kind) {
-          case 'user':
-            return (
-              <UserBubble
-                key={aliases.get(m.id) ?? m.id}
-                message={m}
-                agent={rowAgent}
-                arrived={arrived}
-                failed={failed.has(m.id)}
-                sending={sending.get(m.id)}
-                tidying={m.id === HELD_ID}
-                onRetry={retry}
-                queued={m.id === queuedId && !localIds.has(m.id) && m.id !== HELD_ID}
-                handed={m.id === queuedId && isHanded(m, turn)}
-                heard={isHeard(m, turn)}
-                onInterrupt={interruptNow}
-                driven={driven}
-                colorwayOf={colorwayOf}
-                onRemember={setRemembering}
-                goBack={localIds.has(m.id) ? undefined : goBack}
-                onGoBack={onGoBack}
-              />
-            );
-          case 'agent':
-            if (m.result) {
-              return (
-                <ResultCardView
-                  key={m.id}
-                  message={m}
-                  card={m.result}
-                  agent={rowAgent}
-                  newest={newestResult.has(m.id)}
-                  onAskForChanges={askForChanges}
-                  onPreview={projectsCtx?.openProject}
-                  arrived={arrived}
-                  work={m.work}
-                />
-              );
-            }
-            if (m.decide?.length) {
-              return (
-                <div key={m.id} className="agent-decide-message">
-                  {/* A copy with no words of its own: just the cards. */}
-                  {!wordsSayNothing(m.text) && (
-                    <AgentBubble
-                      message={m}
-                      arrived={arrived}
-                      agent={rowAgent}
-                      onRemember={setRemembering}
-                    />
-                  )}
-                  <DecideCards message={m} />
-                </div>
-              );
-            }
-            // An old blank or "[nothing new]" line: never an empty bubble.
-            if (isEmptyAgentLine(m)) return null;
-            return (
-              <AgentBubble
-                key={m.id}
-                message={m}
-                arrived={arrived}
-                agent={rowAgent}
-                onRemember={setRemembering}
-                scripted={chiefScripts && !m.work && (m.id === firstShownId || isGuideLine(m))}
-              />
-            );
-          case 'approval':
-            if (stacked?.some((c) => c.id === m.id)) {
-              return m.id === stacked[stacked.length - 1].id ? (
-                <WaitingLine key={m.id} cards={stacked} arrived={arrived} inPanel={needsInPanel} />
-              ) : null;
-            }
-            return (
-              <ApprovalCard
-                key={m.id}
-                message={m}
-                agentName={rowAgent.name}
-                // Only a card still waiting says it paused the turn.
-                paused={rowsPaused && m.approval?.status === 'pending'}
-                onAnswer={onAnswer}
-                arrived={arrived}
-                series={similar.get(m.id)}
-              />
-            );
-          case 'error':
-            return (
-              <ErrorLine
-                key={m.id}
-                message={m}
-                arrived={arrived}
-                agent={rowAgent}
-                engine={agent.engine}
-                onSignIn={onSignIn}
-                onInstall={onInstallEngine ?? onSetUpEngine}
-                onRetry={m.id === retryId ? retryLast : undefined}
-                onRetryAt={retryLater}
-                retryScheduled={Boolean(
-                  m.failure?.resetsAt && retryScheduledAt(checkIns, m.failure.resetsAt)
-                )}
-              />
-            );
-          case 'check_in':
-            return <CheckInLine key={m.id} message={m} arrived={arrived} />;
-          case 'from_agent':
-          case 'sent_to_agent':
-            // Only an import conversation's lines stand alone (`buildChatItems`).
-            return <ConnectorBubble key={m.id} message={m} arrived={arrived} />;
-          case 'note':
-            return (
-              <NoteLine
-                key={m.id}
-                message={m}
-                arrived={arrived}
-                agent={rowAgent}
-                onOpenPeer={m.peer && existing.has(m.peer.id) ? onOpenAgent : undefined}
-              />
-            );
-          case 'changes':
-            return (
-              <ChangeCard
-                key={m.id}
-                message={m}
-                arrived={arrived}
-                agent={m.id === liveCopyCard ? copyAgent : undefined}
-                live={m.id === liveCopyCard}
-                owner={rowAgent}
-                newestResult={newestResult.has(m.id)}
-                onAskForChanges={askForChanges}
-              />
-            );
-          case 'session':
-            return <SessionCard key={m.id} message={m} agent={rowAgent} arrived={arrived} />;
-          default:
-            return null;
-        }
+      chatRows({
+        items,
+        startIndex,
+        arrivedAt,
+        onOpenAgent,
+        jumpTo,
+        livePeerLines,
+        drivingId,
+        aliases,
+        rowAgent,
+        failed,
+        sending,
+        retry,
+        queuedId,
+        localIds,
+        turn,
+        interruptNow,
+        driven,
+        colorwayOf,
+        onRemember: setRemembering,
+        goBack,
+        onGoBack,
+        newestResult,
+        askForChanges,
+        onPreview: projectsCtx?.openProject,
+        chiefScripts,
+        firstShownId,
+        stacked,
+        needsInPanel,
+        rowsPaused,
+        onAnswer,
+        similar,
+        engine: agent.engine,
+        onSignIn,
+        onInstall: onInstallEngine ?? onSetUpEngine,
+        retryId,
+        retryLast,
+        retryLater,
+        checkIns,
+        existing,
+        liveCopyCard,
+        copyAgent,
       }),
     [
       items,
@@ -2008,78 +1222,28 @@ export const AgentChat = memo(function AgentChat({
                     {...dropHandlers}
                   >
                     <ChatAnnouncer chatId={agent.id} messages={messages} agentName={agent.name} />
-                    <header className="agent-chat__header" data-window-drag>
-                      {compact && (
-                        <CompactModeToggle
-                          mode="agents"
-                          onProjects={compact.onGoProjects}
-                          className="agent-chat__mode"
-                        />
-                      )}
-                      {compact ? (
-                        <LiveAgentSwitcher
-                          currentId={agent.id}
-                          title={title}
-                          label={`${agent.name}. Switch agent`}
-                          onOpenAgent={onOpenAgent}
-                          onGoHome={compact.onGoHome}
-                        />
-                      ) : (
-                        <div className="agent-chat__title">{quietTitle}</div>
-                      )}
-                      <div className="agent-chat__actions">
-                        {/* Compact: the title is the agent menu, so it sits with the actions. */}
-                        {/* Narrow: no conversation button; ⋯ → Conversations opens its list here. */}
-                        {compact && (
-                          <span className="agent-chat__conversations-anchor">
-                            {conversationSwitcher}
-                          </span>
-                        )}
-                        <ConversationPagePin agent={agent} conversation={viewing} />
-                        {/* Nothing to schedule or pick a model for until Claude Code is here. */}
-                        {engineReady && (
-                          <span className="agent-chat__anchors" aria-hidden="true">
-                            <AgentUsageRing
-                              agent={agent}
-                              open={usageOpen}
-                              onOpenChange={setUsageOpen}
-                            />
-                            <AgentSchedulePopover
-                              agent={agent}
-                              open={scheduleOpen}
-                              onOpenChange={openSchedule}
-                              startWhen={scheduleWhen}
-                              startEditing={scheduleRoutine}
-                            />
-                          </span>
-                        )}
-                        <AgentMenu
-                          agent={agent}
-                          engineReady={engineReady}
-                          onTasks={() => setTasksOpen(true)}
-                          onUsage={() => setUsageOpen(true)}
-                          onRoutines={() => setScheduleOpen(true)}
-                          onConversations={viewing ? () => setConversationsOpen(true) : undefined}
-                          onModel={() => actions.onEdit(agent)}
-                          onApps={openReach ? () => openReach(agent.id) : undefined}
-                          teamIndependence={teamIndependence}
-                          actions={actions}
-                          onPause={(a, paused) => void setAgentPaused(a.id, paused)}
-                          onFiles={() => setFilesOpen(true)}
-                        />
-                        <AgentFilesModal
-                          agent={agent}
-                          isOpen={filesOpen}
-                          onClose={() => setFilesOpen(false)}
-                        />
-                        <RememberModal
-                          key={remembering?.id ?? 'none'}
-                          agent={agent}
-                          message={remembering}
-                          onClose={() => setRemembering(null)}
-                        />
-                      </div>
-                    </header>
+
+                    <AgentChatHeader
+                      agent={agent}
+                      viewing={viewing}
+                      engineReady={engineReady}
+                      compact={compact}
+                      actions={actions}
+                      onOpenAgent={onOpenAgent}
+                      onAllTasks={() => setTasksOpen(true)}
+                      onRetry={failedTurn(agent) ? () => retryLast() : undefined}
+                      onReview={() =>
+                        scrollRef.current
+                          ?.querySelector('.agent-approval[data-status="pending"]')
+                          ?.scrollIntoView({ block: 'center', behavior: scrollMotion() })
+                      }
+                    />
+                    <RememberModal
+                      key={remembering?.id ?? 'none'}
+                      agent={agent}
+                      message={remembering}
+                      onClose={() => setRemembering(null)}
+                    />
 
                     {/* This conversation's living page, kept current by the agent. */}
                     <ConversationPage agent={agent} conversation={viewing} />
@@ -2122,53 +1286,19 @@ export const AgentChat = memo(function AgentChat({
                               </TextButton>
                             </div>
                           ) : items.length === 0 ? (
-                            <div className="agent-chat__empty">
-                              <AgentKey
-                                id={agent.id}
-                                name={agent.name}
-                                color={agent.color}
-                                size="lg"
-                              />
-                              <p className="agent-chat__empty-name">{agent.name}</p>
-                              {agent.isMain ? (
-                                <>
-                                  <p className="agent-chat__empty-role">
-                                    Tell me what you’re working on and I’ll put a team together. I
-                                    create agents, hand them the work, and bring you what comes
-                                    back.
-                                  </p>
-                                  {engineReady && chiefStarters}
-                                </>
-                              ) : (
-                                <>
-                                  {agent.role && (
-                                    <p className="agent-chat__empty-role">{agent.role}</p>
-                                  )}
-                                  <p className="agent-chat__empty-hint">
-                                    It remembers what you tell it. Anything risky comes to you
-                                    first, for you to Allow or Deny.
-                                  </p>
-                                  <TextButton tabIndex={0} onClick={() => actions.onEdit(agent)}>
-                                    View instructions
-                                  </TextButton>
-                                  {engineReady && templateStarters}
-                                  {engineReady && !template && (
-                                    <div className="agent-chat__starters">
-                                      {AGENT_STARTERS.map((text) => (
-                                        <Button
-                                          key={text}
-                                          tabIndex={0}
-                                          variant="secondary"
-                                          onClick={() => sendStarter(text)}
-                                        >
-                                          {text}
-                                        </Button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </>
-                              )}
-                            </div>
+                            <EmptyChat
+                              agent={agent}
+                              onEdit={() => actions.onEdit(agent)}
+                              starters={
+                                !engineReady ? null : agent.isMain ? (
+                                  chiefStarters
+                                ) : template ? (
+                                  templateStarters
+                                ) : (
+                                  <PlainStarters onSend={sendStarter} />
+                                )
+                              }
+                            />
                           ) : (
                             // What it said on the way, for the steps under the rows.
                             <TurnChatterContext.Provider value={chatterLines}>
@@ -2244,104 +1374,16 @@ export const AgentChat = memo(function AgentChat({
                         />
                       )}
 
-                      {/* This conversation's state, in one stack in a fixed order: you're
-              driving it, an import, what its engine can't do, a key in the
-              draft, dictation blocked. Two at most; the rest fold. A bar that
-              fails to draw leaves the composer and the history working. */}
-                      <AreaBoundary where="agent-bars" resetKey={agent.id}>
-                        <ConversationBars
-                          bars={[
-                            // The phone is driving a tab in this Mac's Chrome: said in every conversation.
-                            { id: 'phoneSignin', node: <PhoneSigninBar /> },
-                            {
-                              id: 'needsYou',
-                              // The panel beside the chat lists them: no bar as well.
-                              node: engineReady && !needsInPanel && (
-                                <NeedsYouBar agentId={agent.id} here={waitingHereCards.length} />
-                              ),
-                            },
-                            { id: 'import', node: agent.isMain && <ImportTalkBar /> },
-                            {
-                              // What the import left to do opens its checklist: those
-                              // logins are on the card, not in Needs you.
-                              id: 'setup',
-                              node: setupHere && !setupHere.complete && (
-                                <ConversationBar
-                                  state="waiting"
-                                  data-testid="team-setup-bar"
-                                  title={SETUP_BAR_TITLE}
-                                  detail={progressLine(setupHere)}
-                                  actions={
-                                    <Button
-                                      size="compact"
-                                      variant="secondary"
-                                      onClick={showTeamSetup}
-                                    >
-                                      Continue
-                                    </Button>
-                                  }
-                                />
-                              ),
-                            },
-                            {
-                              id: 'engine',
-                              node: engineReady && cantAsk && (
-                                <ConversationBar
-                                  data-testid="agent-cant-ask"
-                                  title={`${ENGINE_LABEL[agent.engine]} can’t stop to ask you here`}
-                                  detail={`Anything that needs your OK is refused instead. Updating ${ENGINE_LABEL[agent.engine]} fixes this.`}
-                                />
-                              ),
-                            },
-                            {
-                              id: 'secret',
-                              node: engineReady && (
-                                <LiveSecretHint agentId={agent.id} agentName={agent.name} />
-                              ),
-                            },
-                            {
-                              // Its open lines from the old task list, once (`old_todos`).
-                              id: 'oldTodos',
-                              node: engineReady && !busy && (
-                                <OldTodosCard key={agent.id} agentId={agent.id} />
-                              ),
-                            },
-                            {
-                              id: 'dictation',
-                              node: blocked && (
-                                <ConversationBar
-                                  role="alert"
-                                  state="waiting"
-                                  title={
-                                    dictation.preparing === null
-                                      ? blocked.message
-                                      : `${blocked.message} ${Math.round(dictation.preparing * 100)}%`
-                                  }
-                                  actions={
-                                    <>
-                                      <TextButton onClick={dictation.dismissBlocked}>
-                                        Dismiss
-                                      </TextButton>
-                                      {blocked.settings && (
-                                        <Button
-                                          size="compact"
-                                          variant="secondary"
-                                          onClick={() => {
-                                            const url = blocked.settings;
-                                            if (url) void openPrivacySettings(url);
-                                          }}
-                                        >
-                                          Open System Settings
-                                        </Button>
-                                      )}
-                                    </>
-                                  }
-                                />
-                              ),
-                            },
-                          ]}
-                        />
-                      </AreaBoundary>
+                      <AgentChatBars
+                        agent={agent}
+                        engineReady={engineReady}
+                        cantAsk={cantAsk}
+                        busy={busy}
+                        needsInPanel={needsInPanel}
+                        waitingHere={waitingHereCards.length}
+                        setup={setupHere}
+                        dictation={dictation}
+                      />
 
                       {engineReady ? (
                         <AgentComposer
@@ -2373,17 +1415,11 @@ export const AgentChat = memo(function AgentChat({
                           lastSent={lastSent}
                         />
                       ) : (
-                        <div className="agent-composer agent-composer--blocked" role="status">
-                          <InfoIcon size={14} className="agent-composer__blocked-icon" />
-                          <span className="agent-composer__blocked-text">
-                            {engineInstalled
-                              ? `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which is signed out on ${THIS_COMPUTER}.`
-                              : `${agent.name} runs on ${ENGINE_LABEL[agent.engine]}, which isn’t installed on ${THIS_COMPUTER} yet.`}
-                          </span>
-                          <Button tabIndex={0} variant="primary" onClick={onSetUpEngine}>
-                            {engineInstalled ? 'Sign in' : `Set up ${ENGINE_LABEL[agent.engine]}`}
-                          </Button>
-                        </div>
+                        <EngineMissing
+                          agent={agent}
+                          installed={engineInstalled}
+                          onSetUp={onSetUpEngine}
+                        />
                       )}
                     </div>
 
@@ -2400,25 +1436,7 @@ export const AgentChat = memo(function AgentChat({
                       </Button>
                     )}
 
-                    <GoBackPicker
-                      open={picking}
-                      messages={ownRecent}
-                      state={goBack}
-                      onPick={pickGoBack}
-                      onClose={() => setPicking(false)}
-                    />
-                    <GoBackConfirm
-                      ask={goBackAsk}
-                      agentName={agent.name}
-                      project={
-                        agent.project ? agent.project.split('/').filter(Boolean).pop() : null
-                      }
-                      page={livingPage?.title}
-                      code={rewindCode}
-                      busy={goingBack}
-                      onCancel={() => compose({ goBackAsk: null })}
-                      onConfirm={() => void confirmGoBack()}
-                    />
+                    {dialogs}
 
                     <div className="agent-chat__drop" aria-hidden={!dropping}>
                       <div className="agent-chat__drop-label">
@@ -2458,27 +1476,8 @@ export const AgentChat = memo(function AgentChat({
   );
 });
 
-/** A one-time check-in already waits for that reset: the retry is scheduled. */
-function retryScheduledAt(checkIns: Agent['checkIns'], at: number): boolean {
-  return (checkIns ?? []).some((c) => !c.repeat && !c.paused && Math.abs(c.nextAt - at) < 120_000);
-}
-
 /** The rows, with `extra` (if any) slotted in before row `at`. */
 function withIndicatorAt(at: number, rows: ReactNode[], extra: ReactNode): ReactNode[] {
   if (!extra) return rows;
   return [...rows.slice(0, at), extra, ...rows.slice(at)];
-}
-
-function guideItems(m: AgentMessage) {
-  return (m.blocks as { items?: Array<{ kind?: string; step?: string }> } | undefined)?.items;
-}
-
-/** The Chief's "what do you want me to do?" after "I'm starting fresh" (`agents::guide::fresh`). */
-function isFreshAsk(m: AgentMessage): boolean {
-  return !!guideItems(m)?.some((b) => b.kind === 'guide' && b.step === 'fresh');
-}
-
-/** One of the Chief's scripted first-run lines (`agents::guide`). */
-function isGuideLine(m: AgentMessage): boolean {
-  return !!guideItems(m)?.some((b) => b.kind === 'guide');
 }

@@ -59,7 +59,7 @@ export function ChiefStarters({
   );
 }
 /** Any other agent's first open: what to ask a new teammate. */
-export const AGENT_STARTERS = ['What’s on your plate?', 'Check in with me tomorrow at 9'];
+const AGENT_STARTERS = ['What’s on your plate?', 'Check in with me tomorrow at 9'];
 
 /**
  * A ready-made agent's first open: its own starters, and, for one that can't
@@ -105,5 +105,18 @@ export function TemplateStarters({
         ))}
       </div>
     </>
+  );
+}
+
+/** Two questions any new teammate can be asked. */
+export function PlainStarters({ onSend }: { onSend: (text: string) => void }) {
+  return (
+    <div className="agent-chat__starters">
+      {AGENT_STARTERS.map((text) => (
+        <Button key={text} tabIndex={0} variant="secondary" onClick={() => onSend(text)}>
+          {text}
+        </Button>
+      ))}
+    </div>
   );
 }
