@@ -60,7 +60,8 @@
     "check:a11y": "node scripts/harness-a11y.mjs",
     "check:patterns": "bash scripts/check-patterns.sh",
     "check:brand": "node scripts/check-brand.mjs",
-    "check:loc": "bash scripts/check-loc-limits.sh",
+    "check:loc": "bash scripts/check-loc-limits.sh && node scripts/check-file-sizes.mjs",
+    "check:loc:update": "node scripts/check-file-sizes.mjs --update",
     "check:ui-baseline": "bash scripts/check-ui-baseline.sh",
     "prepare": "husky"
   },
