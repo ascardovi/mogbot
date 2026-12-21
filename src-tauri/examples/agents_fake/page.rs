@@ -28,6 +28,7 @@ pub(super) async fn page_scenario(h: &H) -> Check {
         &fake(json!([
             {"tool": "page", "args": {
                 "title": "Job search",
+                "pin": true,
                 "blocks": [tracker("Applied"), {"id": "next", "kind": "checklist", "items": [{"text": "Send the portfolio", "done": false}]}],
                 "note": "Started tracking"}},
             {"tool": "schedule_check_in", "args": {"when": "every day at 9:00", "note": routine}},

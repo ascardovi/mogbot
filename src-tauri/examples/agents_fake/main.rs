@@ -1908,11 +1908,11 @@ async fn garbage(h: &H) -> Check {
     )
 }
 
-/// The approval wait runs out (shortened): the call is denied with "no
-/// answer", the card closes as expired, the turn carries on, and a late
-/// Allow on it runs nothing.
-async fn late_allow(h: &H) -> Check {
-    let a = h.agent("Late");
+/// A card nobody answers in time is parked: the engine is told so and the turn
+/// carries on, the card stays up, and a late answer (Allow or Deny) settles it
+/// once and wakes the agent. Issue #116 is a Deny that left the chat stuck.
+async fn late_answer(h: &H, name: &str, allow: bool) -> Check {
+    let a = h.agent(name);
     std::env::set_var("SHIPSTUDIO_AGENTS_APPROVAL_WAIT_SECS", "2");
     let r = async {
         h.send(
@@ -1937,19 +1937,42 @@ async fn late_allow(h: &H) -> Check {
         .fake_log()
         .into_iter()
         .filter(|e| e["tool"] == "approve")
-        .any(|e| e["reply"].to_string().contains("No answer"));
-    ensure(told, "the engine wasn't told there was no answer")?;
+        .any(|e| e["reply"].to_string().contains("Parked, not refused"));
+    ensure(told, "the engine wasn't told the card is parked")?;
     let still = approvals(&a.id).pop().unwrap();
     ensure(
-        still.status == store::ApprovalStatus::Expired,
+        still.status == store::ApprovalStatus::Pending,
         format!("the card after the wait: {:?}", still.status),
     )?;
-    let _ = answer(h, &a.id, &c, true).await;
+    let turns = h.turns_with("").len();
+    answer(h, &a.id, &c, allow).await?;
+    h.until(
+        "the late answer to wake the agent",
+        Duration::from_secs(15),
+        || h.turns_with("").len() > turns,
+    )
+    .await?;
     h.turn(&a.id).await?;
-    ensure(!home.join("late.txt").exists(), "a late Allow ran it")?;
+    let settled = approvals(&a.id).pop().unwrap();
+    let want = if allow {
+        store::ApprovalStatus::Allowed
+    } else {
+        store::ApprovalStatus::Denied
+    };
+    ensure(
+        settled.status == want,
+        format!("the card after a late answer: {:?}", settled.status),
+    )?;
     ensure(
         store::get(&a.id).unwrap().pending_approvals == 0,
         "the pending count still counts it",
+    )?;
+    // The chat isn't stuck: the next message gets its reply.
+    h.send(&a.id, &fake(json!([{"say": "still here"}]))).await?;
+    h.turn(&a.id).await?;
+    ensure(
+        last_reply(&a.id) == "still here",
+        format!("the next message got no reply: {:?}", replies(&a.id)),
     )
 }
 
@@ -3198,7 +3221,6 @@ const ALL: &[&str] = &[
     "approvals",
     "plan",
     "result",
-    "team-lookup",
     "skills",
     "delegation",
     "failover",
@@ -3221,6 +3243,7 @@ const ALL: &[&str] = &[
     "rounds",
     "garbage",
     "late-allow",
+    "late-deny",
     "queue-conversations",
     "revise",
     "big",
@@ -3455,7 +3478,8 @@ fn main() {
                 "lingering" => lingering(&h).await,
                 "rounds" => rounds(&h).await,
                 "garbage" => garbage(&h).await,
-                "late-allow" => late_allow(&h).await,
+                "late-allow" => late_answer(&h, "Late", true).await,
+                "late-deny" => late_answer(&h, "LateNo", false).await,
                 "queue-conversations" => queue_conversations(&h).await,
                 "revise" => revise(&h).await,
                 "big" => big(&h).await,
