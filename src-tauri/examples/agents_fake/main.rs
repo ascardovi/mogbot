@@ -1160,6 +1160,10 @@ async fn lost_transcript(h: &H) -> Check {
 /// did something and what is waiting.
 async fn brief(h: &H) -> Check {
     let chief = h.chief();
+    // Making the first Chief starts an install at Bold, where local work
+    // doesn't ask: this needs a card that waits.
+    agents::independence::set_level(agents::independence::Level::Judgement, 0)
+        .map_err(|e| e.to_string())?;
     let waiting = h.agent("Waiter");
     h.send(
         &waiting.id,
@@ -1283,7 +1287,13 @@ async fn crash_twice(h: &H) -> Check {
     std::env::set_var("FAKE_ENGINE_DEFAULT", json!([{"crash": true}]).to_string());
     let r = async {
         h.send(&a.id, &fake(json!([{"crash": true}]))).await?;
-        h.turn(&a.id).await
+        // Picked up three times, 15 s, 45 s and 90 s apart (`next_died_pickup`).
+        h.idle(
+            &[&a.id],
+            Duration::from_millis(600),
+            Duration::from_secs(240),
+        )
+        .await
     }
     .await;
     std::env::remove_var("FAKE_ENGINE_DEFAULT");
@@ -2924,7 +2934,6 @@ fn parity_agent(h: &H, name: &str, on: On) -> store::Agent {
 ///   engine that can't ask, the app says so rather than pretending;
 /// - a result card is kept;
 /// - the turn's tokens are counted (never a price it didn't report);
-/// - the usage tools answer;
 /// - two conversations each resume their own session.
 async fn parity(h: &H, on: On) -> Check {
     let name = match on {
@@ -3150,7 +3159,7 @@ async fn parity(h: &H, on: On) -> Check {
         bold.map_err(|e| step("bold", e))?;
     }
 
-    // 3. A result card, and the usage tools.
+    // 3. A result card (the usage tools are the Chief's alone now).
     std::fs::write(home.join("report.csv"), "a,b\n1,2\n").unwrap();
     h.send(
         &a.id,
@@ -3161,7 +3170,6 @@ async fn parity(h: &H, on: On) -> Check {
                 "items": [{"path": "report.csv", "label": "The CSV"}],
                 "checked": ["Opened it"],
                 "not_verified": ["Nothing else"]}},
-            {"tool": "usage_overview"},
             {"say": "Here it is."}
         ])),
     )
@@ -3170,16 +3178,6 @@ async fn parity(h: &H, on: On) -> Check {
     no_errors(&a.id).map_err(|e| step("result", e))?;
     let cards = log(&a.id).iter().filter(|m| m.result.is_some()).count();
     ensure(cards == 1, step("result", format!("{cards} result cards")))?;
-    let overview = h
-        .fake_log()
-        .into_iter()
-        .rev()
-        .find(|e| e["tool"] == "usage_overview")
-        .ok_or_else(|| step("usage tools", "usage_overview never called".into()))?;
-    ensure(
-        overview["reply"]["result"]["isError"] != true,
-        step("usage tools", format!("{}", overview["reply"])),
-    )?;
 
     // 4. Several conversations: each its own session, each resumed.
     let s1 = store::get(&a.id)
