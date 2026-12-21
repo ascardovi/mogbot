@@ -32,6 +32,7 @@ use store::{AgentMessage, MessageKind};
 use tauri::{AppHandle, Listener};
 
 mod first_run;
+mod marathon;
 mod page;
 mod real_chief;
 
@@ -3289,7 +3290,7 @@ const ALL: &[&str] = &[
 /// The fake on PATH as `claude` (and a `gh` that only prints), first.
 /// Not in the default run: real engines and real usage (`real-*`), or the
 /// network (`opencode-real`).
-const OPT_IN: &[&str] = &["opencode-real", "real-blocks", "real-chief"];
+const OPT_IN: &[&str] = &["opencode-real", "real-blocks", "real-chief", "marathon"];
 
 /// The engine a scenario runs its agents on.
 fn engine_of(scenario: &str) -> &'static str {
@@ -3395,7 +3396,11 @@ fn install_fake(home: &Path) {
 }
 
 fn main() {
-    let home = std::env::temp_dir().join(format!("agents-fake-{}", std::process::id()));
+    // `AGENTS_FAKE_HOME`: the same home again, as the app opening a second time.
+    let home = std::env::var_os("AGENTS_FAKE_HOME").map_or_else(
+        || std::env::temp_dir().join(format!("agents-fake-{}", std::process::id())),
+        PathBuf::from,
+    );
     std::fs::create_dir_all(&home).unwrap();
     let home = home.canonicalize().unwrap();
     let real_home = std::env::var_os("HOME").map(PathBuf::from);
@@ -3517,6 +3522,7 @@ fn main() {
                 "parity-codex-exec" => parity(&h, On::CodexExec).await,
                 "parity-opencode" => parity(&h, On::OpenCode).await,
                 "page" => page::page_scenario(&h).await,
+                "marathon" => marathon::marathon(&h).await,
                 "real-blocks" => real_blocks(&h).await,
                 "real-chief" => real_chief::real_chief(&h).await,
                 other => Err(format!("unknown scenario {other}")),

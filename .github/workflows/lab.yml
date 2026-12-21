@@ -3,7 +3,7 @@
 name: Lab
 on:
   push:
-    branches: ['lab/**']
+    branches: ['lab/**', '!lab/marathon**']
   workflow_dispatch:
 permissions:
   contents: read
