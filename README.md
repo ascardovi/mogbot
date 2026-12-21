@@ -179,7 +179,7 @@ chat, argv or logs. Text from outside (web pages, mail, other people's
 messages) can't raise what an agent may do: imports and "When…" checks run
 sealed, read-only calls. The phone pairs only to a computer that proves its
 pinned identity, and every pairing is confirmed on the desk. Details:
-[docs/agents.md](docs/agents.md#approvals), [docs/mobile.md](docs/mobile.md).
+[docs/agents.md](docs/agents/approvals.md), [docs/mobile.md](docs/mobile.md).
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Status

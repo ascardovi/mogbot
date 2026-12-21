@@ -14,7 +14,7 @@ the right token or component in under a minute. Canonical sources (always trust 
 - Primitives: [src/components/primitives/](../src/components/primitives/)
 - Primitive registry: [docs/design-system-registry.json](design-system-registry.json) and its
   generated [inventory](design-system.generated.md)
-- The rules and rationale: [CLAUDE.md → How to Do Things in Ship Studio](../CLAUDE.md#how-to-do-things-in-ship-studio)
+- The rules and rationale: [CLAUDE.md → How to Do Things in Ship Studio](claude/how-to.md)
   and [docs/CONTRIBUTING_PATTERNS.md](CONTRIBUTING_PATTERNS.md)
 
 ## One-minute discovery path
