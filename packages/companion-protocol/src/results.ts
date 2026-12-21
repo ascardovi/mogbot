@@ -115,7 +115,7 @@ export const FOLDED_REPLY = 'Here it is:';
 function words(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/[`*_#>~|\[\]()]/g, ' ')
+    .replace(/[`*_#>~|[\]()]/g, ' ')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 }

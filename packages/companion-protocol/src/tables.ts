@@ -14,7 +14,7 @@
 
 /** A figure, whole cell: sign, currency, digits with separators, a unit or percent. */
 const FIGURE =
-  /^[([]?\s*[-+−±~≈]?\s*[$€£¥₹]?\s*\d[\d,.  ' ]*(?:[%‰×x]|[kKmMbB]|bn|pp|pts?)?\s*[)\]]?$/;
+  /^[([]?\s*[-+−±~≈]?\s*[$€£¥₹]?\s*\d[\d,.\u00a0\u202f' ]*(?:[%‰×x]|[kKmMbB]|bn|pp|pts?)?\s*[)\]]?$/;
 /** Cells that say "nothing here": they don't make a column words. */
 const BLANK = /^(?:|[-–—]|n\/a|N\/A|–|…)$/;
 

@@ -61,7 +61,8 @@ before(async () => {
     const p = m.id && pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
-    m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+    if (m.error) p.reject(new Error(m.error.message));
+    else p.resolve(m.result);
   });
   for (const m of ['Page.enable', 'DOM.enable', 'Accessibility.enable', 'Runtime.enable'])
     await raw(m);

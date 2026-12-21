@@ -106,6 +106,10 @@ Notes:
   rather than raising the limit. Files already over 1,200 lines are recorded in
   `scripts/file-size-baseline.json` and may grow by 100 lines at most; after
   splitting one, run `pnpm check:loc:update` to record the smaller size.
+- `check:swallowed` counts errors dropped without a word (an empty `catch`,
+  `.ok();` in Rust). A file may only have fewer: handle it, log it, or say why
+  in a comment inside the empty `catch`.
+- `lint:other` lints the shared protocol, the services and the extension.
 - Frontend coverage thresholds are enforced in CI — add tests for non-trivial
   logic.
 
