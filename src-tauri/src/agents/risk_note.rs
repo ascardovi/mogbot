@@ -209,7 +209,7 @@ fn of_words(words: &[String]) -> Option<(u8, String)> {
         {
             (4, "Changes how this Mac runs.".into())
         }
-        "crontab" if !args.iter().any(|a| *a == "-l") => (4, "Changes how this Mac runs.".into()),
+        "crontab" if !args.contains(&"-l") => (4, "Changes how this Mac runs.".into()),
         "pmset"
             if args
                 .iter()

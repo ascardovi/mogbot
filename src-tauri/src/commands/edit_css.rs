@@ -799,10 +799,9 @@ fn is_simple_css_dimension(value: &str) -> bool {
 fn canonical_width_feature(group: &str) -> Option<String> {
     let (value, operator) = if let Some(value) = group.strip_prefix("max-width:") {
         (value, "<=")
-    } else if let Some(value) = group.strip_prefix("min-width:") {
-        (value, ">=")
     } else {
-        return None;
+        let value = group.strip_prefix("min-width:")?;
+        (value, ">=")
     };
 
     is_simple_css_dimension(value).then(|| format!("width{operator}{value}"))
@@ -993,7 +992,7 @@ fn sheet_matches_source_identity(rel: &str, identity: &CssSourceIdentity) -> boo
     path == identity.path
         && identity
             .style_index
-            .map_or(true, |expected| style_index == Some(expected))
+            .is_none_or(|expected| style_index == Some(expected))
 }
 
 fn is_generated_public_site(root: &Path, output_path: &str) -> bool {
@@ -1743,9 +1742,9 @@ fn locate_rule_with_root(
             let rule = &sheet.rules[index];
             if media_text_matches(&rule.media, &q.media_text)
                 && rule_matches_query(rule, q)
-                && q.context_path.as_deref().map_or(true, |path| {
-                    context_path_matches(&rule.context_path, Some(path))
-                })
+                && q.context_path
+                    .as_deref()
+                    .is_none_or(|path| context_path_matches(&rule.context_path, Some(path)))
             {
                 hits.push((sheet.rel.as_str(), sheet.content.as_str(), rule));
             }

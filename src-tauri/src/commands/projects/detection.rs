@@ -381,7 +381,7 @@ pub async fn detect_project_type_command(
 #[tauri::command]
 #[tracing::instrument]
 pub fn project_path_exists(path: String) -> Result<bool, CommandError> {
-    let resolved = validate_project_file_path(&path).map_err(CommandError::from)?;
+    let resolved = validate_project_file_path(&path)?;
     Ok(resolved.exists())
 }
 

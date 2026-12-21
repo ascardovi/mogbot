@@ -95,10 +95,9 @@ fn usable_url(raw: &str) -> Option<String> {
     let url = raw.trim().trim_end_matches('/');
     let (secure, rest) = if let Some(rest) = url.strip_prefix("wss://") {
         (true, rest)
-    } else if let Some(rest) = url.strip_prefix("ws://") {
-        (false, rest)
     } else {
-        return None;
+        let rest = url.strip_prefix("ws://")?;
+        (false, rest)
     };
     if rest.is_empty() || rest.contains(['/', '?', '#', '@']) || rest.contains(char::is_whitespace)
     {

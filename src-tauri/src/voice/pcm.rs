@@ -92,11 +92,15 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
                 let data = &bytes[body..end];
                 let samples: Vec<f32> = match (tag, bits) {
                     (1, 16) => data
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
                         .collect(),
                     (3, 32) => data
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                         .collect(),
                     _ => return Err(bad()),

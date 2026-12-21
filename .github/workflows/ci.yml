@@ -185,7 +185,7 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -A clippy::uninlined_format_args
+        run: node scripts/check-clippy.mjs
 
       - name: Run tests
         # --lib --bins --tests: the examples are Mac-only dev drivers (the Keychain, Unix sockets).

@@ -428,7 +428,7 @@ fn runs_at(root: &Path) -> Result<Vec<FidelityReportFile>, CommandError> {
     // reach `pass-10` eventually. Sorting that before `pass-2` would draw the
     // history backwards, which is worse than useless — it would say a fix made
     // things worse when the passes simply came in a different order.
-    runs.sort_by(|a, b| natural_key(&a.0).cmp(&natural_key(&b.0)));
+    runs.sort_by_key(|a| natural_key(&a.0));
     Ok(runs.into_iter().map(|(_, run)| run).collect())
 }
 

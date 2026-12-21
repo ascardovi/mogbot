@@ -309,13 +309,13 @@ pub async fn register_external_project(app: AppHandle) -> Result<Option<String>,
         let mut nested_projects: Vec<String> = Vec::new();
         if let Ok(entries) = std::fs::read_dir(&folder_path) {
             for entry in entries.flatten() {
-                if entry.file_type().map_or(false, |ft| ft.is_dir()) {
+                if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
                     let sub = entry.path();
                     // Skip hidden dirs
                     if entry
                         .file_name()
                         .to_str()
-                        .map_or(false, |n| n.starts_with('.'))
+                        .is_some_and(|n| n.starts_with('.'))
                     {
                         continue;
                     }

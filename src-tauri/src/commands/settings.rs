@@ -244,7 +244,7 @@ pub fn set_app_theme(app: AppHandle, theme: String) -> Result<(), CommandError> 
     apply_app_theme(&app, &theme);
     let mut state = read_app_state();
     state.app_theme = Some(theme);
-    write_app_state(&state).map_err(CommandError::from)?;
+    write_app_state(&state)?;
     Ok(())
 }
 
@@ -265,7 +265,7 @@ pub fn get_spotify_widget_enabled() -> Result<bool, CommandError> {
 pub fn set_spotify_widget_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.spotify_widget_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get whether dev servers stay alive when their project or Preview is in the
@@ -333,7 +333,7 @@ pub fn get_slack_cta_hidden() -> Result<bool, CommandError> {
 pub fn set_slack_cta_hidden(hidden: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.slack_cta_hidden = Some(hidden);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get whether the terminal uses WebGL (GPU-accelerated) rendering. Defaults to true.
@@ -350,7 +350,7 @@ pub fn get_terminal_gpu_enabled() -> Result<bool, CommandError> {
 pub fn set_terminal_gpu_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.terminal_gpu_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get whether workspace actions are consolidated into the window titlebar.
@@ -367,7 +367,7 @@ pub fn get_compact_workspace_toolbar_enabled() -> Result<bool, CommandError> {
 pub fn set_compact_workspace_toolbar_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.compact_workspace_toolbar_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// What "Pinned projects" is when the user never set it. The product's call:
@@ -391,7 +391,7 @@ pub fn get_pinned_projects_enabled() -> Result<bool, CommandError> {
 pub fn set_pinned_projects_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.pinned_projects_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get whether the selected element's DOM breadcrumb is shown in the preview.
@@ -420,7 +420,7 @@ pub fn get_team_sharing_enabled() -> Result<bool, CommandError> {
 pub fn set_team_sharing_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.team_sharing_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Whether commits Ship Studio makes carry the `Made-With` attribution trailer.
@@ -440,7 +440,7 @@ pub fn get_commit_attribution_enabled() -> Result<bool, CommandError> {
 pub fn set_commit_attribution_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.commit_attribution_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Persist whether the selected element's DOM breadcrumb is shown in the preview.
@@ -449,7 +449,7 @@ pub fn set_commit_attribution_enabled(enabled: bool) -> Result<(), CommandError>
 pub fn set_element_breadcrumb_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.element_breadcrumb_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get the project-thumbnail auto-capture consent.
@@ -470,7 +470,7 @@ pub fn get_thumbnails_enabled() -> Result<Option<bool>, CommandError> {
 pub fn set_thumbnails_enabled(enabled: bool) -> Result<(), CommandError> {
     let mut state = read_app_state();
     state.thumbnails_enabled = Some(enabled);
-    write_app_state(&state).map_err(CommandError::from)
+    write_app_state(&state)
 }
 
 /// Get the projects root directory (absolute path). Falls back to the default
@@ -577,7 +577,7 @@ pub fn set_projects_root(path: String) -> Result<(), CommandError> {
         state.projects_root = value;
     }
 
-    write_app_state(&state).map_err(CommandError::from)?;
+    write_app_state(&state)?;
     invalidate_projects_root_cache();
     Ok(())
 }

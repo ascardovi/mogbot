@@ -240,7 +240,7 @@ fn persist_receipt(
         return;
     };
 
-    let mut receipts = read_receipts(path, now.clone());
+    let mut receipts = read_receipts(path, now);
     receipts.push(receipt);
     prune_receipts(&mut receipts, now);
     write_receipts(path, &receipts);
@@ -257,7 +257,7 @@ fn persist_panic_receipt(
     let Ok(_guard) = RECEIPT_LEDGER_LOCK.try_lock() else {
         return;
     };
-    let mut receipts = read_receipts(path, now.clone());
+    let mut receipts = read_receipts(path, now);
     receipts.push(receipt);
     prune_receipts(&mut receipts, now);
     write_receipts(path, &receipts);
@@ -363,7 +363,7 @@ fn safe_receipt_summary(message: &str) -> String {
             continue;
         }
 
-        if let Some(separator) = word.find(|character| character == '=' || character == ':') {
+        if let Some(separator) = word.find(['=', ':']) {
             if is_sensitive_receipt_label(&word[..separator]) {
                 let value = word[separator + 1..]
                     .trim_matches(|character| character == '"' || character == '\'');

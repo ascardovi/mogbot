@@ -415,7 +415,7 @@ async fn pair(c: Arc<Companion>, req: Request<Incoming>, peer: &Peer) -> Respons
     // Code guesses back off per source. A relay channel is a new source each
     // time a phone reconnects, so relayed guesses share one key: otherwise a
     // fresh channel reset the backoff (CTO review 2026-11-14).
-    let guess_source = pair_source(&peer);
+    let guess_source = pair_source(peer);
     let rx = match c.pairing.claim(
         &request.code,
         device.clone(),

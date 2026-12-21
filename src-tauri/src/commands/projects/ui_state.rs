@@ -367,7 +367,7 @@ fn write_project_account_id(
 
     // classify_fs_error routing: TCC/access-denied/read-only failures
     // classify Expected instead of paging telemetry (issue #625).
-    super::metadata::save_project_metadata(&project, &metadata)
+    super::metadata::save_project_metadata(project, &metadata)
 }
 
 /// The Workspace (Account) a project effectively belongs to, given the set of

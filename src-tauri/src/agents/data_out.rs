@@ -520,23 +520,10 @@ fn get_with_query_on_the_line(args: &[&str]) -> bool {
                         get = true;
                         false
                     }
-                    'X' => {
-                        if !value.is_some_and(reads) {
-                            return false;
-                        }
-                        true
-                    }
-                    'd' => {
-                        if !inline(value, false) {
-                            return false;
-                        }
-                        true
-                    }
+                    'X' => value.is_some_and(reads),
+                    'd' => inline(value, false),
                     c if GET_VALUED.iter().any(|(_, short)| *short == Some(c)) => {
-                        if !plain_value(Some(c), value) {
-                            return false;
-                        }
-                        true
+                        plain_value(Some(c), value)
                     }
                     c if GET_PLAIN_SHORT.contains(c) => false,
                     _ => return false,

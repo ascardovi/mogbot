@@ -1976,7 +1976,7 @@ pub(crate) async fn start_agent_with(
     // opening the project created one first.
     let session_id = uuid::Uuid::new_v4().to_string();
     let payload = json!({ "projectPath": project, "prompt": prompt, "sessionId": session_id });
-    app.emit_to(&window_for(project), "remote-start-agent", payload)
+    app.emit_to(window_for(project), "remote-start-agent", payload)
         .map_err(|e| format!("Couldn't reach the app window: {e}"))?;
 
     let deadline = tokio::time::Instant::now() + START_AGENT_TIMEOUT;
@@ -2041,7 +2041,7 @@ async fn close_agent(app: &tauri::AppHandle, project: &str, args: &Value) -> Val
         ));
     }
     let payload = json!({ "projectPath": project, "sessionId": tab.session_id });
-    if let Err(e) = app.emit_to(&window_for(project), "remote-close-agent", payload) {
+    if let Err(e) = app.emit_to(window_for(project), "remote-close-agent", payload) {
         return error(format!("Couldn't reach the app window: {e}"));
     }
     let deadline = tokio::time::Instant::now() + CLOSE_AGENT_TIMEOUT;
@@ -2100,7 +2100,7 @@ async fn ensure_preview(app: &tauri::AppHandle, project: &str) -> Result<(), Str
         return Ok(());
     }
     app.emit_to(
-        &window_for(project),
+        window_for(project),
         "remote-show-project",
         json!({ "projectPath": project }),
     )
@@ -2671,7 +2671,7 @@ async fn create_project(app: &tauri::AppHandle, args: &Value) -> Value {
             tracing::warn!("[Remote] npm install failed in a new project: {}", e);
         }
         let _ = app_bg.emit_to(
-            &window_for(&project_bg),
+            window_for(&project_bg),
             "remote-show-project",
             json!({ "projectPath": project_bg }),
         );

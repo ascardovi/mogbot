@@ -109,6 +109,8 @@ Notes:
 - `check:swallowed` counts errors dropped without a word (an empty `catch`,
   `.ok();` in Rust). A file may only have fewer: handle it, log it, or say why
   in a comment inside the empty `catch`.
+- `scripts/check-clippy.mjs` runs clippy and fails on one more of any warning
+  than `scripts/clippy-baseline.json` records.
 - `lint:other` lints the shared protocol, the services and the extension.
 - Frontend coverage thresholds are enforced in CI — add tests for non-trivial
   logic.

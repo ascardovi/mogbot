@@ -99,7 +99,7 @@ pub fn vocabulary(
     projects: impl IntoIterator<Item = String>,
 ) -> Vec<String> {
     let spoken = projects.into_iter().map(|name| {
-        name.split(|c| c == '-' || c == '_' || c == '.')
+        name.split(['-', '_', '.'])
             .filter(|w| !w.is_empty())
             .collect::<Vec<_>>()
             .join(" ")

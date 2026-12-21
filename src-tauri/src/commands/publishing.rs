@@ -221,7 +221,7 @@ pub async fn publish_branch(
     project_path: String,
     commit_message: Option<String>,
 ) -> Result<PublishResult, CommandError> {
-    let validated_path = validate_project_path(&project_path).map_err(CommandError::from)?;
+    let validated_path = validate_project_path(&project_path)?;
 
     // Get current branch name
     let branch_output = crate::utils::git_command_in(&validated_path)?
@@ -263,8 +263,7 @@ pub async fn publish_branch(
     // discarded `git add -A`'s result entirely, so a staging failure surfaced
     // later as an inexplicable "Uncommitted changes" on switch (issue #273);
     // the helper also handles sparse-checkout (#275) and empty commits (#274).
-    crate::commands::git::git_stage_and_commit_authored(&validated_path, &message, content.agent)
-        .map_err(CommandError::from)?;
+    crate::commands::git::git_stage_and_commit_authored(&validated_path, &message, content.agent)?;
 
     // Push to origin
     let push_output =

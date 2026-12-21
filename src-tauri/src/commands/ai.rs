@@ -521,7 +521,7 @@ async fn run_agent_headless(
         // head-only cap kept the banner and cut the one useful line
         // (issues #578/#665).
         let detail = crate::external_command::truncate_output_head_tail(&full_detail);
-        if let Some(err) = classify_agent_cli_failure(&agent.display_name, &full_detail) {
+        if let Some(err) = classify_agent_cli_failure(agent.display_name, &full_detail) {
             warn!(
                 "{} CLI failed with an expected condition: {}",
                 agent.display_name, detail

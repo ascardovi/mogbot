@@ -198,7 +198,7 @@ pub async fn submit_github_issue(
 fn gh_command_for_project(project_path: Option<&str>) -> Result<Command, CommandError> {
     match project_path {
         Some(path) => {
-            let validated = validate_project_path(path).map_err(CommandError::from)?;
+            let validated = validate_project_path(path)?;
             Ok(get_gh_command_for_project(&validated))
         }
         None => Ok(get_gh_command()),

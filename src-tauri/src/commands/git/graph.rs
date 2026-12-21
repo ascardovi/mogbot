@@ -254,7 +254,7 @@ fn build_branch_graph(
     let total_branches = raw.len();
 
     let names: HashSet<String> = raw.iter().map(|b| b.name.clone()).collect();
-    let metadata = load_project_metadata(&validated_path);
+    let metadata = load_project_metadata(validated_path);
     let lineage = metadata.branch_lineage.unwrap_or_default();
     // Configured default base wins; otherwise fall back to main/master.
     let default_branch = metadata
@@ -329,7 +329,7 @@ fn build_branch_graph(
         let (ahead, behind) = match &base {
             Some(base_name) => {
                 let base_ref = base_git_ref(&local_names, base_name);
-                get_ahead_behind(&validated_path, &b.git_ref(), &base_ref)
+                get_ahead_behind(validated_path, &b.git_ref(), &base_ref)
             }
             None => (0, 0),
         };

@@ -71,7 +71,7 @@ pub async fn list_branches(project_path: String) -> Result<Vec<BranchInfo>, Comm
     // Fetched remote data is available on the next list_branches call.
     let should_fetch = LAST_FETCH.lock().map_or(true, |map| {
         map.get(&project_path)
-            .map_or(true, |t| t.elapsed() > FETCH_THROTTLE)
+            .is_none_or(|t| t.elapsed() > FETCH_THROTTLE)
     });
     if should_fetch {
         // Mark as fetched immediately to prevent duplicate spawns

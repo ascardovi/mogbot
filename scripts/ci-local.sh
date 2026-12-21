@@ -61,7 +61,7 @@ mobile() {
 
 rust() {
   step 'cargo fmt --check' cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-  step 'clippy' cargo clippy --manifest-path src-tauri/Cargo.toml -- -A clippy::uninlined_format_args
+  step 'clippy (no new warnings)' node scripts/check-clippy.mjs
 }
 
 a11y() {

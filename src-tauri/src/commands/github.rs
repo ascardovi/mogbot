@@ -174,7 +174,7 @@ fn gh_command_and_account(project_path: Option<&str>) -> Result<(Command, String
             // Validate the caller-supplied path (rejects traversal / out-of-sandbox
             // paths, allows registered external projects) before we read its
             // workspace config — parity with the other project-scoped commands.
-            let path = validate_project_path(p).map_err(CommandError::from)?;
+            let path = validate_project_path(p)?;
             let account_id = crate::commands::projects::project_account_id_sync(&path);
             Ok((get_gh_command_for_project(&path), account_id))
         }
@@ -573,8 +573,7 @@ async fn push_to_existing_origin(
 #[tauri::command]
 #[tracing::instrument(skip(options), fields(project = %options.project_path, repo = %options.repo_name))]
 pub async fn push_to_github(options: PushToGitHubOptions) -> Result<String, CommandError> {
-    let validated_path =
-        validate_project_path(&options.project_path).map_err(CommandError::from)?;
+    let validated_path = validate_project_path(&options.project_path)?;
     let repo_name = &options.repo_name;
     let visibility = if options.is_private {
         "--private"

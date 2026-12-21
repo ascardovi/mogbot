@@ -213,7 +213,7 @@ fn swap_mb() -> Option<(u64, u64)> {
             0,
         )
     };
-    (rc == 0).then(|| (usage.xsu_used >> 20, usage.xsu_total >> 20))
+    (rc == 0).then_some((usage.xsu_used >> 20, usage.xsu_total >> 20))
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -1851,10 +1851,10 @@ fn scan_inner(src: &str, run_start: usize) -> Option<(String, usize, usize)> {
             return None; // unterminated
         }
         match bytes[j] {
-            b'{' => match string_expr_end(src, j) {
-                Some(end) => j = end, // a string-literal expression like {" "} — static
-                None => return None,  // a real (dynamic) expression
-            },
+            b'{' => {
+                let end = string_expr_end(src, j)?;
+                j = end
+            }
             b'<' => {
                 let t = tag_at(src, j)?; // unparseable `<` → bail (treat as non-text)
                 if t.closing {
@@ -3513,7 +3513,7 @@ fn locate_instance_at(
         .find(|s| {
             s.line == line
                 && s.value == class_name
-                && column.map_or(true, |expected| s.column == expected)
+                && column.is_none_or(|expected| s.column == expected)
         })
         .ok_or_else(|| CommandError::Validation {
             field: "element".into(),

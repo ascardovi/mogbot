@@ -135,14 +135,12 @@ impl Gate {
                 .filter(|(_, e)| !e.authenticated && !e.leaving)
                 .map(|(id, _)| *id)
                 .min();
-            match oldest {
-                Some(id) => {
-                    if let Some(e) = g.open.get_mut(&id) {
-                        e.leaving = true;
-                        let _ = e.evict.send(true);
-                    }
+            {
+                let id = oldest?;
+                if let Some(e) = g.open.get_mut(&id) {
+                    e.leaving = true;
+                    let _ = e.evict.send(true);
                 }
-                None => return None,
             }
         }
         let id = g.next;

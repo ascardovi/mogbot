@@ -453,8 +453,8 @@ fn selector_list_split_safe(source: &str, rule: &RuleSpan) -> bool {
     true
 }
 
-fn exact_member<'a>(
-    source: &'a str,
+fn exact_member(
+    source: &str,
     rule: &RuleSpan,
     identity: &CssRuleSourceIdentity,
 ) -> Result<SelectorPart, CommandError> {
@@ -1291,8 +1291,8 @@ fn body_ends_at_declaration_boundary(body: &str) -> bool {
     }
 }
 
-fn consolidation_parts<'a>(
-    source: &'a str,
+fn consolidation_parts(
+    source: &str,
     first: &RuleSpan,
     second: &RuleSpan,
 ) -> Option<(String, String)> {
