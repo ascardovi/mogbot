@@ -465,6 +465,9 @@ fn short_cluster_sends(a: &str) -> bool {
 /// didn't know took a value had its value read as `-G` (`--stderr -G -d x`,
 /// `-DG -d x`: curl POSTs), and `--next` / `-:` start a second request the
 /// `-G` no longer covers (security review, 18 Dec 2026).
+// Each `return false` leaves the function: the command is not a plain read.
+// Clippy's fix turns them into the arm's own value and lets it through.
+#[allow(clippy::needless_bool)]
 fn get_with_query_on_the_line(args: &[&str]) -> bool {
     let reads = |m: &str| matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD");
     // On the line, and not a file: `@f`, or `name@f` for `--data-urlencode`.
@@ -520,10 +523,23 @@ fn get_with_query_on_the_line(args: &[&str]) -> bool {
                         get = true;
                         false
                     }
-                    'X' => value.is_some_and(reads),
-                    'd' => inline(value, false),
+                    'X' => {
+                        if !value.is_some_and(reads) {
+                            return false;
+                        }
+                        true
+                    }
+                    'd' => {
+                        if !inline(value, false) {
+                            return false;
+                        }
+                        true
+                    }
                     c if GET_VALUED.iter().any(|(_, short)| *short == Some(c)) => {
-                        plain_value(Some(c), value)
+                        if !plain_value(Some(c), value) {
+                            return false;
+                        }
+                        true
                     }
                     c if GET_PLAIN_SHORT.contains(c) => false,
                     _ => return false,
