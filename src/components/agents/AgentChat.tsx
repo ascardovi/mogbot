@@ -46,16 +46,10 @@ import { AgentComposer, LiveSecretHint } from './AgentComposer';
 import { NeedsYouBar, WaitingLine, useOpenNeedsYou } from './NeedsYouQueue';
 import { AgentKey } from './AgentKey';
 import { GO_BACK_MENU, type AgentActions } from './AgentActions';
-import { AgentLine, ConversationBar, ConversationBars } from './AgentCard';
+import { ConversationBar, ConversationBars } from './AgentCard';
 import { PhoneSigninBar } from './PhoneSigninBar';
-import {
-  needsLine,
-  templateOf,
-  type RoleTemplate,
-  type TemplateStarter,
-} from '../../lib/agentTemplates';
-import { CHIEF_CHIPS, ideaRepeats, type ChiefIdea } from '../../lib/chiefIdeas';
-import { KeepAwakeLink } from './AgentsStayOn';
+import { templateOf } from '../../lib/agentTemplates';
+import { type ChiefIdea } from '../../lib/chiefIdeas';
 import { AgentSchedulePopover } from './AgentSchedulePopover';
 import { AgentUsageRing } from './AgentUsageRing';
 import { AgentFilesModal } from './AgentFilesModal';
@@ -73,7 +67,6 @@ import {
 } from '../../lib/dictation';
 import { listProjects } from '../../lib/project';
 import {
-  toOutgoing,
   useComposerAttachments,
   useFileDrop,
   type DraftAttachment,
@@ -153,7 +146,10 @@ import { AgentGalleryProvider } from './AgentGallery';
 import { SessionCard } from './AgentSession';
 import { RoomFoldLine, RoomWorkingPlace } from './AgentRoomParts';
 import { takeHandedRevision } from '../../lib/agentRooms';
-import { newPending, useConversationState, type Pending } from './useConversationState';
+import { useConversationState } from './useConversationState';
+import { useSendMessage } from './useSendMessage';
+import { useStableEvent } from '../../hooks/useStableEvent';
+import { AGENT_STARTERS, ChiefStarters, TemplateStarters } from './AgentChatStarters';
 import {
   agentColorway,
   answerApproval,
@@ -161,7 +157,6 @@ import {
   createCheckIn,
   drivingBriefId,
   newestPeerGroups,
-  interruptAgent,
   isQueued,
   isHanded,
   isHeard,
@@ -176,12 +171,10 @@ import {
   isImportInterviewActivity,
   plainActivity,
   approvalSeries,
-  withQuotes,
   newestResults,
   resultVersions,
   type ResultCard,
   foldResultReplies,
-  sendAgentMessage,
   stopAgent,
   type Agent,
   type AgentTurn,
@@ -198,7 +191,6 @@ import {
   failedTurn,
   hintDot,
   needsYou,
-  ROUTINES_NEED_THE_COMPUTER,
   setAgentPaused,
 } from '../../lib/agents';
 import { chatBody, itemIndexOf, itemMessageId, mountStart, newestFrom } from '../../lib/chatMount';
@@ -215,10 +207,8 @@ import {
   chatUnreadable,
   loadMessages,
   loadOlderMessages,
-  markSent,
   refreshAgents,
   rewindConversation,
-  upsertMessage,
   useAgentsList,
   useAgentsSelector,
   useLiveAgent,
@@ -257,101 +247,6 @@ import { AreaBoundary } from '../primitives/AreaBoundary';
 import { scrollMotion } from '../../lib/motion';
 import { markLaunchAfterPaint } from '../../lib/launchMarks';
 import { THIS_COMPUTER } from '../../lib/computer';
-
-/**
- * The Chief's first open: three workflows that run without the user
- * (overnight fixes, a team with a standup, briefs that start projects;
- * `lib/chiefIdeas.ts`), and "More ideas…" for the rest. Each types a whole
- * brief into the composer for the user to finish; nothing is sent until they
- * press Send. What one needs (GitHub, a folder) the Chief sets up first.
- * Importing is asked once, by the card above (`ImportChoiceCard`).
- */
-function ChiefStarters({
-  onIdea,
-  onMore,
-  picked,
-}: {
-  onIdea: (idea: ChiefIdea) => void;
-  onMore?: () => void;
-  /** The idea last typed in: one that sets up a routine says where routines run. */
-  picked?: ChiefIdea | null;
-}) {
-  return (
-    <div className="agent-chat__starters">
-      {CHIEF_CHIPS.map((idea) => (
-        <Button
-          key={idea.id}
-          tabIndex={0}
-          variant="secondary"
-          data-idea={idea.id}
-          onClick={() => onIdea(idea)}
-        >
-          {idea.label}
-        </Button>
-      ))}
-      {onMore && (
-        <Button tabIndex={0} variant="ghost" data-idea="more" onClick={onMore}>
-          More ideas…
-        </Button>
-      )}
-      {picked && ideaRepeats(picked) && (
-        <p className="agent-chat__starters-note">
-          {ROUTINES_NEED_THE_COMPUTER}
-          <KeepAwakeLink />
-        </p>
-      )}
-    </div>
-  );
-}
-/** Any other agent's first open: what to ask a new teammate. */
-const AGENT_STARTERS = ['What’s on your plate?', 'Check in with me tomorrow at 9'];
-
-/**
- * A ready-made agent's first open: its own starters, and, for one that can't
- * work alone, the one line saying what it needs with the way to connect it.
- */
-function TemplateStarters({
-  template,
-  engine,
-  onStarter,
-  onOpenApps,
-}: {
-  template: RoleTemplate;
-  engine: Agent['engine'];
-  onStarter: (starter: TemplateStarter) => void;
-  onOpenApps?: () => void;
-}) {
-  const needs = needsLine(template, engine);
-  return (
-    <>
-      {needs && (
-        <AgentLine className="agent-chat__needs">
-          {needs}
-          {engine === 'claude' && onOpenApps && (
-            <>
-              {' '}
-              <TextButton tabIndex={0} onClick={onOpenApps}>
-                Connect an app…
-              </TextButton>
-            </>
-          )}
-        </AgentLine>
-      )}
-      <div className="agent-chat__starters agent-chat__starters--centred">
-        {template.starters.map((starter) => (
-          <Button
-            key={starter.label}
-            tabIndex={0}
-            variant="secondary"
-            onClick={() => onStarter(starter)}
-          >
-            {starter.label}
-          </Button>
-        ))}
-      </div>
-    </>
-  );
-}
 
 /** Within this many px of the bottom counts as "at the bottom". */
 /** The row of a message sent while dictation still tidies it (useDictation `holdOnSend`). */
@@ -392,23 +287,11 @@ const LET_GO_AFTER_MS = 2000;
 const LET_GO_STEP = 30;
 const LET_GO_STEP_MS = 40;
 
-/**
- * A function whose identity never changes but always runs the latest render's
- * version, so the memoised rows below can take it without re-rendering.
- */
 /** The message ids a chat item stands for (a divider, none). */
 function chatItemIds(item: ChatItem): string[] {
   if (item.type === 'message') return [item.message.id];
   if (item.type === 'day') return [];
   return item.messages.map((m) => m.id);
-}
-
-function useStableEvent<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-  const ref = useRef(fn);
-  useLayoutEffect(() => {
-    ref.current = fn;
-  });
-  return useCallback((...args: A) => ref.current(...args), []);
 }
 
 interface AgentChatProps extends AgentActions {
@@ -555,18 +438,9 @@ export const AgentChat = memo(function AgentChat({
   const setDraft = useCallback((text: string) => setComposerDraft(agent.id, text), [agent.id]);
   // On its way, quoted, answered, revised or edited: each conversation's own.
   // "Ask for changes" in a room opens this chat with the request staged.
-  const {
-    sent,
-    pending,
-    setPending,
-    quotes,
-    replying,
-    revising,
-    editing,
-    goBackAsk,
-    compose,
-    composeHere,
-  } = useConversationState(viewing, () => takeHandedRevision(agent.id));
+  const conversationState = useConversationState(viewing, () => takeHandedRevision(agent.id));
+  const { sent, pending, quotes, replying, revising, editing, goBackAsk, compose } =
+    conversationState;
   // ↑ in an empty composer: the last thing you said here, back in the field
   // to change and send again (it goes as a new message; the old one stays).
   const lastSent = useStableEvent((): string | null => {
@@ -1634,104 +1508,21 @@ export const AgentChat = memo(function AgentChat({
 
   const staged = attachments.items;
 
-  const interrupt = async (messageId: string, clicked = false) => {
-    try {
-      const accepted = await interruptAgent(agent.id, messageId);
-      if (clicked) {
-        showToast(
-          accepted
-            ? 'Stopping to read this now'
-            : 'Nothing to stop. It may already be reading this.',
-          'info'
-        );
-      }
-    } catch (error) {
-      showToast(formatCommandError(asCommandError(error)), 'error');
-    }
-  };
-
-  /** `now`: interrupt the turn in progress once it has the message (⌘↵). */
-  const deliver = async (entry: Pending, now = false) => {
-    try {
-      const ids = entry.mentions.map((m) => m.id);
-      const message = await sendAgentMessage(
-        agent.id,
-        entry.text,
-        entry.resend,
-        ids,
-        entry.revises?.id,
-        entry.conversation ?? viewing,
-        undefined,
-        entry.replyTo?.id
-      );
-      setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, id: message.id } : p)));
-      upsertMessage(message);
-      if (now) await interrupt(message.id);
-    } catch (error) {
-      setPending((list) => list.map((p) => (p.key === entry.key ? { ...p, failed: true } : p)));
-      showToast(formatCommandError(asCommandError(error)), 'error');
-    }
-  };
-
-  // Words alone appear at once and retry in place. Files have to be copied
-  // into the agent's home first, so that send shows them as they were staged,
-  // marked "Sending…", and a failure puts everything back in the composer.
-  const sendWithFiles = async (
-    typed: string,
-    quoted: string[],
-    files: typeof staged,
-    now: boolean
-  ) => {
-    atBottomRef.current = true;
-    const text = withQuotes(quoted, typed);
-    const asked = revising;
-    const replied = replying;
-    const putBack = composeHere();
-    const entry = newPending(text, mentionsIn(typed), {
-      conversation: viewing,
-      files,
-      ...(asked ? { revises: asked } : {}),
-      ...(replied ? { replyTo: replied } : {}),
-    });
-    setPending((list) => [...list, entry]);
-    try {
-      const outgoing = await toOutgoing(files);
-      const ids = entry.mentions.map((m) => m.id);
-      const message = await sendAgentMessage(
-        agent.id,
-        text,
-        outgoing,
-        ids,
-        asked?.id,
-        viewing,
-        undefined,
-        replied?.id
-      );
-      setPending((list) =>
-        list.map((p) => (p.key === entry.key ? { ...p, id: message.id, files: undefined } : p))
-      );
-      upsertMessage(message);
-      if (now) await interrupt(message.id);
-    } catch (error) {
-      setPending((list) => list.filter((p) => p.key !== entry.key));
-      setDraft(typed);
-      putBack({ quotes: quoted, revising: asked, replying: replied });
-      attachments.setItems(files);
-      showToast(formatCommandError(asCommandError(error)), 'error');
-    }
-  };
-
-  /** Words alone (or a retry's files, already here): on screen at once, and in the row. */
-  const sendText = (text: string, now = false, extra: Partial<Pending> = {}) => {
-    atBottomRef.current = true;
-    const entry = newPending(text, extra.mentions ?? mentionsIn(text), {
-      conversation: viewing,
-      ...extra,
-    });
-    setPending((list) => [...list, entry]);
-    markSent(agent.id, text);
-    void deliver(entry, now);
-  };
+  const { sendText, send, retry, interruptNow } = useSendMessage({
+    agent,
+    viewing,
+    composing: conversationState,
+    attachments,
+    getDraft,
+    setDraft,
+    dictating,
+    noteSent: (typed) => dictation.noteSent(typed),
+    mentionsIn,
+    undoCode: editCode.undo,
+    toBottom: () => {
+      atBottomRef.current = true;
+    },
+  });
 
   /** A starter: sent, and the composer ready for the answer to whatever it asks back. */
   const sendStarter = (text: string) => {
@@ -1837,68 +1628,6 @@ export const AgentChat = memo(function AgentChat({
     }
   };
 
-  /** `now`: rather than queue behind the turn in progress, interrupt it. */
-  const send = useStableEvent((asked: boolean = false) => {
-    // Waiting on a card: a message is the answer. It goes now (the turn
-    // waiting on the card is interrupted and the card closes as moved on),
-    // rather than waiting behind a question nobody must answer.
-    const now = asked || (agent.status.state === 'waiting' && !agent.takeover);
-    const draft = getDraft();
-    const canSend = draft.trim().length > 0 || staged.length > 0 || quotes.length > 0;
-    if (!canSend || dictating) return;
-    const typed = draft.trim();
-    dictation.noteSent(typed);
-    // Edit and resend: back to just before the message, then this goes there.
-    if (editing) {
-      const target = editing;
-      const files = staged;
-      const quoted = quotes;
-      const replied = replying ?? target.replyTo ?? null;
-      const putBack = composeHere();
-      compose({ editing: null, replying: null, quotes: [] });
-      setDraft('');
-      if (files.length) attachments.setItems([]);
-      void rewindConversation(
-        agent.id,
-        viewing ?? FIRST_CONVERSATION,
-        target.id,
-        editCode.undo
-      ).then(
-        () => {
-          if (files.length) void sendWithFiles(typed, quoted, files, false);
-          else sendText(withQuotes(quoted, typed), false, replied ? { replyTo: replied } : {});
-        },
-        (error: unknown) => {
-          putBack({ editing: target, replying: replied, quotes: quoted });
-          setDraft(typed);
-          if (files.length) attachments.setItems(files);
-          showToast(formatCommandError(asCommandError(error)), 'error');
-        }
-      );
-      return;
-    }
-    setDraft('');
-    compose({ quotes: [], revising: null, replying: null });
-    if (staged.length > 0) {
-      atBottomRef.current = true;
-      attachments.setItems([]);
-      void sendWithFiles(typed, quotes, staged, now && busy);
-      return;
-    }
-    sendText(withQuotes(quotes, typed), now && busy, {
-      ...(revising ? { revises: revising } : {}),
-      ...(replying ? { replyTo: replying } : {}),
-    });
-  });
-
-  // Stable, for the memoised rows.
-  const retry = useStableEvent((key: string) => {
-    const entry = pending.find((p) => p.key === key);
-    if (!entry) return;
-    setPending((list) => list.map((p) => (p.key === key ? { ...p, failed: false } : p)));
-    void deliver(entry);
-  });
-  const interruptNow = useStableEvent((id: string) => void interrupt(id, true));
   const cancelEditing = useCallback(() => {
     compose({ editing: null, replying: null });
     setDraft('');
