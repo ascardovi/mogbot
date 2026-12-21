@@ -100,7 +100,6 @@ import {
   openOneFold,
   useUndoCode,
   type GoBackAction,
-  type GoBackAsk,
 } from './AgentGoBack';
 import {
   GO_BACK_LABELS,
@@ -128,7 +127,7 @@ import {
   keyLookFor,
   wordsSayNothing,
 } from '../../../packages/companion-protocol/src';
-import { replyTargetOf, type ReplyRef } from '../../lib/replyTo';
+import { replyTargetOf } from '../../lib/replyTo';
 import { useCommands } from '../../commands/useCommands';
 import {
   AgentBubble,
@@ -154,6 +153,7 @@ import { AgentGalleryProvider } from './AgentGallery';
 import { SessionCard } from './AgentSession';
 import { RoomFoldLine, RoomWorkingPlace } from './AgentRoomParts';
 import { takeHandedRevision } from '../../lib/agentRooms';
+import { newPending, useConversationState, type Pending } from './useConversationState';
 import {
   agentColorway,
   answerApproval,
@@ -163,7 +163,6 @@ import {
   newestPeerGroups,
   interruptAgent,
   isQueued,
-  sentIn,
   isHanded,
   isHeard,
   retryExtras,
@@ -189,7 +188,6 @@ import {
   type ChatItem,
   type AgentMessage,
   type AgentRef,
-  type OutgoingAttachment,
   type ResultRef,
   ENGINE_LABEL,
   engineCantAsk,
@@ -413,37 +411,6 @@ function useStableEvent<A extends unknown[], R>(fn: (...args: A) => R): (...args
   return useCallback((...args: A) => ref.current(...args), []);
 }
 
-/** Something you sent from this chat; `id` once the backend has it. */
-interface Pending {
-  key: string;
-  text: string;
-  ts: number;
-  failed: boolean;
-  id?: string;
-  mentions: AgentRef[];
-  /** The conversation it was sent in: it shows there and nowhere else. */
-  conversation?: string;
-  /** Files still being copied in, shown as staged until the message lands. */
-  files?: DraftAttachment[];
-  /** A retry's files, already in the agent's home: sent again by path. */
-  resend?: OutgoingAttachment[];
-  /** "Ask for changes": the result this message asks to revise. */
-  revises?: ResultRef;
-  /** A reply: the message it answers, shown as a quote until the Mac's own lands. */
-  replyTo?: ReplyRef;
-}
-
-function newPending(text: string, mentions: AgentRef[], extra: Partial<Pending> = {}): Pending {
-  return {
-    key: `local-${crypto.randomUUID()}`,
-    text,
-    ts: Date.now(),
-    failed: false,
-    mentions,
-    ...extra,
-  };
-}
-
 interface AgentChatProps extends AgentActions {
   agent: Agent;
   onOpenAgent: (agentId: string) => void;
@@ -586,11 +553,24 @@ export const AgentChat = memo(function AgentChat({
   // re-render the conversation.
   const getDraft = useCallback(() => composerDraft(agent.id), [agent.id]);
   const setDraft = useCallback((text: string) => setComposerDraft(agent.id, text), [agent.id]);
-  const [pending, setPending] = useState<Pending[]>([]);
+  // On its way, quoted, answered, revised or edited: each conversation's own.
+  // "Ask for changes" in a room opens this chat with the request staged.
+  const {
+    sent,
+    pending,
+    setPending,
+    quotes,
+    replying,
+    revising,
+    editing,
+    goBackAsk,
+    compose,
+    composeHere,
+  } = useConversationState(viewing, () => takeHandedRevision(agent.id));
   // ↑ in an empty composer: the last thing you said here, back in the field
   // to change and send again (it goes as a new message; the old one stays).
   const lastSent = useStableEvent((): string | null => {
-    const mine = sentIn(pending, viewing);
+    const mine = sent;
     for (let i = mine.length - 1; i >= 0; i--) if (mine[i].text.trim()) return mine[i].text;
     const said = messages ?? [];
     for (let i = said.length - 1; i >= 0; i--) {
@@ -906,22 +886,19 @@ export const AgentChat = memo(function AgentChat({
     pick().catch((error: unknown) => toastError(String(error)));
   }, [pick, toastError]);
 
-  // Quotes wait above the text as chips; each ⌘L adds one. They're sent as
-  // Markdown blockquotes ahead of what was typed.
-  const [quotes, setQuotes] = useState<string[]>([]);
-  const insertQuote = useCallback((text: string) => {
-    setQuotes((current) => [...current, text]);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, []);
+  // Quotes wait above the text as chips; each ⌘L adds one.
+  const insertQuote = useCallback(
+    (text: string) => {
+      compose((now) => ({ quotes: [...now.quotes, text] }));
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+    [compose]
+  );
   const removeQuote = useCallback(
-    (index: number) => setQuotes((current) => current.filter((_, i) => i !== index)),
-    []
+    (index: number) => compose((now) => ({ quotes: now.quotes.filter((_, i) => i !== index) })),
+    [compose]
   );
   const quoting = useQuoteSelection(scrollRef, sectionRef, insertQuote);
-  // "Ask for changes" on a result card: the next message revises it. It
-  // waits above the text like a quote, and goes with the send.
-  // "Ask for changes" in a room opens this chat with the request staged.
-  const [revising, setRevising] = useState<ResultRef | null>(() => takeHandedRevision(agent.id));
 
   useCommands(
     () => [
@@ -970,7 +947,7 @@ export const AgentChat = memo(function AgentChat({
     const local: AgentMessage[] = [];
     const failed = new Set<string>();
     const sending = new Map<string, DraftAttachment[]>();
-    for (const p of sentIn(pending, viewing)) {
+    for (const p of sent) {
       const match =
         list.find((m) => m.id === p.id) ??
         list.find(
@@ -997,7 +974,7 @@ export const AgentChat = memo(function AgentChat({
     if (held !== null)
       local.push({ id: HELD_ID, agentId: agent.id, ts: Date.now(), kind: 'user', text: held });
     return { shown: [...list, ...local], aliases, failed, sending };
-  }, [messages, pending, agent.id, held, viewing]);
+  }, [messages, sent, agent.id, held]);
 
   // What the rows read from the agent. A status or activity change re-renders
   // the header and the indicator, never the history.
@@ -1248,11 +1225,6 @@ export const AgentChat = memo(function AgentChat({
     () => ({ agentName: agent.name, working: busy, driven }),
     [agent.name, busy, driven]
   );
-  /** The sent message being edited: sending goes back to just before it. */
-  const [editing, setEditing] = useState<AgentMessage | null>(null);
-  // Replying to a message: one at a time, shown above the box and sent with the words.
-  const [replying, setReplying] = useState<ReplyRef | null>(null);
-  const [goBackAsk, setGoBackAsk] = useState<GoBackAsk | null>(null);
   const [goingBack, setGoingBack] = useState(false);
   // "Also undo the code changes since then" (`rewind_code`): asked of the
   // Mac for the message being rewound to or edited, off until picked.
@@ -1263,20 +1235,14 @@ export const AgentChat = memo(function AgentChat({
     goBackAsk?.action === 'rewind' ? goBackAsk.messageId : null
   );
   const editCode = useUndoCode(agent.id, where, editing?.id ?? null);
-  // Another conversation on screen: an edit or a confirm was about this one's message.
-  useEffect(() => {
-    setEditing(null);
-    setGoBackAsk(null);
-  }, [viewing]);
   const onGoBack = useStableEvent((action: GoBackAction, message: AgentMessage) => {
     if (action === 'edit') {
-      setEditing(message);
       // The reply it answered goes again with the edit (the line shows it).
-      setReplying(message.replyTo ?? null);
+      compose({ editing: message, replying: message.replyTo ?? null });
       typeStarter(message.text);
       return;
     }
-    setGoBackAsk({ action, messageId: message.id, text: message.text });
+    compose({ goBackAsk: { action, messageId: message.id, text: message.text } });
   });
   const confirmGoBack = async () => {
     if (!goBackAsk) return;
@@ -1284,7 +1250,7 @@ export const AgentChat = memo(function AgentChat({
     try {
       if (goBackAsk.action === 'fork') await forkConversation(agent.id, where, goBackAsk.messageId);
       else await rewindConversation(agent.id, where, goBackAsk.messageId, rewindCode.undo);
-      setGoBackAsk(null);
+      compose({ goBackAsk: null });
     } catch (error) {
       showToast(formatCommandError(asCommandError(error)), 'error');
     } finally {
@@ -1720,6 +1686,7 @@ export const AgentChat = memo(function AgentChat({
     const text = withQuotes(quoted, typed);
     const asked = revising;
     const replied = replying;
+    const putBack = composeHere();
     const entry = newPending(text, mentionsIn(typed), {
       conversation: viewing,
       files,
@@ -1748,9 +1715,7 @@ export const AgentChat = memo(function AgentChat({
     } catch (error) {
       setPending((list) => list.filter((p) => p.key !== entry.key));
       setDraft(typed);
-      setQuotes(quoted);
-      setRevising(asked);
-      setReplying(replied);
+      putBack({ quotes: quoted, revising: asked, replying: replied });
       attachments.setItems(files);
       showToast(formatCommandError(asCommandError(error)), 'error');
     }
@@ -1796,10 +1761,10 @@ export const AgentChat = memo(function AgentChat({
   const replyApi = useMemo<ReplyApi>(
     () => ({
       reply: (m) => {
-        setReplying(replyTargetOf(m, agent.name));
+        compose({ replying: replyTargetOf(m, agent.name) });
         requestAnimationFrame(() => inputRef.current?.focus());
       },
-      cancel: () => setReplying(null),
+      cancel: () => compose({ replying: null }),
       has: (id) => shownRef.current.some((m) => m.id === id),
       jump: (id) => {
         const row = messagesRef.current?.querySelector<HTMLElement>(
@@ -1814,7 +1779,7 @@ export const AgentChat = memo(function AgentChat({
     }),
     // inputRef and messagesRef are stable refs.
 
-    [agent.name]
+    [agent.name, compose]
   );
   const replySend = useStableEvent((text: string) => sendStarter(text));
   const replyStage = useStableEvent((text: string) => typeStarter(text));
@@ -1889,10 +1854,9 @@ export const AgentChat = memo(function AgentChat({
       const files = staged;
       const quoted = quotes;
       const replied = replying ?? target.replyTo ?? null;
-      setEditing(null);
-      setReplying(null);
+      const putBack = composeHere();
+      compose({ editing: null, replying: null, quotes: [] });
       setDraft('');
-      setQuotes([]);
       if (files.length) attachments.setItems([]);
       void rewindConversation(
         agent.id,
@@ -1905,10 +1869,8 @@ export const AgentChat = memo(function AgentChat({
           else sendText(withQuotes(quoted, typed), false, replied ? { replyTo: replied } : {});
         },
         (error: unknown) => {
-          setEditing(target);
-          setReplying(replied);
+          putBack({ editing: target, replying: replied, quotes: quoted });
           setDraft(typed);
-          setQuotes(quoted);
           if (files.length) attachments.setItems(files);
           showToast(formatCommandError(asCommandError(error)), 'error');
         }
@@ -1916,9 +1878,7 @@ export const AgentChat = memo(function AgentChat({
       return;
     }
     setDraft('');
-    setQuotes([]);
-    setRevising(null);
-    setReplying(null);
+    compose({ quotes: [], revising: null, replying: null });
     if (staged.length > 0) {
       atBottomRef.current = true;
       attachments.setItems([]);
@@ -1940,12 +1900,11 @@ export const AgentChat = memo(function AgentChat({
   });
   const interruptNow = useStableEvent((id: string) => void interrupt(id, true));
   const cancelEditing = useCallback(() => {
-    setEditing(null);
-    setReplying(null);
+    compose({ editing: null, replying: null });
     setDraft('');
-  }, [setDraft]);
+  }, [compose, setDraft]);
   const askForChanges = useStableEvent((ref: ResultRef) => {
-    setRevising(ref);
+    compose({ revising: ref });
     inputRef.current?.focus();
   });
   const retryLast = useStableEvent(retryFailed);
@@ -1971,7 +1930,7 @@ export const AgentChat = memo(function AgentChat({
     }
   });
   const stopNow = useStableEvent(() => void onStop());
-  const clearRevising = useCallback(() => setRevising(null), []);
+  const clearRevising = useCallback(() => compose({ revising: null }), [compose]);
   // A result card's own Ask for changes field sends here, revising that result.
   const sendChanges = useStableEvent((ref: ResultRef, text: string) =>
     sendText(text, false, { revises: ref })
@@ -2671,7 +2630,7 @@ export const AgentChat = memo(function AgentChat({
                           revising={revising}
                           onClearRevising={clearRevising}
                           replying={replying}
-                          onCancelReplying={() => setReplying(null)}
+                          onCancelReplying={() => compose({ replying: null })}
                           editing={editing?.text ?? null}
                           onCancelEditing={cancelEditing}
                           editingCode={editCode}
@@ -2728,7 +2687,7 @@ export const AgentChat = memo(function AgentChat({
                       page={livingPage?.title}
                       code={rewindCode}
                       busy={goingBack}
-                      onCancel={() => setGoBackAsk(null)}
+                      onCancel={() => compose({ goBackAsk: null })}
                       onConfirm={() => void confirmGoBack()}
                     />
 
