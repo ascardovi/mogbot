@@ -944,7 +944,8 @@ class CodexApp:
              "params": {k: v for k, v in params.items() if k != "developerInstructions"}})
         thread = {"id": self.thread, "cwd": params.get("cwd") or os.getcwd()}
         self.reply(rid, {"thread": thread, "model": params.get("model") or "gpt-fake",
-                         "approvalPolicy": params.get("approvalPolicy")})
+                         "approvalPolicy": params.get("approvalPolicy"),
+                         "approvalsReviewer": params.get("approvalsReviewer")})
         self.notify("thread/started", {"thread": thread})
 
     def start_turn(self, rid, params):
