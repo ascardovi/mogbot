@@ -54,8 +54,10 @@ export function normalise(html) {
 export function shownCount(text) {
   const t = text.replace(/\s+/g, ' ');
   if (/nothing right now/i.test(t)) return 0;
-  const m = t.match(/Needs you · (\d+)/) ?? t.match(/(\d+)\+? needs? you/);
-  return m ? Number(m[1]) : null;
+  const m = t.match(/Needs you · (\d+)(\+?)/) ?? t.match(/(\d+)(\+?) needs? you/);
+  if (!m) return null;
+  // "99+": the row's cap, saying "at least 99".
+  return m[2] ? { atLeast: Number(m[1]) } : Number(m[1]);
 }
 
 /** Each place on the screen that shows a number and the number it should show; [] when they agree. */
@@ -63,7 +65,11 @@ export function untruths(truth) {
   if (!truth) return [];
   return truth.shown
     .map((s) => ({ ...s, count: shownCount(s.text) }))
-    .filter((s) => s.count !== null && s.count !== truth.expected)
+    .filter((s) => s.count !== null)
+    .filter((s) =>
+      typeof s.count === 'object' ? truth.expected < s.count.atLeast : s.count !== truth.expected
+    )
+    .map((s) => ({ ...s, count: typeof s.count === 'object' ? `${s.count.atLeast}+` : s.count }))
     .map((s) => `${s.where} shows ${s.count}, the data says ${truth.expected}`);
 }
 
@@ -272,6 +278,18 @@ function compare(baseDir, changeDir, report, truth) {
   const base = load(baseDir);
   const change = load(changeDir);
   const ids = [...new Set([...Object.keys(base), ...Object.keys(change)])].sort();
+  // One side drew (almost) nothing: its harness failed, not every screen.
+  const drawn = (index) => Object.values(index).filter((v) => !v.error).length;
+  if (drawn(base) < ids.length / 2 || drawn(change) < ids.length / 2) {
+    const text = `## Screens: couldn't compare\n\nThe ${drawn(base) < ids.length / 2 ? 'before' : 'after'} side drew ${Math.min(drawn(base), drawn(change))} of ${ids.length} screens, so its harness failed to start or load. Nothing is listed; run again.\n`;
+    mkdirSync(report, { recursive: true });
+    writeFileSync(path.join(report, 'report.md'), text);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      writeFileSync(process.env.GITHUB_STEP_SUMMARY, text, { flag: 'a' });
+    console.log(text);
+    if (truth) process.exitCode = 1;
+    return;
+  }
   const by = {};
   for (const id of ids) (by[verdict(base[id], change[id])] ??= []).push(id);
   mkdirSync(report, { recursive: true });

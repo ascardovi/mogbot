@@ -26,6 +26,14 @@ test('the numbers the "Needs you" labels show are read the way people read them'
   assert.equal(shownCount('Needs you 2 need you Ada, Bea'), 2);
   assert.equal(shownCount('Needs you 1 needs you Ada'), 1);
   assert.equal(shownCount('Needs you Nothing right now'), 0);
+  assert.deepEqual(shownCount('Needs you 99+ need you Ada, +98'), { atLeast: 99 });
+});
+
+test('a capped "99+" is true for 99 or more, and not for fewer', () => {
+  const capped = (expected) => ({ expected, shown: [{ where: 'the row', text: '99+ need you' }] });
+  assert.deepEqual(untruths(capped(100)), []);
+  assert.deepEqual(untruths(capped(99)), []);
+  assert.deepEqual(untruths(capped(40)), ['the row shows 99+, the data says 40']);
 });
 
 test('a number that disagrees with the data is named, an agreeing one is not', () => {
