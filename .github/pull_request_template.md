@@ -1,6 +1,15 @@
 ## Summary
 <!-- What changed and why. -->
 
+## Done when
+<!-- What must be true for this to be finished, checkable by someone else. -->
+
+## Regression test
+<!-- A bug fix: the test that fails before this change and passes after, and its record in qa/bugs/. Otherwise: why none. -->
+
+## Not tested
+<!-- What you couldn't check, plainly. -->
+
 ## Test plan
 <!-- How you verified the change. -->
 - [ ]

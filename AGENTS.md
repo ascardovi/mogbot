@@ -21,7 +21,12 @@ testing, and known gotchas. This file is the contract in brief.
 
 ## Non-negotiables
 
-1. **Run the CI gates before declaring work done:**
+1. **Run the fast checks after every change, then the CI gates before declaring work done.**
+   `node scripts/agent-checks/checks.mjs` checks only what you changed, in seconds (types, lint,
+   formatting, file sizes, swallowed errors). Claude Code runs it for you when you stop
+   (`.claude/settings.json`); every other agent runs it itself. Never edit the files that hold a
+   check's numbers (`scripts/*-baseline.json`, `scripts/coverage-floors.json`): fix the code.
+   The full gates:
    ```bash
    pnpm check:all     # brand + typecheck + lint + prettier + rustfmt + clippy + docs + pattern/LOC checks
    pnpm test:run      # frontend tests (Vitest)
