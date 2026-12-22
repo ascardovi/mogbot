@@ -53,7 +53,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 /** First Chrome-alike found. Chromium is a fine stand-in; the CDP is the same. */
+// HARNESS_CHROME: any Chrome or Chromium binary, where none is installed in
+// the usual places (a machine with only Playwright's Chromium, say).
 export const CHROME = [
+  process.env.HARNESS_CHROME,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome',

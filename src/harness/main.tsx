@@ -11,6 +11,7 @@
 
 // Must precede every app import: it clears storage that app modules read at
 // module scope. See the module docblock.
+import { needsYouCount } from '../../packages/companion-protocol/src/attention';
 import './resetStorage';
 import './freeze.css';
 // Before any React root: keeps infinite CSS animations on the compositor.
@@ -87,6 +88,8 @@ declare global {
       steps?: string[];
       /** Raise a toast (set by ToastProvider), for recording toast motion. */
       toast?: (message: string, type?: 'success' | 'info' | 'error') => void;
+      /** The shared counting the screen must agree with (`scripts/check-screens.mjs`). */
+      truth: { needsYouCount: typeof needsYouCount };
     };
   }
 }
@@ -99,6 +102,7 @@ window.__harness = {
   run: runCommand,
   commandId,
   steps: stepLog,
+  truth: { needsYouCount },
 };
 
 document.title = `Harness — ${scenario.id}`;

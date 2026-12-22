@@ -95,6 +95,12 @@ function harnessCalls(): HarnessCall[] {
   return (w.__harnessCalls ??= []);
 }
 
+/** The last reply to each command, as the app received it (`window.__harnessReplies`). */
+function harnessReplies(): Record<string, unknown> {
+  const w = window as unknown as { __harnessReplies?: Record<string, unknown> };
+  return (w.__harnessReplies ??= {});
+}
+
 export function installFakeBackend(scenario: Scenario): void {
   mockWindows('main');
 
@@ -115,7 +121,13 @@ export function installFakeBackend(scenario: Scenario): void {
 
       if (cmd in commands) {
         const value = commands[cmd];
-        return late(isHandler(value) ? value(payload) : value);
+        const reply = late(isHandler(value) ? value(payload) : value);
+        // What the backend last said, for checks that the screen shows the
+        // data it was given (`scripts/check-screens.mjs`, "Not the truth").
+        void Promise.resolve(reply).then((r) => {
+          harnessReplies()[cmd] = r;
+        });
+        return reply;
       }
 
       if (cmd in PLUGIN_DEFAULTS) return PLUGIN_DEFAULTS[cmd];

@@ -24,7 +24,7 @@
     "test:watch": "vitest --watch",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
-    "test:scripts": "node --test scripts/*.test.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs scripts/agent-checks/*.test.mjs",
     "test:extension": "node --test chrome-extension/tests/*.test.mjs",
     "package:extension": "node scripts/package-chrome-extension.mjs",
     "test:agents:adversarial": "scripts/agents-adversarial.sh",
