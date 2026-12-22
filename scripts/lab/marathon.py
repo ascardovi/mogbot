@@ -71,7 +71,15 @@ else:
     lives += 1
     say(f"life {lives} " + one_life(lives, 60, None))
 
-entries = [json.loads(l) for l in open(os.path.join(home, "marathon.jsonl")) if l.strip().endswith("}")]
+def parsed(line):
+    # A kill can cut the last line in half.
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
+entries = [e for e in map(parsed, open(os.path.join(home, "marathon.jsonl"))) if e]
 steps, bad = collections.Counter(), collections.defaultdict(list)
 for e in entries:
     if "end" in e:

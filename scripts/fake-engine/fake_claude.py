@@ -273,7 +273,7 @@ class Turn:
 
     def tool_use(self, name, tool_input):
         self.tool_n += 1
-        tid = "toolu_fake_%d_%d" % (os.getpid(), self.tool_n)
+        tid = "toolu_fake_%d_%d_%s" % (os.getpid(), self.tool_n, uuid.uuid4().hex[:8])
         self.assistant([{"type": "tool_use", "id": tid, "name": name, "input": tool_input}])
         return tid
 
