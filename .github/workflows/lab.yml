@@ -100,13 +100,14 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --tests
 
   screens:
-    name: Screens (before and after, ${{ matrix.shard }}/2)
+    name: Screens (before and after, ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # About 1,000 screens drawn twice: two shards ran past 45 minutes.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -133,8 +134,8 @@ jobs:
           done
       - name: Draw every screen, before and after
         run: |
-          node scripts/check-screens.mjs capture http://127.0.0.1:1435 /tmp/screens/before --shard ${{ matrix.shard }}/2 &
-          node scripts/check-screens.mjs capture http://127.0.0.1:1425 /tmp/screens/after --shard ${{ matrix.shard }}/2 &
+          node scripts/check-screens.mjs capture http://127.0.0.1:1435 /tmp/screens/before --shard ${{ matrix.shard }}/6 &
+          node scripts/check-screens.mjs capture http://127.0.0.1:1425 /tmp/screens/after --shard ${{ matrix.shard }}/6 &
           wait
       - name: Compare, and check every "Needs you" number against the data
         run: node scripts/check-screens.mjs compare /tmp/screens/before /tmp/screens/after screens-report --truth
