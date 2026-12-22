@@ -440,6 +440,14 @@ async fn step(run: &Run, who: &mut Who, rng: &mut Rng, what: &str, tag: &str) ->
             )
         }
         "new-conversation" => {
+            // The app keeps at most 200 conversations an agent: past that, a
+            // message in one of them instead.
+            let have = agents::conversations::list(id).map_or(0, |l| l.items.len());
+            if have >= 150 {
+                h.send_in(id, &fake(json!([{"say": done}])), here).await?;
+                quiet(run, id).await?;
+                return one_reply(id, &format!("{tag} done"), here);
+            }
             let new = cmd::agents_conversation_new(h.app.clone(), id.into())
                 .await
                 .map_err(|e| format!("[conversation] {e}"))?
