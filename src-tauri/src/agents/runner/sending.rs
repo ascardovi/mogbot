@@ -83,9 +83,7 @@ pub(super) fn take_unsent(agent_id: &str, queued: &[Inbound], taken: &[String]) 
     }
     let _ = std::fs::remove_dir(&dir);
     notes.retain(|n| {
-        !n.id.is_empty()
-            && !queued.iter().any(|q| q.id == n.id)
-            && !taken.iter().any(|t| *t == n.id)
+        !n.id.is_empty() && !queued.iter().any(|q| q.id == n.id) && !taken.contains(&n.id)
     });
     if notes.is_empty() {
         return notes;
