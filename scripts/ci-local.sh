@@ -37,6 +37,7 @@ frontend() {
   step 'Brand identity' pnpm -s check:brand
   step 'Type check' pnpm -s typecheck
   step 'Lint (strict)' pnpm -s lint:strict
+  step 'Errors dropped silently' pnpm -s check:swallowed
   step 'Format check' pnpm -s format:check
   step 'Tests' pnpm -s test:run
   step 'Tooling tests' pnpm -s test:scripts
