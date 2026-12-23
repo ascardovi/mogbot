@@ -1,0 +1,43 @@
+name: Agent scenarios
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'src/lib/**'
+      - 'scripts/fake-engine/**'
+      - 'scripts/lab/**'
+      - '.github/workflows/agent-scenarios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Agent scenarios (advisory)
+    # This first measures availability and flake rate. It does not block a
+    # merge until the team has two clean weeks of results.
+    continue-on-error: true
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: './src-tauri -> target'
+          cache-on-failure: true
+      - name: Build
+        run: cargo build --manifest-path src-tauri/Cargo.toml --example agents_fake
+      - name: Every scenario on its own, three rounds
+        run: python3 scripts/lab/soak.py src-tauri/target/debug/examples/agents_fake 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: agent-scenarios
+          path: soak.json
+          if-no-files-found: ignore
