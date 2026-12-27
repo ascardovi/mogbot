@@ -57,6 +57,10 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(report)
     json.dump(runs, open("soak.json", "w"), indent=1)
+    # Red when any scenario failed, so a green tick never hides "0 of 48"
+    # (a Linux run without a display passed while every scenario failed).
+    if count("passes") != len(names):
+        sys.exit(1)
 
 
 main()

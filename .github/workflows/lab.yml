@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - run: bash scripts/ci-linux-deps.sh
+      - run: bash scripts/ci-linux-deps.sh xvfb
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
@@ -30,7 +30,7 @@ jobs:
       - name: Build
         run: cargo build --manifest-path src-tauri/Cargo.toml --example agents_fake
       - name: Every scenario on its own, 3 rounds
-        run: python3 scripts/lab/soak.py src-tauri/target/debug/examples/agents_fake 3
+        run: xvfb-run -a python3 scripts/lab/soak.py src-tauri/target/debug/examples/agents_fake 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
